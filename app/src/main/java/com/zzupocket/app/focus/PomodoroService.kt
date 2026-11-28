@@ -45,6 +45,7 @@ class PomodoroService : Service() {
             ACTION_SKIP -> engine.skip()
             ACTION_STOP -> engine.stop()
             ACTION_NEXT -> engine.startNext()
+            ACTION_BREAK_DONE -> engine.resumeFromBreak()
             ACTION_SYNC -> Unit // 只是把服务叫起来（比如进程恢复后）
         }
 
@@ -58,11 +59,9 @@ class PomodoroService : Service() {
 
         if (!foregroundStarted) {
             val notification = notifier.buildTimerNotification(
-                phase = snapshot.phase,
+                snapshot = snapshot.snapshot,
                 remainingSeconds = snapshot.remainingSeconds,
-                plannedSeconds = snapshot.snapshot.plannedSeconds,
-                tagName = snapshot.snapshot.tagName,
-                round = snapshot.snapshot.focusRound,
+                elapsedSeconds = snapshot.elapsedSeconds,
                 longBreakEvery = engine.longBreakEvery(),
                 running = snapshot.running,
             )
@@ -90,24 +89,24 @@ class PomodoroService : Service() {
                         stopSelfSafely()
                         return@collect
                     }
-                    // 运行中：通知走系统 chronometer 倒计时（见 PomodoroNotifications），
-                    // 剩余秒数的变化**不再触发通知重写**——只在运行状态/阶段/段落变了才更新一次；
-                    // 暂停时剩余秒数冻结，指纹含秒数（同样只在变化时更新）。
+                    // 运行中：通知走系统 chronometer 正计时（见 PomodoroNotifications），
+                    // 秒数变化**不触发通知重写**——只在运行状态/阶段/段落/到点标记变了才更新；
+                    // 暂停时已用时长冻结，指纹含秒数（同样只在变化时更新）。
                     val fingerprint = if (ui.running) {
-                        "run|${ui.phase}|${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|${ui.snapshot.focusRound}"
+                        "run|${ui.phase}|${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|${ui.snapshot.focusRound}|" +
+                            "${ui.snapshot.endless}|${ui.snapshot.endNotified}"
                     } else {
-                        "pause|${ui.remainingSeconds}|${ui.phase}|" +
-                            "${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|${ui.snapshot.focusRound}"
+                        "pause|${ui.elapsedSeconds}|${ui.phase}|" +
+                            "${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|${ui.snapshot.focusRound}|" +
+                            "${ui.snapshot.endless}|${ui.snapshot.endNotified}"
                     }
                     if (fingerprint == lastRendered) return@collect
                     lastRendered = fingerprint
 
                     val notification = notifier.buildTimerNotification(
-                        phase = ui.phase,
+                        snapshot = ui.snapshot,
                         remainingSeconds = ui.remainingSeconds,
-                        plannedSeconds = ui.snapshot.plannedSeconds,
-                        tagName = ui.snapshot.tagName,
-                        round = ui.snapshot.focusRound,
+                        elapsedSeconds = ui.elapsedSeconds,
                         longBreakEvery = engine.longBreakEvery(),
                         running = ui.running,
                     )
@@ -159,5 +158,6 @@ class PomodoroService : Service() {
         const val ACTION_SKIP = "com.zzupocket.app.focus.SKIP"
         const val ACTION_STOP = "com.zzupocket.app.focus.STOP"
         const val ACTION_NEXT = "com.zzupocket.app.focus.NEXT"
+        const val ACTION_BREAK_DONE = "com.zzupocket.app.focus.BREAK_DONE"
     }
 }

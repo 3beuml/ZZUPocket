@@ -8,6 +8,7 @@ import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.prefs.TimerPreset
 import com.zzupocket.app.data.repo.FocusRepository
+import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.FocusSummary
@@ -153,13 +154,18 @@ class FocusViewModel : ViewModel() {
         prefsStore.setDurations(focus, short, long, every)
     }
 
-    fun setAutoStart(breakAfterFocus: Boolean, focusAfterBreak: Boolean) = viewModelScope.launch {
-        prefsStore.setAutoStart(breakAfterFocus, focusAfterBreak)
-    }
-
     fun setVibrateOnDone(enabled: Boolean) = viewModelScope.launch {
         prefsStore.setVibrateOnDone(enabled)
     }
+
+    /** 计时中调本次时长：null = 不限（记录模式） */
+    fun setDuration(minutes: Int?) = engine.setDuration(minutes)
+
+    /** 计时中改"到点后"（已到点不回溯，见引擎） */
+    fun setAfterEnd(afterEnd: AfterEnd) = engine.setAfterEnd(afterEnd)
+
+    /** 休息中点「继续学习」：封口休息段，无缝开新专注（D5） */
+    fun resumeFromBreak() = engine.resumeFromBreak()
 
     // ── 记录 ────────────────────────────────────────────────────────────
 

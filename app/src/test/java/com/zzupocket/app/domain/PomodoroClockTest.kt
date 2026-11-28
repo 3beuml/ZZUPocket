@@ -76,6 +76,33 @@ class PomodoroClockTest {
         assertEquals("90:00", PomodoroClock.format(90 * 60))
         assertEquals("00:00", PomodoroClock.format(-5))
     }
+
+    // ── 正计时（无终点）语义 ──────────────────────────────────────────────
+
+    @Test
+    fun `无终点模式永不到点`() {
+        val endless = running().copy(plannedSeconds = 0, endless = true)
+        assertFalse(PomodoroClock.isFinished(endless, t0 + 3_600_000))
+        assertTrue(PomodoroClock.elapsedSeconds(endless, t0 + 3_600_000) > 0)
+        assertEquals(0f, PomodoroClock.progress(endless, t0 + 3_600_000), 0.001f)
+    }
+
+    @Test
+    fun `planned 为 0 的旧快照也不会被判到点`() {
+        // 旧版本快照没有 endless 字段（反序列化默认 false），靠 planned=0 兜底
+        val legacy = running(planned = 0)
+        assertFalse(PomodoroClock.isFinished(legacy, t0 + 3_600_000))
+    }
+
+    @Test
+    fun `正计时大字格式化 formatElapsed`() {
+        assertEquals("00:00", PomodoroClock.formatElapsed(0))
+        assertEquals("00:59", PomodoroClock.formatElapsed(59))
+        assertEquals("01:00", PomodoroClock.formatElapsed(60))
+        assertEquals("1:01:01", PomodoroClock.formatElapsed(3661))
+        assertEquals("02:05", PomodoroClock.formatElapsed(125))
+        assertEquals("00:00", PomodoroClock.formatElapsed(-5))
+    }
 }
 
 class PomodoroFlowTest {

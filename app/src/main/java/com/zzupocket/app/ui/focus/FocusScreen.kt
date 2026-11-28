@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.data.prefs.TimerPreset
+import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
 import com.zzupocket.app.domain.FocusStats
@@ -171,6 +172,20 @@ fun FocusScreen(
 
             Controls(ui, vm, onBeforeStart = ensureNotificationPermission)
 
+            if (!ui.timer.idle) {
+                // 点开始才出现（D19）；先以默认（不限+停住）开跑，中途可调（分叉 C）
+                DurationOptionsRow(
+                    endless = ui.timer.endless,
+                    plannedMinutes = if (ui.timer.endless) null else ui.timer.snapshot.plannedSeconds / 60,
+                    onPick = vm::setDuration,
+                )
+                AfterEndOptionsRow(
+                    enabled = !ui.timer.endless && !ui.timer.snapshot.endNotified,
+                    current = ui.timer.snapshot.afterEnd,
+                    onPick = vm::setAfterEnd,
+                )
+            }
+
             TagSection(
                 ui = ui,
                 onToggle = vm::toggleTag,
@@ -191,9 +206,8 @@ fun FocusScreen(
             ui = ui,
             onDismiss = { showSettings = false },
             onPreset = vm::applyPreset,
-            onSave = { f, s, l, e, ab, af, vib ->
+            onSave = { f, s, l, e, vib ->
                 vm.saveDurations(f, s, l, e)
-                vm.setAutoStart(ab, af)
                 vm.setVibrateOnDone(vib)
                 showSettings = false
             },
@@ -238,9 +252,8 @@ fun FocusScreen(
 @Composable
 private fun TimerDial(ui: FocusUiState) {
     val phase = ui.timer.phase
-    val total = ui.displayTotalSeconds.coerceAtLeast(1)
-    val remaining = if (ui.timer.idle) total else ui.timer.remainingSeconds
-    val progress = if (ui.timer.idle) 0f else ui.timer.progress
+    val showRing = !ui.timer.idle && !ui.timer.endless && ui.timer.snapshot.plannedSeconds > 0
+    val progress = if (showRing) ui.timer.progress else 0f
 
     val ringColor = when (phase) {
         Phase.FOCUS -> MaterialTheme.colorScheme.primary
@@ -250,29 +263,32 @@ private fun TimerDial(ui: FocusUiState) {
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(232.dp)) {
-            val strokeWidth = 14.dp.toPx()
-            val inset = strokeWidth / 2f
-            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-            drawArc(
-                color = trackColor,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-            )
-            if (progress > 0f) {
+        if (showRing) {
+            // 限时长才有环（进度 = 已过/计划）；不限时（记录模式）无环，只有大字（C7）
+            Canvas(Modifier.size(232.dp)) {
+                val strokeWidth = 14.dp.toPx()
+                val inset = strokeWidth / 2f
+                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                 drawArc(
-                    color = ringColor,
+                    color = trackColor,
                     startAngle = -90f,
-                    sweepAngle = 360f * progress,
+                    sweepAngle = 360f,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
                     size = arcSize,
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
+                if (progress > 0f) {
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                    )
+                }
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -287,7 +303,8 @@ private fun TimerDial(ui: FocusUiState) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = PomodoroClock.format(remaining),
+                // 正计时：大字显示已用时间（4.1）
+                text = if (ui.timer.idle) "00:00" else PomodoroClock.formatElapsed(ui.timer.elapsedSeconds),
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -297,7 +314,15 @@ private fun TimerDial(ui: FocusUiState) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (ui.timer.snapshot.focusRound > 0 && ui.prefs.longBreakEvery > 0) {
+            if (ui.timer.snapshot.endNotified && !ui.timer.endless) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "已到点 · 继续计时中",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (ui.timer.snapshot.focusRound > 0 && ui.prefs.longBreakEvery > 0 && !ui.timer.endless) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "长休息前已专注 ${ui.timer.snapshot.focusRound % ui.prefs.longBreakEvery}" +
@@ -319,9 +344,11 @@ private fun Controls(
     onBeforeStart: () -> Unit = {},
 ) {
     val idle = ui.timer.idle
+    val inBreak = !idle && ui.timer.phase.isBreak
     val label = when {
         idle && ui.timer.phase == Phase.FOCUS -> "开始专注"
         idle -> "开始${ui.timer.phase.label}"
+        inBreak -> "继续学习"
         ui.timer.paused -> "继续"
         else -> "暂停"
     }
@@ -335,6 +362,7 @@ private fun Controls(
                         onBeforeStart()
                         vm.start()
                     }
+                    inBreak -> vm.resumeFromBreak()
                     ui.timer.paused -> vm.resume()
                     else -> vm.pause()
                 }
@@ -342,36 +370,48 @@ private fun Controls(
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
             Icon(
-                if (ui.timer.running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (ui.timer.running && !inBreak) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = null,
             )
             Spacer(Modifier.width(8.dp))
             Text(label, style = MaterialTheme.typography.titleMedium)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = vm::skip,
-                enabled = !idle,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Filled.SkipNext, contentDescription = null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("跳过")
-            }
-            OutlinedButton(
-                onClick = { vm.extend(5) },
-                enabled = !idle,
-                modifier = Modifier.weight(1f),
-            ) { Text("+5 分钟") }
+        if (inBreak) {
+            // 休息中：不提供暂停/跳过/加时（4.7），只有结束
             OutlinedButton(
                 onClick = vm::stop,
-                enabled = !idle,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Filled.Stop, contentDescription = null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("结束")
+                Text("结束休息")
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = vm::skip,
+                    enabled = !idle,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("跳过")
+                }
+                OutlinedButton(
+                    onClick = { vm.extend(5) },
+                    enabled = !idle && !ui.timer.endless,
+                    modifier = Modifier.weight(1f),
+                ) { Text("+5 分钟") }
+                OutlinedButton(
+                    onClick = vm::stop,
+                    enabled = !idle,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.Stop, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("结束")
+                }
             }
         }
     }
@@ -392,6 +432,108 @@ private fun NotificationPermissionHint(onOpenSettings: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onOpenSettings) { Text("去设置") }
+    }
+}
+
+/** 时长选项（D2）：不限/15/25/45/90/自定义；先以默认开跑，中途可调（分叉 C） */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DurationOptionsRow(
+    endless: Boolean,
+    plannedMinutes: Int?,
+    onPick: (Int?) -> Unit,
+) {
+    val presets = listOf(15, 25, 45, 90)
+    var showCustom by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "时长",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            FilterChip(selected = endless, onClick = { onPick(null) }, label = { Text("不限") })
+            presets.forEach { min ->
+                FilterChip(
+                    selected = !endless && plannedMinutes == min,
+                    onClick = { onPick(min) },
+                    label = { Text("$min") },
+                )
+            }
+            val isCustom = !endless && plannedMinutes != null && plannedMinutes !in presets
+            FilterChip(
+                selected = isCustom,
+                onClick = { showCustom = true },
+                label = { Text(if (isCustom) "$plannedMinutes 分" else "自定义") },
+            )
+        }
+        Text(
+            text = "不限 = 记录模式，永不到点。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (showCustom) {
+        AlertDialog(
+            onDismissRequest = { showCustom = false },
+            title = { Text("自定义时长（分钟）") },
+            text = {
+                OutlinedTextField(
+                    value = custom,
+                    onValueChange = { custom = it.filter(Char::isDigit).take(3) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        custom.toIntOrNull()?.let { onPick(it) }
+                        showCustom = false
+                    },
+                    enabled = (custom.toIntOrNull() ?: 0) > 0,
+                ) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { showCustom = false }) { Text("取消") } },
+        )
+    }
+}
+
+/** 到点后选项（D2）：停住/进休息；不限时长时整组置灰锁定 */
+@Composable
+private fun AfterEndOptionsRow(
+    enabled: Boolean,
+    current: AfterEnd,
+    onPick: (AfterEnd) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "到点后",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            AfterEnd.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = current == option,
+                    enabled = enabled,
+                    onClick = { onPick(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index, AfterEnd.entries.size),
+                ) { Text(option.label, style = MaterialTheme.typography.labelSmall) }
+            }
+        }
+        if (!enabled) {
+            Text(
+                text = "不限时长没有「到点」，此选项不可用（D2）。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -680,14 +822,12 @@ private fun TimerSettingsDialog(
     ui: FocusUiState,
     onDismiss: () -> Unit,
     onPreset: (TimerPreset) -> Unit,
-    onSave: (Int, Int, Int, Int, Boolean, Boolean, Boolean) -> Unit,
+    onSave: (Int, Int, Int, Int, Boolean) -> Unit,
 ) {
     var focus by remember(ui.prefs.focusMinutes) { mutableStateOf(ui.prefs.focusMinutes.toString()) }
     var short by remember(ui.prefs.shortBreakMinutes) { mutableStateOf(ui.prefs.shortBreakMinutes.toString()) }
     var long by remember(ui.prefs.longBreakMinutes) { mutableStateOf(ui.prefs.longBreakMinutes.toString()) }
     var every by remember(ui.prefs.longBreakEvery) { mutableStateOf(ui.prefs.longBreakEvery.toString()) }
-    var autoBreak by remember(ui.prefs.autoStartBreak) { mutableStateOf(ui.prefs.autoStartBreak) }
-    var autoFocus by remember(ui.prefs.autoStartFocus) { mutableStateOf(ui.prefs.autoStartFocus) }
     var vibrateOnDone by remember(ui.prefs.vibrateOnDone) { mutableStateOf(ui.prefs.vibrateOnDone) }
 
     AlertDialog(
@@ -723,8 +863,6 @@ private fun TimerSettingsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                SwitchRow("专注结束自动开始休息", autoBreak) { autoBreak = it }
-                SwitchRow("休息结束自动开始专注", autoFocus) { autoFocus = it }
                 SwitchRow("到点轻震一次", vibrateOnDone) { vibrateOnDone = it }
                 Text(
                     text = "段落结束时短震一下（约 150 毫秒），不出声。",
@@ -740,8 +878,6 @@ private fun TimerSettingsDialog(
                     short.toIntOrNull() ?: ui.prefs.shortBreakMinutes,
                     long.toIntOrNull() ?: ui.prefs.longBreakMinutes,
                     every.toIntOrNull() ?: ui.prefs.longBreakEvery,
-                    autoBreak,
-                    autoFocus,
                     vibrateOnDone,
                 )
             }) { Text("保存") }

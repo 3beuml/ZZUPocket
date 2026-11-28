@@ -6,8 +6,10 @@ import androidx.core.content.ContextCompat
 import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.repo.FocusRepository
+import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PhaseEvent
+import com.zzupocket.app.domain.softCapMinutes
 import com.zzupocket.app.domain.PomodoroClock
 import com.zzupocket.app.domain.PomodoroFlow
 import com.zzupocket.app.domain.TimerSnapshot
@@ -30,6 +32,7 @@ import kotlinx.coroutines.launch
 data class TimerUi(
     val snapshot: TimerSnapshot = TimerSnapshot(),
     val remainingSeconds: Int = 0,
+    val elapsedSeconds: Int = 0,
     val progress: Float = 0f,
     /** 计划时长已经走完，等用户处理 */
     val reachedZero: Boolean = false,
@@ -38,6 +41,8 @@ data class TimerUi(
     val running: Boolean get() = !snapshot.idle && snapshot.running
     val paused: Boolean get() = snapshot.paused
     val phase: Phase get() = snapshot.phase
+    /** 记录模式（无终点）：永不到点，计时一直走 */
+    val endless: Boolean get() = snapshot.endless
 }
 
 /**
@@ -122,11 +127,17 @@ class PomodoroEngine(
 
     // ── 外部操作 ────────────────────────────────────────────────────────
 
+    /**
+     * 开始一段计时。[durationMinutes] 为 null = 不限（记录模式，永不到点）；
+     * [afterEnd] 决定到点后停住继续走还是封口进休息（D2）。默认不限 + 停住。
+     */
     fun start(
         phase: Phase = Phase.FOCUS,
         tagId: Long? = null,
         tagName: String = "",
         contextRef: String = "",
+        durationMinutes: Int? = null,
+        afterEnd: AfterEnd = AfterEnd.HOLD,
     ) {
         if (!_state.value.idle) return
         scope.launch {
@@ -136,6 +147,9 @@ class PomodoroEngine(
                 tagName = tagName,
                 contextRef = contextRef,
                 round = _state.value.snapshot.focusRound,
+                plannedSeconds = durationMinutes?.coerceAtLeast(1)?.times(60) ?: 0,
+                endless = durationMinutes == null,
+                afterEnd = afterEnd,
             )
         }
     }
@@ -187,7 +201,11 @@ class PomodoroEngine(
                 completed = false,
             )
             val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
-            beginPhase(plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound)
+            beginPhase(
+                plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound,
+                plannedSeconds = if (plan.next.isBreak) softCapMinutes(plan.next) else 0,
+                endless = !plan.next.isBreak,
+            )
         }
     }
 
@@ -205,13 +223,51 @@ class PomodoroEngine(
         }
     }
 
-    /** 临时加时（"我再多写 5 分钟"） */
+    /** 临时加时（"我再多写 5 分钟"）；不限时（无终点）没有加时概念，忽略 */
     fun extend(minutes: Int) {
         val s = _state.value.snapshot
-        if (s.idle || minutes <= 0) return
-        val updated = s.copy(plannedSeconds = s.plannedSeconds + minutes * 60)
+        if (s.idle || minutes <= 0 || s.endless) return
+        // 已到点提示过再延长 → 回到未到点状态，下次到点会再提示一次
+        val updated = s.copy(plannedSeconds = s.plannedSeconds + minutes * 60, endNotified = false)
         applySnapshot(updated)
         scope.launch { prefs.saveSnapshot(updated) }
+    }
+
+    /** 计时中调本次时长：null = 不限；缩短可能立即"到点"，会正常触发一次性提示 */
+    fun setDuration(minutes: Int?) {
+        val s = _state.value.snapshot
+        if (s.idle) return
+        val updated = if (minutes == null) {
+            s.copy(endless = true, plannedSeconds = 0, endNotified = false)
+        } else {
+            s.copy(endless = false, plannedSeconds = minutes.coerceAtLeast(1) * 60, endNotified = false)
+        }
+        applySnapshot(updated)
+        scope.launch { prefs.saveSnapshot(updated) }
+    }
+
+    /** 计时中改"到点后"；已到点的不回溯（继续走，不打断当前记录） */
+    fun setAfterEnd(afterEnd: AfterEnd) {
+        val s = _state.value.snapshot
+        if (s.idle || PomodoroClock.isFinished(s, now())) return
+        val updated = s.copy(afterEnd = afterEnd)
+        applySnapshot(updated)
+        scope.launch { prefs.saveSnapshot(updated) }
+    }
+
+    /** 休息中点「继续学习」：封口休息段，无缝开新的一段专注（默认不限+停住，D5/4.7） */
+    fun resumeFromBreak() {
+        val s = _state.value.snapshot
+        if (s.idle || !s.phase.isBreak) return
+        scope.launch {
+            val nowMs = now()
+            repo.finishSession(s.sessionId, nowMs, PomodoroClock.elapsedSeconds(s, nowMs), completed = false)
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            beginPhase(
+                Phase.FOCUS, s.tagId, s.tagName, s.contextRef, plan.nextRound,
+                plannedSeconds = 0, endless = true, afterEnd = AfterEnd.HOLD,
+            )
+        }
     }
 
     // ── 内部 ────────────────────────────────────────────────────────────
@@ -222,10 +278,13 @@ class PomodoroEngine(
         tagName: String,
         contextRef: String,
         round: Int,
+        plannedSeconds: Int = cachedPrefs.plannedSeconds(phase),
+        endless: Boolean = plannedSeconds <= 0,
+        afterEnd: AfterEnd = AfterEnd.HOLD,
         cancelDoneNotification: Boolean = true,
     ) {
         val startedAt = now()
-        val planned = cachedPrefs.plannedSeconds(phase)
+        val planned = plannedSeconds
         // 从课表/日程直接开计时的话只有名字、还没有标签 —— 在这里补建一次，
         // 免得统计里出现一堆"有名字但没标签"的记录。
         val resolvedTagId = tagId ?: tagName.takeIf { it.isNotBlank() }
@@ -243,6 +302,8 @@ class PomodoroEngine(
             running = true,
             startedAt = startedAt,
             plannedSeconds = planned,
+            endless = endless,
+            afterEnd = afterEnd,
             tagId = resolvedTagId,
             tagName = tagName,
             sessionId = sessionId,
@@ -268,6 +329,7 @@ class PomodoroEngine(
         _state.value = TimerUi(
             snapshot = snapshot,
             remainingSeconds = PomodoroClock.remainingSeconds(snapshot, nowMs),
+            elapsedSeconds = PomodoroClock.elapsedSeconds(snapshot, nowMs),
             progress = PomodoroClock.progress(snapshot, nowMs),
             reachedZero = PomodoroClock.isFinished(snapshot, nowMs),
         )
@@ -320,7 +382,7 @@ class PomodoroEngine(
                 if (ui.idle) break
                 applySnapshot(ui.snapshot)
                 val fresh = _state.value
-                if (fresh.running && fresh.reachedZero) {
+                if (fresh.running && fresh.reachedZero && !fresh.snapshot.endNotified) {
                     onPhaseComplete()
                 }
                 delay(TICK_MS)
@@ -330,30 +392,42 @@ class PomodoroEngine(
     }
 
     /**
-     * 计划时长走完。
+     * 到点（[TimerSnapshot.endNotified] 保证只触发一次）。
      *
-     * 这里**按计划时长结算**（而不是按墙钟实际经过），因为走了 25 分钟就是走了 25 分钟，
-     * 中途进程被杀过也不该多算。
+     * - **停住**（D2）：只提示一次，计时**继续走**，记录不封口；
+     * - **进休息**：按计划时长封口本段（走了 25 分钟就是 25 分钟，中途进程被杀过也不多算），
+     *   按轮次自动进休息——休息是另一段正计时，计划时长 = 软上限（到点只变色一次）。
      */
     private suspend fun onPhaseComplete() {
         val s = _state.value.snapshot
-        if (s.idle) return
+        if (s.idle || s.endNotified) return
         val nowMs = now()
-        repo.finishSession(s.sessionId, nowMs, s.plannedSeconds, completed = true)
 
-        val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
-        _events.tryEmit(PhaseEvent(s.phase, completed = true, next = plan.next))
-        if (cachedPrefs.vibrateOnDone) {
-            notifier.vibrateOnce()
-        }
-        notifier.notifyPhaseDone(s.phase, plan.next, s.tagName)
-
-        val autoNext = if (s.phase == Phase.FOCUS) cachedPrefs.autoStartBreak else cachedPrefs.autoStartFocus
-        if (autoNext) {
-            beginPhase(plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound, cancelDoneNotification = false)
+        if (s.afterEnd == AfterEnd.BREAK) {
+            repo.finishSession(s.sessionId, nowMs, s.plannedSeconds, completed = true)
+            if (cachedPrefs.vibrateOnDone) {
+                notifier.vibrateOnce()
+            }
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            // 休息已自动开始，完成通知不再挂"开始下一段"的按钮
+            _events.tryEmit(PhaseEvent(s.phase, completed = true, next = null))
+            notifier.notifyPhaseDone(s.phase, null, s.tagName)
+            beginPhase(
+                plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound,
+                plannedSeconds = softCapMinutes(plan.next),
+                endless = false,
+                afterEnd = AfterEnd.HOLD,
+                cancelDoneNotification = false,
+            )
         } else {
-            // 停下来等用户点一下，界面上的按钮会变成"开始休息"
-            goIdle(plan.next, plan.nextRound, s.tagId, s.tagName, s.contextRef)
+            val updated = s.copy(endNotified = true)
+            applySnapshot(updated)
+            prefs.saveSnapshot(updated)
+            // 休息段到点只变色（D5：不响不震），不轻震
+            if (!s.phase.isBreak && cachedPrefs.vibrateOnDone) {
+                notifier.vibrateOnce()
+            }
+            _events.tryEmit(PhaseEvent(s.phase, completed = true, next = null))
         }
     }
 

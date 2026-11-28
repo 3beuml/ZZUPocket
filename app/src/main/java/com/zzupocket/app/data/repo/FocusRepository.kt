@@ -189,15 +189,16 @@ class FocusRepository(private val db: AppDatabase) {
      * 把上一次进程没来得及收尾的记录关掉。
      *
      * 进程被系统杀掉时，进行中的那条记录 endedAt 还是 0。
-     * 用"计划时长"封顶，避免出现一条永远在跑的记录污染统计。
+     * 正计时下没有"计划封顶"——旧实现用 minOf(elapsed, plannedSeconds) 截断，
+     * 记录模式（planned=0）会把几小时的真实记录清零（5.1 最严重的一项），
+     * 因此直接记真实经过时长。
      * [exceptId] 用来跳过"快照里还在跑的那一段"—— 它是要接着跑的，不能封掉。
      */
     suspend fun closeUnfinished(now: Long, exceptId: Long = 0L): Int {
         var n = 0
         sessionDao.unfinished().forEach { row ->
             if (row.id == exceptId) return@forEach
-            val elapsed = ((now - row.startedAt) / 1000L).coerceAtLeast(0L).toInt()
-            val actual = minOf(elapsed, row.plannedSeconds)
+            val actual = ((now - row.startedAt) / 1000L).coerceAtLeast(0L).toInt()
             sessionDao.update(
                 row.copy(
                     endedAt = row.startedAt + actual * 1000L,
