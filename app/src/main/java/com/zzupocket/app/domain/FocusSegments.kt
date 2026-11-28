@@ -139,6 +139,41 @@ object FocusSegments {
         return chains
     }
 
+    // ── 拆分与合并（D15，批次 4） ─────────────────────────────────────────
+
+    /**
+     * 在 atMs 处把一条**已封口**记录切成两段。暂停明细未落库，实际秒数按墙钟占比
+     * 摊派；第二段 = 原值 − 第一段，保证两段总和精确等于原时长（验收硬项）。
+     * atMs 不在 (startedAt, endedAt) 开区间内或记录未封口 → null。
+     */
+    fun splitAt(record: FocusRecord, atMs: Long): Pair<FocusRecord, FocusRecord>? {
+        if (record.endedAt <= 0L) return null
+        if (atMs <= record.startedAt || atMs >= record.endedAt) return null
+        val wallSpan = record.endedAt - record.startedAt
+        val firstWall = atMs - record.startedAt
+        val actual = record.actualSeconds.coerceAtLeast(0)
+        val firstSeconds = (actual * firstWall.toDouble() / wallSpan)
+            .roundToInt()
+            .coerceIn(0, actual)
+        val secondSeconds = actual - firstSeconds
+        val first = record.copy(endedAt = atMs, actualSeconds = firstSeconds)
+        val second = record.copy(id = 0L, startedAt = atMs, actualSeconds = secondSeconds)
+        return first to second
+    }
+
+    /**
+     * 合并相邻两段（拍板 #7）：科目/地点/备注取**前段**；actual = 两段之和 + 中间 gap。
+     * pausedTotalMs 在 FocusRecord 上没有——由仓库层把两行的暂停毫秒相加，
+     * 保持"跨度 − 实际 ≈ 暂停"不变量。相邻性校验（间隙 ≤ 2 分钟）由调用方负责。
+     */
+    fun mergePair(first: FocusRecord, second: FocusRecord): FocusRecord =
+        first.copy(
+            endedAt = maxOf(first.endedAt, second.endedAt),
+            actualSeconds = first.actualSeconds.coerceAtLeast(0) +
+                second.actualSeconds.coerceAtLeast(0) +
+                ((second.startedAt - first.endedAt).coerceAtLeast(0L) / 1000L).toInt(),
+        )
+
     // ── 一次学习的小计 ────────────────────────────────────────────────────
 
     data class TagSeconds(val tagId: Long?, val tagName: String, val seconds: Int)

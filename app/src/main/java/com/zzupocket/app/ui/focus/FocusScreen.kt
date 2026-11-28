@@ -8,6 +8,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -38,6 +41,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -50,6 +55,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
@@ -64,6 +74,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -79,6 +90,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.data.prefs.TimerPreset
 import com.zzupocket.app.domain.AfterEnd
+import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusSegments
@@ -87,6 +99,8 @@ import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PomodoroClock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -97,6 +111,8 @@ fun FocusScreen(
     vm: FocusViewModel = viewModel(),
 ) {
     val ui by vm.state.collectAsStateWithLifecycle()
+    val countdowns by vm.countdowns.collectAsStateWithLifecycle()
+    val countdownsEnabled by vm.countdownsEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var showSettings by remember { mutableStateOf(false) }
@@ -105,6 +121,30 @@ fun FocusScreen(
     var showManageTags by remember { mutableStateOf(false) }
     var showSubjectPicker by remember { mutableStateOf(false) }
     var showPlacePicker by remember { mutableStateOf(false) }
+    var showCountdownManager by remember { mutableStateOf(false) }
+    var editingRecordId by remember { mutableStateOf<Long?>(null) }
+    var forgotDismissed by remember { mutableStateOf(false) }
+    LaunchedEffect(ui.timer.forgotStop) { if (!ui.timer.forgotStop) forgotDismissed = false }
+
+    // 通知栏「换科目」→ 拉起本页并展开选择器（4.7）
+    LaunchedEffect(Unit) {
+        SubjectPickerBus.openRequest.collect { showSubjectPicker = true }
+    }
+
+    // 编辑/删除/合并的撤销（D15）
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        vm.undo.collect { undo ->
+            val result = snackbarHostState.showSnackbar(
+                message = undo.message,
+                actionLabel = "撤销",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                vm.restoreSessions(undo.rows)
+            }
+        }
+    }
 
     // 通知栏「换科目」→ 拉起本页并展开选择器（4.7）
     LaunchedEffect(Unit) {
@@ -148,6 +188,7 @@ fun FocusScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("专注") },
@@ -173,6 +214,12 @@ fun FocusScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Spacer(Modifier.height(2.dp))
+
+            CountdownRow(
+                countdowns = countdowns,
+                enabled = countdownsEnabled,
+                onManage = { showCountdownManager = true },
+            )
 
             if (!notifyGranted) {
                 NotificationPermissionHint(onOpenSettings = openNotificationSettings)
@@ -227,7 +274,11 @@ fun FocusScreen(
 
             TodayCard(ui, onManual = { showManual = true })
 
-            TodayRecords(ui.todayRecords, onDelete = vm::deleteRecord)
+            TodayRecords(
+                records = ui.todayRecords,
+                onDelete = vm::deleteRecordWithUndo,
+                onEdit = { editingRecordId = it },
+            )
 
             Spacer(Modifier.height(24.dp))
         }
@@ -293,17 +344,272 @@ fun FocusScreen(
         )
     }
 
+    if (showCountdownManager) {
+        CountdownManageDialog(
+            countdowns = countdowns,
+            enabled = countdownsEnabled,
+            onDismiss = { showCountdownManager = false },
+            onAdd = vm::addCountdown,
+            onRemove = vm::removeCountdown,
+            onToggleAll = vm::setCountdownsEnabled,
+        )
+    }
+
+    if (ui.timer.forgotStop && !forgotDismissed) {
+        ForgotStopDialog(
+            startedAt = ui.timer.snapshot.startedAt,
+            elapsedSeconds = ui.timer.elapsedSeconds,
+            onKeep = { vm.forgotKeep() },
+            onEdit = { vm.forgotEdit(it) },
+            onDiscard = { vm.forgotDiscard() },
+            onDismiss = { forgotDismissed = true },
+        )
+    }
+
+    editingRecordId?.let { id ->
+        val record = ui.todayRecords.firstOrNull { it.id == id }
+        if (record == null) {
+            editingRecordId = null
+        } else {
+            val (prev, next) = adjacentMergeTargets(ui.todayRecords, id)
+            RecordEditDialog(
+                record = record,
+                prev = prev,
+                next = next,
+                placeCustoms = ui.prefs.customPlaceKinds,
+                onDismiss = { editingRecordId = null },
+                onSaveTimes = { s, e ->
+                    vm.updateRecordTimes(id, s, e)
+                    editingRecordId = null
+                },
+                onSaveMeta = { name, pk, pd, note ->
+                    vm.updateRecordMeta(id, name, pk, pd, note)
+                    editingRecordId = null
+                },
+                onSplit = { at ->
+                    vm.splitRecord(id, at)
+                    editingRecordId = null
+                },
+                onMerge = { absorb ->
+                    vm.mergeRecords(id, absorb)
+                    editingRecordId = null
+                },
+                onDelete = {
+                    vm.deleteRecordWithUndo(id)
+                    editingRecordId = null
+                },
+            )
+        }
+    }
+
     if (showManual) {
         ManualRecordDialog(
             onDismiss = { showManual = false },
-            onConfirm = { minutes, daysBack ->
-                val now = System.currentTimeMillis()
-                val backdated = now - daysBack * 24L * 3600_000L - minutes * 60_000L
-                vm.addManualRecord(minutes = minutes, startedAt = backdated, note = "手动补录")
+            onConfirm = { startedAt, endedAt ->
+                vm.addManualRecordSpan(startedAt = startedAt, endedAt = endedAt)
                 showManual = false
             },
         )
     }
+}
+
+/** 倒计时一行（D13）：显示最近的未来目标；整体关闭或无未来目标则隐藏 */
+@Composable
+private fun CountdownRow(countdowns: List<Countdown>, enabled: Boolean, onManage: () -> Unit) {
+    if (!enabled) return
+    val today0 = remember {
+        LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
+    val nearest = countdowns
+        .filter { it.targetEpochMs >= today0 }
+        .minByOrNull { it.targetEpochMs } ?: return
+    val days = ((nearest.targetEpochMs - today0) / 86_400_000L).toInt()
+    val dayText = if (days == 0) "就是今天" else "还有 $days 天"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "距「${nearest.title}」",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = dayText,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        TextButton(onClick = onManage) { Text("管理") }
+    }
+}
+
+/** 倒计时管理（D13）：增删 + 整体开关；日期用系统 DatePicker */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CountdownManageDialog(
+    countdowns: List<Countdown>,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onAdd: (String, Long) -> Unit,
+    onRemove: (Long) -> Unit,
+    onToggleAll: (Boolean) -> Unit,
+) {
+    var title by remember { mutableStateOf("") }
+    var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
+    val zone = remember { ZoneId.systemDefault() }
+    val dateFmt = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("倒计时") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SwitchRow("显示倒计时", enabled) { onToggleAll(it) }
+                if (countdowns.isEmpty()) {
+                    Text(
+                        text = "还没有倒计时。加一个期末、考研或四六级的日子吧。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                countdowns.sortedBy { it.targetEpochMs }.forEach { c ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.title, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "目标 " + Instant.ofEpochMilli(c.targetEpochMs)
+                                    .atZone(zone).toLocalDate().format(dateFmt),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { onRemove(c.id) }) {
+                            Text("删除", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(16) },
+                    label = { Text("名称（如 期末考试）") },
+                    singleLine = true,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { showPicker = true }) {
+                        Text(pickedDate?.format(dateFmt) ?: "选择日期")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            pickedDate?.let { d ->
+                                onAdd(title, d.atStartOfDay(zone).toInstant().toEpochMilli())
+                            }
+                            title = ""
+                            pickedDate = null
+                        },
+                        enabled = title.isNotBlank() && pickedDate != null,
+                    ) { Text("添加") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
+    )
+
+    if (showPicker) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = (pickedDate ?: LocalDate.now()).toEpochDay() * 86_400_000L,
+        )
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { ms ->
+                        pickedDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+                    }
+                    showPicker = false
+                }) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("取消") } },
+        ) { DatePicker(state = state) }
+    }
+}
+
+/** 忘停面板（D14/4.3）：就这样 / 改时间 / 丢弃；「先不管」= 计时照走，本轮不再打扰 */
+@Composable
+private fun ForgotStopDialog(
+    startedAt: Long,
+    elapsedSeconds: Int,
+    onKeep: () -> Unit,
+    onEdit: (Long) -> Unit,
+    onDiscard: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val zone = remember { ZoneId.systemDefault() }
+    val startFmt = remember { DateTimeFormatter.ofPattern("M月d日 HH:mm") }
+    val startText = remember(startedAt) {
+        Instant.ofEpochMilli(startedAt).atZone(zone).format(startFmt)
+    }
+    var endText by remember {
+        mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")))
+    }
+
+    fun parsedEndMs(): Long? {
+        val parts = endText.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        if (h !in 0..23 || m !in 0..59) return null
+        var ms = LocalDate.now().atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+        if (ms <= startedAt) ms += 86_400_000L // 收尾时刻早于开始 → 跨午夜按次日算
+        return ms
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("上次忘了结束？") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "这段从 $startText 开始，已经学了 ${FocusStats.humanDuration(elapsedSeconds)}。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = endText,
+                    onValueChange = { endText = it.filter { c -> c.isDigit() || c == ':' } },
+                    label = { Text("结束时刻（HH:mm，可改）") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Text(
+                    text = "预填的是你打开 App 的时刻；也可以先不管，计时继续走。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDiscard) {
+                Text("丢弃", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onDismiss) { Text("先不管") }
+                TextButton(
+                    onClick = { parsedEndMs()?.let { onEdit(it) } },
+                    enabled = parsedEndMs() != null,
+                ) { Text("改时间收尾") }
+                Button(onClick = onKeep) { Text("就这样") }
+            }
+        },
+    )
 }
 
 // ── 计时圆盘 ──────────────────────────────────────────────────────────────
@@ -986,7 +1292,11 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
 // ── 今天的记录 ────────────────────────────────────────────────────────────
 
 @Composable
-private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
+private fun TodayRecords(
+    records: List<FocusRecord>,
+    onDelete: (Long) -> Unit,
+    onEdit: (Long) -> Unit,
+) {
     if (records.isEmpty()) {
         Text(
             text = "今天还没有记录。",
@@ -1010,7 +1320,7 @@ private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
             color = MaterialTheme.colorScheme.primary,
         )
         chains.forEach { chain ->
-            FoldedChainRow(chain, fmt, zone, onDelete)
+            FoldedChainRow(chain, fmt, zone, onDelete, onEdit)
         }
     }
 }
@@ -1022,6 +1332,7 @@ private fun FoldedChainRow(
     fmt: DateTimeFormatter,
     zone: ZoneId,
     onDelete: (Long) -> Unit,
+    onEdit: (Long) -> Unit,
 ) {
     val totals = remember(chain) { FocusSegments.chainTotals(chain) }
     var expanded by remember(chain) { mutableStateOf(false) }
@@ -1035,7 +1346,10 @@ private fun FoldedChainRow(
 
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                // 单段折叠行：整行点击进编辑面板（多段走展开图标）
+                .then(if (chain.records.size == 1) Modifier.clickable { onEdit(first.id) } else Modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1091,6 +1405,7 @@ private fun FoldedChainRow(
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .clickable { onEdit(r.id) }
                         .padding(start = 96.dp, top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1325,53 +1640,83 @@ private fun NewTagDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** 补录（D16 改版）：日历选日期 + 填起止时刻（废弃"倒推 N 分钟"） */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ManualRecordDialog(
     onDismiss: () -> Unit,
-    onConfirm: (minutes: Int, daysBack: Int) -> Unit,
+    onConfirm: (startedAt: Long, endedAt: Long) -> Unit,
 ) {
-    var minutes by remember { mutableStateOf("25") }
-    var daysBack by remember { mutableStateOf(0) }
+    val zone = remember { ZoneId.systemDefault() }
     val dayLabels = listOf("今天", "昨天", "前天")
-    val presets = listOf(15, 25, 45, 60, 90)
+    var dayOffset by remember { mutableStateOf(0) }
+    var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
+    var startText by remember { mutableStateOf("20:00") }
+    var endText by remember { mutableStateOf("21:00") }
+
+    val baseDate = pickedDate ?: LocalDate.now().minusDays(dayOffset.toLong())
+
+    fun parseHm(hhmm: String): Long? {
+        val parts = hhmm.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        if (h !in 0..23 || m !in 0..59) return null
+        return baseDate.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    val startMs = parseHm(startText)
+    val endMs = parseHm(endText)?.let { if (startMs != null && it <= startMs) it + 86_400_000L else it }
+    val valid = startMs != null && endMs != null && endMs - startMs >= 60_000L
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("补录专注") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text("哪一天", style = MaterialTheme.typography.labelLarge)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     dayLabels.forEachIndexed { index, label ->
                         SegmentedButton(
-                            selected = daysBack == index,
-                            onClick = { daysBack = index },
+                            selected = pickedDate == null && dayOffset == index,
+                            onClick = { dayOffset = index; pickedDate = null },
                             shape = SegmentedButtonDefaults.itemShape(index, dayLabels.size),
                         ) { Text(label) }
                     }
                 }
-
-                Text("多久（分钟）", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.forEach { m ->
-                        FilterChip(
-                            selected = minutes == m.toString(),
-                            onClick = { minutes = m.toString() },
-                            label = { Text("$m") },
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { showPicker = true }) {
+                        Text(
+                            pickedDate?.format(DateTimeFormatter.ofPattern("M月d日"))
+                                ?: "更早的日子（自选日期）",
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = minutes,
-                    onValueChange = { raw -> minutes = raw.filter(Char::isDigit).take(4) },
-                    label = { Text("分钟") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+
+                Text("起止（当天 HH:mm；结束早于开始按次日算）", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = startText,
+                        onValueChange = { startText = it.filter { c -> c.isDigit() || c == ':' } },
+                        label = { Text("开始") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = endText,
+                        onValueChange = { endText = it.filter { c -> c.isDigit() || c == ':' } },
+                        label = { Text("结束") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Text(
-                    text = "会记成一条已完成的专注，时长按你填的算。标签用当前选中的那个。",
+                    text = "会记成一条已完成的专注。标签用当前选中的那个。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1379,10 +1724,28 @@ private fun ManualRecordDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(minutes.toIntOrNull() ?: 0, daysBack) },
-                enabled = (minutes.toIntOrNull() ?: 0) > 0,
+                onClick = { onConfirm(startMs!!, endMs!!) },
+                enabled = valid,
             ) { Text("补录") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+
+    if (showPicker) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = baseDate.toEpochDay() * 86_400_000L,
+        )
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { ms ->
+                        pickedDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+                    }
+                    showPicker = false
+                }) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("取消") } },
+        ) { DatePicker(state = state) }
+    }
 }

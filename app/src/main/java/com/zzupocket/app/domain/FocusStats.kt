@@ -24,6 +24,10 @@ data class FocusRecord(
     val placeKind: String = "",
     /** 具体位置自由文本（如"北1 101"），只做副标题与记忆 */
     val placeDetail: String = "",
+    /** 计划秒数（CSV/详情用；记录模式 = 0） */
+    val plannedSeconds: Int = 0,
+    /** 累计暂停毫秒（记录详情"含暂停 X 分"/CSV 用；旧行为 0） */
+    val pausedTotalMs: Long = 0L,
 )
 
 /**

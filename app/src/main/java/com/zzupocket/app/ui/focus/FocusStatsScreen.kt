@@ -1,7 +1,10 @@
 package com.zzupocket.app.ui.focus
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -30,9 +35,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,10 +56,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zzupocket.app.domain.FocusCsv
 import com.zzupocket.app.domain.FocusHeatmap
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusSegments
@@ -79,16 +92,51 @@ enum class StatsDim(val label: String) {
 fun FocusStatsScreen(
     onBack: () -> Unit,
     vm: FocusStatsViewModel = viewModel(),
+    focusVm: FocusViewModel = viewModel(),
 ) {
     val records by vm.records.collectAsStateWithLifecycle()
     val tags by vm.tags.collectAsStateWithLifecycle()
     val tagNames = remember(tags) { tags.associate { it.id to it.name } }
     val zone = remember { FocusStats.zone() }
     val today = remember { FocusStats.dayKey(System.currentTimeMillis(), zone) }
+    val context = LocalContext.current
 
     var period by remember { mutableStateOf(StatsPeriod.WEEK) }
     var dim by remember { mutableStateOf(StatsDim.SUBJECT) }
     var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
+    var editingRecordId by remember { mutableStateOf<Long?>(null) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var pendingCsv by remember { mutableStateOf<String?>(null) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        focusVm.undo.collect { undo ->
+            val result = snackbarHostState.showSnackbar(
+                message = undo.message,
+                actionLabel = "撤销",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                focusVm.restoreSessions(undo.rows)
+            }
+        }
+    }
+
+    // CSV 导出（D20）：SAF 系统保存对话框，用户自选位置；BOM 保证 Excel 不乱码
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        val content = pendingCsv
+        if (uri != null && content != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { os ->
+                    os.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                    os.write(content.toByteArray(Charsets.UTF_8))
+                }
+            }
+        }
+        pendingCsv = null
+    }
 
     val window = remember(period, today, zone) {
         when (period) {
@@ -106,6 +154,20 @@ fun FocusStatsScreen(
     val net = remember(periodRecords) { FocusStats.totals(periodRecords).seconds }
     val secondsByDay = remember(records) { FocusStats.secondsByDay(records, zone) }
     val streak = remember(secondsByDay, today) { FocusHeatmap.streak(secondsByDay, today) }
+    // 当天记录（热力图点天）：读时裁剪把跨 4 点的记录算进各自的那天
+    val dayRecords = remember(selectedDay, records, zone) {
+        selectedDay?.let { day ->
+            records.mapNotNull {
+                FocusSegments.clipAcrossDay(
+                    it,
+                    FocusStats.dayStart(day, zone),
+                    FocusStats.dayEnd(day, zone),
+                )
+            }
+                .filter { it.phase == Phase.FOCUS && it.actualSeconds > 0 }
+                .sortedBy { it.startedAt }
+        } ?: emptyList()
+    }
 
     val placeStats = remember(periodRecords) { FocusStats.byPlace(periodRecords) }
     val dimStats = remember(periodRecords, dim, tagNames) {
@@ -130,12 +192,18 @@ fun FocusStatsScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("学习统计") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showExportDialog = true }) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = "导出 CSV")
                     }
                 },
             )
@@ -199,8 +267,8 @@ fun FocusStatsScreen(
                     )
                     SelectedDayLine(selectedDay, secondsByDay)
                     HeatmapLegend(Modifier.padding(horizontal = 16.dp))
-                    selectedDay?.let { day ->
-                        SelectedDayRecords(records, day, zone)
+                    if (selectedDay != null) {
+                        SelectedDayRecords(dayRecords = dayRecords, onEdit = { editingRecordId = it })
                     }
                 }
             }
@@ -208,6 +276,96 @@ fun FocusStatsScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+
+    if (showExportDialog) {
+        ExportDialog(onDismiss = { showExportDialog = false }) { scope ->
+            val range = when (scope) {
+                ExportScope.ALL -> null
+                ExportScope.MONTH -> FocusStats.dayStart(FocusStats.monthStart(today), zone) to
+                    FocusStats.dayEnd(today, zone)
+                ExportScope.WEEK -> FocusStats.dayStart(FocusStats.weekStart(today), zone) to
+                    FocusStats.dayEnd(today, zone)
+            }
+            pendingCsv = FocusCsv.export(
+                if (range == null) records
+                else records.mapNotNull { FocusSegments.clipAcrossDay(it, range.first, range.second) },
+                zone,
+            )
+            val stamp = DateTimeFormatter.ofPattern("yyyyMMdd").format(LocalDate.now())
+            exportLauncher.launch("学习记录_${stamp}.csv")
+            showExportDialog = false
+        }
+    }
+
+    editingRecordId?.let { id ->
+        val record = dayRecords.firstOrNull { it.id == id }
+        if (record == null) {
+            editingRecordId = null
+        } else {
+            val (prev, next) = adjacentMergeTargets(dayRecords, id)
+            RecordEditDialog(
+                record = record,
+                prev = prev,
+                next = next,
+                placeCustoms = emptyList(),
+                onDismiss = { editingRecordId = null },
+                onSaveTimes = { s, e ->
+                    focusVm.updateRecordTimes(id, s, e)
+                    editingRecordId = null
+                },
+                onSaveMeta = { name, pk, pd, note ->
+                    focusVm.updateRecordMeta(id, name, pk, pd, note)
+                    editingRecordId = null
+                },
+                onSplit = { at ->
+                    focusVm.splitRecord(id, at)
+                    editingRecordId = null
+                },
+                onMerge = { absorb ->
+                    focusVm.mergeRecords(id, absorb)
+                    editingRecordId = null
+                },
+                onDelete = {
+                    focusVm.deleteRecordWithUndo(id)
+                    editingRecordId = null
+                },
+            )
+        }
+    }
+}
+
+/** 导出范围（D20：全量，可选用周/月） */
+enum class ExportScope(val label: String) {
+    ALL("全部"), MONTH("本月"), WEEK("本周"),
+}
+
+@Composable
+private fun ExportDialog(onDismiss: () -> Unit, onConfirm: (ExportScope) -> Unit) {
+    var scope by remember { mutableStateOf(ExportScope.ALL) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("导出 CSV") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "选择导出范围，系统会弹出保存位置。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    ExportScope.entries.forEachIndexed { index, s ->
+                        SegmentedButton(
+                            selected = scope == s,
+                            onClick = { scope = s },
+                            shape = SegmentedButtonDefaults.itemShape(index, ExportScope.entries.size),
+                        ) { Text(s.label, style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(scope) }) { Text("导出") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable
@@ -429,20 +587,10 @@ private fun SelectedDayLine(day: LocalDate?, secondsByDay: Map<LocalDate, Int>) 
     )
 }
 
-/** 热力图点天 → 当天记录列表（D18）；读时裁剪把跨 4 点的记录算进各自的那天 */
+/** 热力图点天 → 当天记录列表（D18）；行可点进编辑面板（D15） */
 @Composable
-private fun SelectedDayRecords(records: List<FocusRecord>, day: LocalDate, zone: ZoneId) {
-    val dayRecords = remember(records, day, zone) {
-        records.mapNotNull {
-            FocusSegments.clipAcrossDay(
-                it,
-                FocusStats.dayStart(day, zone),
-                FocusStats.dayEnd(day, zone),
-            )
-        }
-            .filter { it.phase == Phase.FOCUS && it.actualSeconds > 0 }
-            .sortedBy { it.startedAt }
-    }
+private fun SelectedDayRecords(dayRecords: List<FocusRecord>, onEdit: (Long) -> Unit) {
+    val zone = remember { FocusStats.zone() }
     val fmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -458,7 +606,10 @@ private fun SelectedDayRecords(records: List<FocusRecord>, day: LocalDate, zone:
             )
         } else {
             dayRecords.forEach { r ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onEdit(r.id) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = Instant.ofEpochMilli(r.startedAt).atZone(zone).format(fmt),
                         style = MaterialTheme.typography.bodySmall,

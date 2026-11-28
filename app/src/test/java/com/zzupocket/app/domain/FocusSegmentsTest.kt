@@ -427,6 +427,46 @@ class FocusSegmentsTest {
         assertEquals(0L, t.spanEnd)
     }
 
+    // ── 拆分与合并（D15，批次 4） ─────────────────────────────────────────
+
+    private val splitSource = FocusRecord(
+        id = 50, tagId = null, tagName = "高数", phase = Phase.FOCUS,
+        startedAt = 0L, endedAt = 3_600_000L, actualSeconds = 3000, completed = false,
+    )
+
+    @Test
+    fun `拆分后两段总和精确等于原时长`() {
+        val (first, second) = FocusSegments.splitAt(splitSource, 1_800_000L)!!
+        assertEquals(1_800_000L, first.endedAt)
+        assertEquals(1_800_000L, second.startedAt)
+        assertEquals(3000, first.actualSeconds + second.actualSeconds)
+        assertEquals(splitSource.tagName, second.tagName)
+    }
+
+    @Test
+    fun `拆分时刻贴近端点时占比摊派不越界`() {
+        val (first, second) = FocusSegments.splitAt(splitSource, 3_599_000L)!!
+        assertEquals(splitSource.actualSeconds, first.actualSeconds + second.actualSeconds)
+        assertTrue(first.actualSeconds >= second.actualSeconds)
+    }
+
+    @Test
+    fun `拆分时刻不在开区间内返回 null`() {
+        assertNull(FocusSegments.splitAt(splitSource, 0L))
+        assertNull(FocusSegments.splitAt(splitSource, 3_600_000L))
+        assertNull(FocusSegments.splitAt(splitSource.copy(endedAt = 0L), 1_000L))
+    }
+
+    @Test
+    fun `合并取前段字段并把 gap 计入实际秒数`() {
+        val first = splitSource.copy(endedAt = 3_600_000L, actualSeconds = 3000)
+        val second = first.copy(id = 51, startedAt = 3_630_000L, endedAt = 5_400_000L, actualSeconds = 1700)
+        val merged = FocusSegments.mergePair(first, second)
+        assertEquals(5_400_000L, merged.endedAt)
+        assertEquals(3000 + 1700 + 30, merged.actualSeconds) // gap 30 秒计入
+        assertEquals("高数", merged.tagName)
+    }
+
     @Test
     fun `乱序输入的小计与升序一致`() {
         val first = focus(startedAt = at(10), endedAt = at(11), actualSeconds = 3600, tagName = "高数")

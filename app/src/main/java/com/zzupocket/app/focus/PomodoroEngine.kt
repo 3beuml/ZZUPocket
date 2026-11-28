@@ -8,6 +8,7 @@ import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.repo.FocusRepository
 import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.FocusSegments
+import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PhaseEvent
 import com.zzupocket.app.domain.softCapMinutes
@@ -37,6 +38,8 @@ data class TimerUi(
     val progress: Float = 0f,
     /** 计划时长已经走完，等用户处理 */
     val reachedZero: Boolean = false,
+    /** 忘停面板（D14）：恢复时检测到疑似忘停，只置一次；任何收尾动作都会清掉 */
+    val forgotStop: Boolean = false,
 ) {
     val idle: Boolean get() = snapshot.idle
     val running: Boolean get() = !snapshot.idle && snapshot.running
@@ -124,6 +127,13 @@ class PomodoroEngine(
         applySnapshot(snapshot)
         startTicker()
         ensureService()
+
+        // 忘停检测（D14/4.3）：>6h 或区间覆盖某天凌晨 4 点；阈值只决定要不要提醒，不限制编辑
+        val forgot = now() - snapshot.startedAt > FORGOT_STOP_THRESHOLD_MS ||
+            FocusStats.dayKey(snapshot.startedAt) != FocusStats.dayKey(now())
+        if (forgot) {
+            _state.value = _state.value.copy(forgotStop = true)
+        }
     }
 
     // ── 外部操作 ────────────────────────────────────────────────────────
@@ -327,6 +337,43 @@ class PomodoroEngine(
         val updated = s.copy(endAlertSound = enabled)
         applySnapshot(updated)
         scope.launch { prefs.saveSnapshot(updated) }
+    }
+
+    // ── 忘停面板（D14/4.3，批次 4） ────────────────────────────────────────
+
+    /** 忘停 · 就这样：按当前时刻封口 */
+    fun resolveForgotStopKeep() = resolveForgotStop(endMs = now())
+
+    /** 忘停 · 改时间：按编辑后的结束时刻封口（未来时刻由封口口径自然钳住） */
+    fun resolveForgotStopEdit(endMs: Long) = resolveForgotStop(endMs = endMs)
+
+    /** 忘停 · 丢弃：整条记录删除 */
+    fun resolveForgotStopDiscard() {
+        val s = _state.value.snapshot
+        if (s.idle) return
+        scope.launch {
+            repo.deleteSession(s.sessionId)
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            goIdle(plan.next, plan.nextRound, s.tagId, s.tagName, s.contextRef)
+        }
+    }
+
+    /** 公共路径：按给定结束时刻封口（暂停中封在 pausedAt，同换科目口径）并回空闲 */
+    private fun resolveForgotStop(endMs: Long) {
+        val s = _state.value.snapshot
+        if (s.idle) return
+        scope.launch {
+            val sealed = FocusSegments.sealAt(s.startedAt, endMs, s.pausedTotalMs, s.pausedAt)
+            repo.finishSession(
+                id = s.sessionId,
+                endedAt = sealed.endedAt,
+                actualSeconds = sealed.actualSeconds,
+                completed = false,
+                pausedTotalMs = s.pausedTotalMs,
+            )
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            goIdle(plan.next, plan.nextRound, s.tagId, s.tagName, s.contextRef)
+        }
     }
 
     /** 改地点（D10 显式动作，防误触）；休息中不提供（人还在原地，4.7） */
@@ -533,5 +580,6 @@ class PomodoroEngine(
 
     private companion object {
         const val TICK_MS = 500L
+        const val FORGOT_STOP_THRESHOLD_MS = 6 * 60 * 60 * 1000L
     }
 }
