@@ -1,8 +1,10 @@
 package com.zzupocket.app.ui.focus
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -55,7 +57,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,18 +100,40 @@ fun FocusScreen(
     var showNewTag by remember { mutableStateOf(false) }
     var showManageTags by remember { mutableStateOf(false) }
 
-    // Android 13+ 的通知权限。不给也能计时（时间用墙钟算），只是看不到常驻通知。
+    // Android 13+ 的通知权限：进页面**不**弹（4.6），第一次点开始时才申请。
+    // 不给也能计时（时间用墙钟算），只是看不到常驻通知——顶部给一行提示 + 去设置。
+    var notifyGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
+    ) { granted -> notifyGranted = granted }
+    val ensureNotificationPermission = {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        Unit
+    }
+    val openNotificationSettings = {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        }
+        Unit
     }
 
     Scaffold(
@@ -140,9 +163,13 @@ fun FocusScreen(
         ) {
             Spacer(Modifier.height(2.dp))
 
+            if (!notifyGranted) {
+                NotificationPermissionHint(onOpenSettings = openNotificationSettings)
+            }
+
             TimerDial(ui)
 
-            Controls(ui, vm)
+            Controls(ui, vm, onBeforeStart = ensureNotificationPermission)
 
             TagSection(
                 ui = ui,
@@ -164,9 +191,10 @@ fun FocusScreen(
             ui = ui,
             onDismiss = { showSettings = false },
             onPreset = vm::applyPreset,
-            onSave = { f, s, l, e, ab, af ->
+            onSave = { f, s, l, e, ab, af, vib ->
                 vm.saveDurations(f, s, l, e)
                 vm.setAutoStart(ab, af)
+                vm.setVibrateOnDone(vib)
                 showSettings = false
             },
         )
@@ -285,7 +313,11 @@ private fun TimerDial(ui: FocusUiState) {
 // ── 控制按钮 ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun Controls(ui: FocusUiState, vm: FocusViewModel) {
+private fun Controls(
+    ui: FocusUiState,
+    vm: FocusViewModel,
+    onBeforeStart: () -> Unit = {},
+) {
     val idle = ui.timer.idle
     val label = when {
         idle && ui.timer.phase == Phase.FOCUS -> "开始专注"
@@ -298,7 +330,11 @@ private fun Controls(ui: FocusUiState, vm: FocusViewModel) {
         Button(
             onClick = {
                 when {
-                    idle -> vm.start()
+                    idle -> {
+                        // 第一次点开始才申请通知权限（4.6）；申请不阻塞计时
+                        onBeforeStart()
+                        vm.start()
+                    }
                     ui.timer.paused -> vm.resume()
                     else -> vm.pause()
                 }
@@ -338,6 +374,24 @@ private fun Controls(ui: FocusUiState, vm: FocusViewModel) {
                 Text("结束")
             }
         }
+    }
+}
+
+/** 通知权限被拒时的常驻提示：计时照常，只是通知栏看不到进度（4.6）。 */
+@Composable
+private fun NotificationPermissionHint(onOpenSettings: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "通知权限未开启：计时照常进行，只是通知栏看不到进度。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onOpenSettings) { Text("去设置") }
     }
 }
 
@@ -626,7 +680,7 @@ private fun TimerSettingsDialog(
     ui: FocusUiState,
     onDismiss: () -> Unit,
     onPreset: (TimerPreset) -> Unit,
-    onSave: (Int, Int, Int, Int, Boolean, Boolean) -> Unit,
+    onSave: (Int, Int, Int, Int, Boolean, Boolean, Boolean) -> Unit,
 ) {
     var focus by remember(ui.prefs.focusMinutes) { mutableStateOf(ui.prefs.focusMinutes.toString()) }
     var short by remember(ui.prefs.shortBreakMinutes) { mutableStateOf(ui.prefs.shortBreakMinutes.toString()) }
@@ -634,6 +688,7 @@ private fun TimerSettingsDialog(
     var every by remember(ui.prefs.longBreakEvery) { mutableStateOf(ui.prefs.longBreakEvery.toString()) }
     var autoBreak by remember(ui.prefs.autoStartBreak) { mutableStateOf(ui.prefs.autoStartBreak) }
     var autoFocus by remember(ui.prefs.autoStartFocus) { mutableStateOf(ui.prefs.autoStartFocus) }
+    var vibrateOnDone by remember(ui.prefs.vibrateOnDone) { mutableStateOf(ui.prefs.vibrateOnDone) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -670,6 +725,12 @@ private fun TimerSettingsDialog(
 
                 SwitchRow("专注结束自动开始休息", autoBreak) { autoBreak = it }
                 SwitchRow("休息结束自动开始专注", autoFocus) { autoFocus = it }
+                SwitchRow("到点轻震一次", vibrateOnDone) { vibrateOnDone = it }
+                Text(
+                    text = "段落结束时短震一下（约 150 毫秒），不出声。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         confirmButton = {
@@ -681,6 +742,7 @@ private fun TimerSettingsDialog(
                     every.toIntOrNull() ?: ui.prefs.longBreakEvery,
                     autoBreak,
                     autoFocus,
+                    vibrateOnDone,
                 )
             }) { Text("保存") }
         },

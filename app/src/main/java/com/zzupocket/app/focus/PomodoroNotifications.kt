@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.VibrationEffect
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.zzupocket.app.MainActivity
@@ -16,9 +18,11 @@ import com.zzupocket.app.domain.PomodoroClock
 /**
  * 番茄钟通知。
  *
- * 两个通道分开：
- *  - TIMER：常驻的倒计时通知，**静音**（每秒/每分钟都响会疯掉）；
- *  - ALARM：一段结束时的提醒，走默认提示音 —— 这个必须吵，不然用户不知道时间到了。
+ * 两个通道分开，**都静音**（学习记录默认完全安静，D11）：
+ *  - TIMER：常驻的倒计时通知，静音（每秒/每分钟都响会疯掉）；
+ *  - ALARM_V2：一段结束时的提醒，同样静音——到点提示靠界面与可选轻震。
+ *    旧的 pomodoro_alarm 是 HIGH+默认提示音，Android 8+ 通道创建后应用改不了
+ *    重要性、删同 id 重建也会恢复旧设置，只能换新 id 并删旧（5.2.2）。
  */
 class PomodoroNotifications(private val context: Context) {
 
@@ -37,13 +41,18 @@ class PomodoroNotifications(private val context: Context) {
         )
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_ALARM,
+                CHANNEL_ALARM_V2,
                 "专注结束提醒",
-                NotificationManager.IMPORTANCE_HIGH,
+                NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "一段专注或休息结束时提醒"
+                description = "一段专注或休息结束时提醒（静音，靠界面与轻震提示）"
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
             },
         )
+        // 旧的 HIGH 通道应用侧改不了重要性，删掉；用户对它的自定义（音量等）随之丢弃
+        manager.deleteNotificationChannel(CHANNEL_ALARM)
     }
 
     /** 常驻倒计时通知；由前台服务负责让它显示出来 */
@@ -125,13 +134,13 @@ class PomodoroNotifications(private val context: Context) {
             next?.let { append("，接下来${it.label}") }
         }
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ALARM)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ALARM_V2)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(openAppIntent())
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
 
         if (next != null) {
@@ -145,6 +154,19 @@ class PomodoroNotifications(private val context: Context) {
     }
 
     fun cancelAlarm() = NotificationManagerCompat.from(context).cancel(NOTIF_ID_ALARM)
+
+    /**
+     * 到点单次轻震（D11）：约 150ms 一下，**不经过通知通道**——
+     * 开关随时改都生效，也不用为它改通道重要性。
+     */
+    fun vibrateOnce() {
+        val manager = context.getSystemService(VibratorManager::class.java) ?: return
+        runCatching {
+            manager.defaultVibrator.vibrate(
+                VibrationEffect.createOneShot(150L, VibrationEffect.DEFAULT_AMPLITUDE),
+            )
+        }
+    }
 
     /**
      * 没有通知权限时 notify 会抛 SecurityException（API 33+），
@@ -178,7 +200,9 @@ class PomodoroNotifications(private val context: Context) {
 
     companion object {
         const val CHANNEL_TIMER = "pomodoro_timer"
+        /** 已废弃的 HIGH 通道，只在 ensureChannels 里删除时引用 */
         const val CHANNEL_ALARM = "pomodoro_alarm"
+        const val CHANNEL_ALARM_V2 = "pomodoro_alarm_v2"
         const val NOTIF_ID_TIMER = 1001
         const val NOTIF_ID_ALARM = 1002
     }

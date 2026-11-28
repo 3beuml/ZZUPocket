@@ -222,6 +222,7 @@ class PomodoroEngine(
         tagName: String,
         contextRef: String,
         round: Int,
+        cancelDoneNotification: Boolean = true,
     ) {
         val startedAt = now()
         val planned = cachedPrefs.plannedSeconds(phase)
@@ -253,7 +254,11 @@ class PomodoroEngine(
         if (phase == Phase.FOCUS && tagName.isNotBlank()) {
             prefs.rememberTag(resolvedTagId, tagName)
         }
-        notifier.cancelAlarm()
+        // 只有用户主动开始/跳过才撤上一条的完成通知；自动衔接不撤，
+        // 否则刚发出去的完成通知会被自己秒撤（5.2.1 的竞态）。
+        if (cancelDoneNotification) {
+            notifier.cancelAlarm()
+        }
         startTicker()
         ensureService()
     }
@@ -338,11 +343,14 @@ class PomodoroEngine(
 
         val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
         _events.tryEmit(PhaseEvent(s.phase, completed = true, next = plan.next))
+        if (cachedPrefs.vibrateOnDone) {
+            notifier.vibrateOnce()
+        }
         notifier.notifyPhaseDone(s.phase, plan.next, s.tagName)
 
         val autoNext = if (s.phase == Phase.FOCUS) cachedPrefs.autoStartBreak else cachedPrefs.autoStartFocus
         if (autoNext) {
-            beginPhase(plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound)
+            beginPhase(plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound, cancelDoneNotification = false)
         } else {
             // 停下来等用户点一下，界面上的按钮会变成"开始休息"
             goIdle(plan.next, plan.nextRound, s.tagId, s.tagName, s.contextRef)
