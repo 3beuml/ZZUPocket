@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -84,6 +83,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.core.content.ContextCompat
@@ -668,20 +668,24 @@ private fun TimerDial(ui: FocusUiState) {
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // 空闲态不放状态行——大数字就是主角（Toggl/系统秒表的通用做法）；
+            // 计时中一行小状态字，取代旧番茄钟残留的「下一个：X」
+            if (!ui.timer.idle) {
+                Text(
+                    text = when {
+                        ui.timer.phase.isBreak -> "休息中"
+                        ui.timer.paused -> "已暂停"
+                        else -> "学习中"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ringColor,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
             Text(
-                text = when {
-                    ui.timer.idle -> "下一个：${phase.label}"
-                    ui.timer.paused -> "${phase.label} · 已暂停"
-                    else -> phase.label
-                },
-                style = MaterialTheme.typography.titleSmall,
-                color = ringColor,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                // 正计时：大字显示已用时间（4.1）
+                // 正计时：大字显示已用时间（4.1）；displayLarge + 等宽数字，跑动不抖
                 text = if (ui.timer.idle) "00:00" else PomodoroClock.formatElapsed(ui.timer.elapsedSeconds),
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(2.dp))
@@ -759,7 +763,7 @@ private fun Controls(
                 contentDescription = null,
             )
             Spacer(Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.titleMedium)
+            Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
         }
 
         if (inBreak) {
@@ -770,32 +774,31 @@ private fun Controls(
             ) {
                 Icon(Icons.Filled.Stop, contentDescription = null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("结束休息")
+                Text("结束休息", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        } else {
+        } else if (!idle) {
+            // 空闲态没有可用操作，不渲染这一行（批次 5 验收：按钮不竖排）
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onChangeSubject,
-                    enabled = !idle,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("换科目")
+                    Text("换科目", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = { vm.extend(5) },
-                    enabled = !idle && !ui.timer.endless,
+                    enabled = !ui.timer.endless,
                     modifier = Modifier.weight(1f),
-                ) { Text("+5 分钟") }
+                ) {
+                    Text("+5 分钟", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 OutlinedButton(
                     onClick = vm::stop,
-                    enabled = !idle,
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Filled.Stop, contentDescription = null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("结束")
+                    Text("结束", maxLines = 1)
                 }
             }
         }
