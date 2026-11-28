@@ -129,7 +129,7 @@ interface KvCacheDao {
         RoomOccupancyEntity::class,
         DisplayOverrideEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -275,7 +275,8 @@ abstract class AppDatabase : RoomDatabase() {
          * 设备不会重跑本迁移，而 v8 直升 v10 的设备要靠 8→9→10 链式执行——
          * 若这里建出带 `weeks` 的表，[MIGRATION_9_10] 的 ALTER 会因列已存在而炸。
          */
-        private val MIGRATION_8_9 = object : Migration(8, 9) {
+        // internal 仅为了 androidTest 的迁移测试能引用（8→11 链）；SQL 未动
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `display_overrides` (" +
@@ -292,9 +293,24 @@ abstract class AppDatabase : RoomDatabase() {
          * null = 该时段全部周；"1,3,5" = 只作用这些教学周（单双周换教室分周覆盖）。
          * 纯加列，不动旧数据（旧覆盖全部是 null = 全部周，语义不变）。
          */
-        private val MIGRATION_9_10 = object : Migration(9, 10) {
+        // internal 仅为了 androidTest 的迁移测试能引用（8→11 链）；SQL 未动
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `display_overrides` ADD COLUMN `weeks` TEXT")
+            }
+        }
+
+        /**
+         * v11：学习记录重构（批次 2b）——focus_sessions 加四列，纯加列不动旧数据：
+         * placeKind/placeDetail（D10 地点）、isBackfilled（D7 补录标记）、
+         * pausedTotalMs（累计暂停，记录详情"含暂停 X 分"用）。默认值：空串/空串/0/0。
+         */
+        internal val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `focus_sessions` ADD COLUMN `placeKind` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `focus_sessions` ADD COLUMN `placeDetail` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `focus_sessions` ADD COLUMN `isBackfilled` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `focus_sessions` ADD COLUMN `pausedTotalMs` INTEGER NOT NULL DEFAULT 0")
             }
         }
 
@@ -337,6 +353,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_7_8,
                 MIGRATION_8_9,
                 MIGRATION_9_10,
+                MIGRATION_10_11,
             )
                 .build()
                 .also { instance = it }

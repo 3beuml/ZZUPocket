@@ -64,6 +64,14 @@ data class FocusSessionEntity(
      * 自定义日程 `"plan:<id>"`。空串 = 无关联系自由专注。
      */
     val contextRef: String = "",
+    /** 地点大类（D10）：空 = 未记录；存枚举 code，未知值回退 OTHER */
+    @ColumnInfo(defaultValue = "") val placeKind: String = "",
+    /** 具体位置自由文本（如"北1 101"），只做副标题与记忆（D10） */
+    @ColumnInfo(defaultValue = "") val placeDetail: String = "",
+    /** 是否手动补录（D7 折叠排除规则的 DB 依据）；2b 起补录才带标记，旧行视为真实记录 */
+    @ColumnInfo(defaultValue = "0") val isBackfilled: Boolean = false,
+    /** 累计暂停毫秒（记录详情"含暂停 X 分"用；旧行为 0） */
+    @ColumnInfo(defaultValue = "0") val pausedTotalMs: Long = 0L,
 )
 
 @Dao

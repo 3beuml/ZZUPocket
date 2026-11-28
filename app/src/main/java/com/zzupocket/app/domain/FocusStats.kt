@@ -18,6 +18,8 @@ data class FocusRecord(
     val completed: Boolean,
     val contextRef: String = "",
     val note: String = "",
+    /** 是否手动补录（D7 折叠排除规则的依据）；2b 前的旧行无标记，视为真实记录 */
+    val isBackfilled: Boolean = false,
 )
 
 /**

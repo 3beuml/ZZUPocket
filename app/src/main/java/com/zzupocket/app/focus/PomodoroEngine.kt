@@ -7,6 +7,7 @@ import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.repo.FocusRepository
 import com.zzupocket.app.domain.AfterEnd
+import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PhaseEvent
 import com.zzupocket.app.domain.softCapMinutes
@@ -261,13 +262,67 @@ class PomodoroEngine(
         if (s.idle || !s.phase.isBreak) return
         scope.launch {
             val nowMs = now()
-            repo.finishSession(s.sessionId, nowMs, PomodoroClock.elapsedSeconds(s, nowMs), completed = false)
+            repo.finishSession(
+                id = s.sessionId,
+                endedAt = nowMs,
+                actualSeconds = PomodoroClock.elapsedSeconds(s, nowMs),
+                completed = false,
+                pausedTotalMs = s.pausedTotalMs,
+            )
             val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
             beginPhase(
                 Phase.FOCUS, s.tagId, s.tagName, s.contextRef, plan.nextRound,
                 plannedSeconds = 0, endless = true, afterEnd = AfterEnd.HOLD,
             )
         }
+    }
+
+    /**
+     * 换科目（D8/4.2）：显式动作——旧段当秒封口、新段无缝接上，计时不停。
+     * 边界由批次 0 的 [FocusSegments.splitMidSession] 计算：运行中=now，暂停中=pausedAt
+     * 且新段继承暂停；节奏不变——新段计划 = 剩余时间（到点时刻与原计划相同）。
+     */
+    fun changeSubject(tagId: Long?, tagName: String) {
+        val s = _state.value.snapshot
+        if (s.idle || s.phase.isBreak) return // 休息中不换科目（4.7）
+        scope.launch {
+            val boundary = FocusSegments.splitMidSession(
+                startedAt = s.startedAt,
+                now = now(),
+                pausedTotalMs = s.pausedTotalMs,
+                pausedAt = s.pausedAt,
+            )
+            val remaining = if (s.endless) 0 else (s.plannedSeconds - boundary.sealed.actualSeconds).coerceAtLeast(1)
+            repo.finishSession(
+                id = s.sessionId,
+                endedAt = boundary.sealed.endedAt,
+                actualSeconds = boundary.sealed.actualSeconds,
+                completed = false,
+                pausedTotalMs = s.pausedTotalMs,
+            )
+            beginPhase(
+                phase = Phase.FOCUS,
+                tagId = tagId,
+                tagName = tagName,
+                contextRef = "", // 换科目后清空课表关联（4.7）
+                round = s.focusRound,
+                plannedSeconds = remaining,
+                endless = s.endless,
+                afterEnd = s.afterEnd,
+                cancelDoneNotification = false, // 计时不中断，也不动常驻通知
+                startedAtOverride = boundary.newStartedAt,
+                pausedAtOverride = boundary.newPausedAt,
+            )
+        }
+    }
+
+    /** 本次提醒（D11）：到点是否响一声；只改当前快照，不落库不进统计 */
+    fun setEndAlertSound(enabled: Boolean) {
+        val s = _state.value.snapshot
+        if (s.idle) return
+        val updated = s.copy(endAlertSound = enabled)
+        applySnapshot(updated)
+        scope.launch { prefs.saveSnapshot(updated) }
     }
 
     // ── 内部 ────────────────────────────────────────────────────────────
@@ -282,8 +337,12 @@ class PomodoroEngine(
         endless: Boolean = plannedSeconds <= 0,
         afterEnd: AfterEnd = AfterEnd.HOLD,
         cancelDoneNotification: Boolean = true,
+        /** 换科目（4.2）：新段从边界时刻起步；0 = 正常取 now */
+        startedAtOverride: Long = 0L,
+        /** 换科目暂停中：新段继承暂停（pausedAt 不能丢）；0 = 不在暂停 */
+        pausedAtOverride: Long = 0L,
     ) {
-        val startedAt = now()
+        val startedAt = if (startedAtOverride > 0L) startedAtOverride else now()
         val planned = plannedSeconds
         // 从课表/日程直接开计时的话只有名字、还没有标签 —— 在这里补建一次，
         // 免得统计里出现一堆"有名字但没标签"的记录。
@@ -297,13 +356,15 @@ class PomodoroEngine(
             startedAt = startedAt,
             contextRef = contextRef,
         )
+        val inheritedPaused = pausedAtOverride > 0L
         val snapshot = TimerSnapshot(
             phase = phase,
-            running = true,
+            running = !inheritedPaused,
             startedAt = startedAt,
             plannedSeconds = planned,
             endless = endless,
             afterEnd = afterEnd,
+            pausedAt = pausedAtOverride,
             tagId = resolvedTagId,
             tagName = tagName,
             sessionId = sessionId,
@@ -411,7 +472,7 @@ class PomodoroEngine(
             val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
             // 休息已自动开始，完成通知不再挂"开始下一段"的按钮
             _events.tryEmit(PhaseEvent(s.phase, completed = true, next = null))
-            notifier.notifyPhaseDone(s.phase, null, s.tagName)
+            notifier.notifyPhaseDone(s.phase, null, s.tagName, sound = s.endAlertSound)
             beginPhase(
                 plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound,
                 plannedSeconds = softCapMinutes(plan.next),
@@ -426,6 +487,9 @@ class PomodoroEngine(
             // 休息段到点只变色（D5：不响不震），不轻震
             if (!s.phase.isBreak && cachedPrefs.vibrateOnDone) {
                 notifier.vibrateOnce()
+            }
+            if (s.endAlertSound) {
+                notifier.notifyEndPinged(s.tagName)
             }
             _events.tryEmit(PhaseEvent(s.phase, completed = true, next = null))
         }
