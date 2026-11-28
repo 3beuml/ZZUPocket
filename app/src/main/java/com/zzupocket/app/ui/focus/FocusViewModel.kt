@@ -157,6 +157,10 @@ class FocusViewModel : ViewModel() {
         prefsStore.setAutoStart(breakAfterFocus, focusAfterBreak)
     }
 
+    fun setVibrateOnDone(enabled: Boolean) = viewModelScope.launch {
+        prefsStore.setVibrateOnDone(enabled)
+    }
+
     // ── 记录 ────────────────────────────────────────────────────────────
 
     fun deleteRecord(id: Long) = viewModelScope.launch { repo.deleteSession(id) }

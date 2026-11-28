@@ -53,6 +53,8 @@ data class FocusPrefs(
     val autoStartBreak: Boolean = true,
     /** 休息结束后自动开始下一个专注 */
     val autoStartFocus: Boolean = false,
+    /** 到点轻震一次：段落结束短震一下，不出声。默认关——默认完全静音（D11）。 */
+    val vibrateOnDone: Boolean = false,
     /** 上一次用的标签，下次默认选中 —— 减少每次都要点一下的摩擦 */
     val lastTagId: Long? = null,
     val lastTagName: String = "",
@@ -88,6 +90,7 @@ class FocusPrefsStore(context: Context, private val json: Json) {
             longBreakEvery = (p[KEY_LONG_EVERY] ?: 4).coerceIn(1, 12),
             autoStartBreak = p[KEY_AUTO_BREAK] ?: true,
             autoStartFocus = p[KEY_AUTO_FOCUS] ?: false,
+            vibrateOnDone = p[KEY_VIBRATE_DONE] ?: false,
             lastTagId = p[KEY_LAST_TAG_ID],
             lastTagName = p[KEY_LAST_TAG_NAME].orEmpty(),
         )
@@ -125,6 +128,10 @@ class FocusPrefsStore(context: Context, private val json: Json) {
         p[KEY_AUTO_FOCUS] = focusAfterBreak
     }
 
+    suspend fun setVibrateOnDone(enabled: Boolean) = store.edit { p ->
+        p[KEY_VIBRATE_DONE] = enabled
+    }
+
     suspend fun rememberTag(id: Long?, name: String) = store.edit { p ->
         if (id == null || name.isBlank()) {
             p.remove(KEY_LAST_TAG_ID)
@@ -156,6 +163,7 @@ class FocusPrefsStore(context: Context, private val json: Json) {
         val KEY_LONG_EVERY = intPreferencesKey("long_break_every")
         val KEY_AUTO_BREAK = booleanPreferencesKey("auto_start_break")
         val KEY_AUTO_FOCUS = booleanPreferencesKey("auto_start_focus")
+        val KEY_VIBRATE_DONE = booleanPreferencesKey("vibrate_on_done")
         val KEY_LAST_TAG_ID = longPreferencesKey("last_tag_id")
         val KEY_LAST_TAG_NAME = stringPreferencesKey("last_tag_name")
         val KEY_SNAPSHOT = stringPreferencesKey("timer_snapshot")
