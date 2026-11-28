@@ -3,6 +3,7 @@ package com.zzupocket.app.data.repo
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.FocusSessionEntity
 import com.zzupocket.app.data.db.FocusTagEntity
+import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.Phase
@@ -24,6 +25,8 @@ fun FocusSessionEntity.toRecord(): FocusRecord = FocusRecord(
     isBackfilled = isBackfilled,
     placeKind = placeKind,
     placeDetail = placeDetail,
+    plannedSeconds = plannedSeconds,
+    pausedTotalMs = pausedTotalMs,
 )
 
 /**
@@ -166,6 +169,82 @@ class FocusRepository(private val db: AppDatabase) {
         val row = sessionDao.byId(id) ?: return
         sessionDao.update(row.copy(note = note))
     }
+
+    suspend fun entityById(id: Long): FocusSessionEntity? = sessionDao.byId(id)
+
+    /** 编辑起止（D15）：actual 按新跨度重算（扣已存暂停毫秒），保持"跨度 − 实际 ≈ 暂停" */
+    suspend fun updateRecordTimes(id: Long, startedAt: Long, endedAt: Long) {
+        val row = sessionDao.byId(id) ?: return
+        val wall = (endedAt - startedAt).coerceAtLeast(0L)
+        val actual = ((wall - row.pausedTotalMs) / 1000L).coerceAtLeast(0L).toInt()
+        sessionDao.update(row.copy(startedAt = startedAt, endedAt = endedAt, actualSeconds = actual))
+    }
+
+    /** 编辑科目/地点/备注（D15）；科目被改走 → 课表关联一并清空（与换科目同口径） */
+    suspend fun updateRecordMeta(
+        id: Long,
+        tagId: Long?,
+        tagName: String,
+        placeKind: String,
+        placeDetail: String,
+        note: String,
+    ) {
+        val row = sessionDao.byId(id) ?: return
+        val subjectChanged = row.tagName.trim() != tagName.trim() || row.tagId != tagId
+        sessionDao.update(
+            row.copy(
+                tagId = tagId,
+                tagName = tagName.trim(),
+                placeKind = placeKind.trim(),
+                placeDetail = placeDetail.trim(),
+                note = note,
+                contextRef = if (subjectChanged) "" else row.contextRef,
+            ),
+        )
+    }
+
+    /**
+     * 拆分（D15）：在 atMs 切成两段（占比摊派由 [FocusSegments.splitAt] 保证守恒）。
+     * 返回两行最终实体——撤销快照由调用方在调用前用 [entityById] 另存。
+     */
+    suspend fun splitRecord(id: Long, atMs: Long): Pair<FocusSessionEntity, FocusSessionEntity>? {
+        val row = sessionDao.byId(id) ?: return null
+        val (first, second) = FocusSegments.splitAt(row.toRecord(), atMs) ?: return null
+        val firstRow = row.copy(endedAt = first.endedAt, actualSeconds = first.actualSeconds)
+        val secondRow = row.copy(
+            id = 0,
+            startedAt = second.startedAt,
+            endedAt = row.endedAt,
+            actualSeconds = second.actualSeconds,
+            sequenceInDay = 0,
+        )
+        sessionDao.update(firstRow)
+        val newId = sessionDao.insert(secondRow)
+        return firstRow.copy(id = row.id) to secondRow.copy(id = newId)
+    }
+
+    /**
+     * 合并相邻两段（D15/拍板 #7）：字段取前段，actual = 两段之和 + gap，paused = 两者和。
+     * 相邻性校验由调用方负责；返回被并段实体（撤销快照的一部分）。
+     */
+    suspend fun mergeSessions(keepId: Long, absorbId: Long): FocusSessionEntity? {
+        val keep = sessionDao.byId(keepId) ?: return null
+        val absorb = sessionDao.byId(absorbId) ?: return null
+        val gapSeconds = ((absorb.startedAt - keep.endedAt).coerceAtLeast(0L) / 1000L).toInt()
+        sessionDao.update(
+            keep.copy(
+                endedAt = maxOf(keep.endedAt, absorb.endedAt),
+                actualSeconds = keep.actualSeconds.coerceAtLeast(0) +
+                    absorb.actualSeconds.coerceAtLeast(0) + gapSeconds,
+                pausedTotalMs = keep.pausedTotalMs + absorb.pausedTotalMs,
+            ),
+        )
+        sessionDao.delete(absorb.id)
+        return absorb
+    }
+
+    /** 撤销恢复（D15）：整行快照原样写回（含原 id，REPLACE 覆盖） */
+    suspend fun restoreSessions(rows: List<FocusSessionEntity>) = sessionDao.insertAll(rows)
 
     suspend fun deleteSession(id: Long) = sessionDao.delete(id)
 

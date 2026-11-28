@@ -112,6 +112,10 @@ interface FocusSessionDao {
     @Insert
     suspend fun insert(session: FocusSessionEntity): Long
 
+    /** 撤销恢复用：整行快照原样写回（含原 id，REPLACE 覆盖） */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(rows: List<FocusSessionEntity>)
+
     @Update
     suspend fun update(session: FocusSessionEntity)
 

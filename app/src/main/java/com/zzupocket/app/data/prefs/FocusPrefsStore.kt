@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.TimerSnapshot
 import kotlinx.coroutines.flow.Flow
@@ -181,6 +182,24 @@ class FocusPrefsStore(context: Context, private val json: Json) {
 
     suspend fun snapshot(): TimerSnapshot = snapshotFlow.first()
 
+    // ── 倒计时（D13，批次 4） ─────────────────────────────────────────────
+
+    val countdownsFlow: Flow<List<Countdown>> = store.data.map { p ->
+        p[KEY_COUNTDOWNS]?.let { raw ->
+            runCatching { json.decodeFromString<List<Countdown>>(raw) }.getOrNull()
+        } ?: emptyList()
+    }
+
+    val countdownsEnabledFlow: Flow<Boolean> = store.data.map { p -> p[KEY_COUNTDOWNS_ENABLED] ?: true }
+
+    suspend fun saveCountdowns(list: List<Countdown>) = store.edit { p ->
+        p[KEY_COUNTDOWNS] = json.encodeToString(list)
+    }
+
+    suspend fun setCountdownsEnabled(enabled: Boolean) = store.edit { p ->
+        p[KEY_COUNTDOWNS_ENABLED] = enabled
+    }
+
     /** 老的（或格式坏掉的）快照：focusMinutes 落在预设值上就认为是那个预设 */
     private fun presetOfMinutes(focus: Int?): TimerPreset =
         TimerPreset.entries.firstOrNull { it != TimerPreset.CUSTOM && it.focusMinutes == focus }
@@ -200,6 +219,8 @@ class FocusPrefsStore(context: Context, private val json: Json) {
         val KEY_LAST_PLACE_KIND = stringPreferencesKey("last_place_kind")
         val KEY_LAST_PLACE_DETAIL = stringPreferencesKey("last_place_detail")
         val KEY_CUSTOM_PLACE_KINDS = stringSetPreferencesKey("custom_place_kinds")
+        val KEY_COUNTDOWNS = stringPreferencesKey("countdowns")
+        val KEY_COUNTDOWNS_ENABLED = booleanPreferencesKey("countdowns_enabled")
         val KEY_SNAPSHOT = stringPreferencesKey("timer_snapshot")
     }
 }

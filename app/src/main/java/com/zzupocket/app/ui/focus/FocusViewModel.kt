@@ -3,23 +3,29 @@ package com.zzupocket.app.ui.focus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.data.db.FocusSessionEntity
 import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.prefs.TimerPreset
 import com.zzupocket.app.data.repo.FocusRepository
 import com.zzupocket.app.domain.AfterEnd
+import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.FocusSummary
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.focus.PomodoroEngine
 import com.zzupocket.app.focus.TimerUi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -191,8 +197,9 @@ class FocusViewModel : ViewModel() {
 
     fun deleteRecord(id: Long) = viewModelScope.launch { repo.deleteSession(id) }
 
-    /** 手动补录：忘了开计时器时把这段时间补回去（分钟） */
-    fun addManualRecord(minutes: Int, startedAt: Long, note: String = "") {
+    /** 手动补录（D16 改版）：日历选日期 + 填起止时刻 */
+    fun addManualRecordSpan(startedAt: Long, endedAt: Long, note: String = "手动补录") {
+        val minutes = ((endedAt - startedAt).coerceAtLeast(0L) / 60_000L).toInt()
         if (minutes <= 0) return
         val name = tagName.value.trim()
         viewModelScope.launch {
@@ -206,4 +213,76 @@ class FocusViewModel : ViewModel() {
             )
         }
     }
+
+    // ── 倒计时（D13，批次 4） ─────────────────────────────────────────────
+
+    val countdowns: StateFlow<List<Countdown>> = prefsStore.countdownsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val countdownsEnabled: StateFlow<Boolean> = prefsStore.countdownsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun addCountdown(title: String, targetEpochMs: Long) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val current = prefsStore.countdownsFlow.first()
+            prefsStore.saveCountdowns(
+                current + Countdown(id = System.currentTimeMillis(), title = clean, targetEpochMs = targetEpochMs),
+            )
+        }
+    }
+
+    fun removeCountdown(id: Long) = viewModelScope.launch {
+        prefsStore.saveCountdowns(prefsStore.countdownsFlow.first().filterNot { it.id == id })
+    }
+
+    fun setCountdownsEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsStore.setCountdownsEnabled(enabled)
+    }
+
+    // ── 编辑/拆分/合并/撤销（D15，批次 4） ────────────────────────────────
+
+    private val _undo = MutableSharedFlow<RecordUndo>(extraBufferCapacity = 1)
+    val undo: SharedFlow<RecordUndo> = _undo.asSharedFlow()
+
+    fun updateRecordTimes(id: Long, startMs: Long, endMs: Long) = viewModelScope.launch {
+        repo.updateRecordTimes(id, startMs, endMs)
+    }
+
+    fun updateRecordMeta(id: Long, name: String, placeKind: String, placeDetail: String, note: String) {
+        viewModelScope.launch {
+            val tag = repo.ensureTag(name)
+            repo.updateRecordMeta(id, tag?.id, tag?.name ?: name.trim(), placeKind, placeDetail, note)
+        }
+    }
+
+    fun splitRecord(id: Long, atMs: Long) = viewModelScope.launch { repo.splitRecord(id, atMs) }
+
+    fun mergeRecords(keepId: Long, absorbId: Long) {
+        viewModelScope.launch {
+            val keepSnap = repo.entityById(keepId) ?: return@launch
+            val absorbSnap = repo.entityById(absorbId) ?: return@launch
+            repo.mergeSessions(keepId, absorbId)
+            _undo.tryEmit(RecordUndo(listOf(keepSnap, absorbSnap), "已合并两段"))
+        }
+    }
+
+    fun deleteRecordWithUndo(id: Long) {
+        viewModelScope.launch {
+            val snap = repo.entityById(id) ?: return@launch
+            repo.deleteSession(id)
+            _undo.tryEmit(RecordUndo(listOf(snap), "已删除一条记录"))
+        }
+    }
+
+    fun restoreSessions(rows: List<FocusSessionEntity>) = viewModelScope.launch {
+        repo.restoreSessions(rows)
+    }
+
+    fun forgotKeep() = engine.resolveForgotStopKeep()
+
+    fun forgotEdit(endMs: Long) = engine.resolveForgotStopEdit(endMs)
+
+    fun forgotDiscard() = engine.resolveForgotStopDiscard()
 }
