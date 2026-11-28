@@ -181,4 +181,72 @@ class FocusStatsTest {
         assertEquals("1 小时", FocusStats.humanDuration(3600))
         assertEquals("1 小时 20 分", FocusStats.humanDuration(80 * 60))
     }
+
+    // ── 批次 3：科目聚合 B4 / 地点 / 时段 / 裁剪归日 ─────────────────────
+
+    @Test
+    fun `科目聚合有 tagId 按 tagId 合并改名不裂片`() {
+        val records = listOf(
+            focus(seconds = 600, tagId = 5, tagName = "高数"),
+            focus(seconds = 1200, tagId = 5, tagName = "高等数学"),
+            focus(seconds = 300, tagName = "英语"),
+        )
+        val byTag = FocusStats.byTag(records)
+        assertEquals(2, byTag.size)
+        assertEquals(1800, byTag[0].totals.seconds)
+        assertEquals("高数", byTag[0].tagName) // 显示名取组内第一条，界面再映射当前名
+    }
+
+    @Test
+    fun `按地点大类汇总未记录单列休息不计入`() {
+        val records = listOf(
+            focus(seconds = 600, startedAt = at(2025, 3, 10, 20)),
+            breakRecord(seconds = 300, startedAt = at(2025, 3, 10, 21)),
+            focus(seconds = 1200, startedAt = at(2025, 3, 10, 22)),
+        ).mapIndexed { i, r -> r.copy(placeKind = if (i == 0) "图书馆" else "") }
+        val byPlace = FocusStats.byPlace(records)
+        assertEquals(listOf("未记录", "图书馆"), byPlace.map { it.tagName })
+        assertEquals(1200, byPlace[0].totals.seconds)
+        assertEquals(600, byPlace[1].totals.seconds)
+    }
+
+    @Test
+    fun `时段五桶按开始时刻归桶`() {
+        val records = listOf(
+            focus(seconds = 600, startedAt = at(2025, 3, 10, 9)), // 上午
+            focus(seconds = 300, startedAt = at(2025, 3, 10, 14)), // 下午
+            focus(seconds = 120, startedAt = at(2025, 3, 11, 1)), // 凌晨
+        )
+        val byTime = FocusStats.byTimeOfDay(records, zone)
+        assertEquals(listOf("凌晨", "上午", "下午"), byTime.map { it.tagName })
+        assertEquals(120, byTime[0].totals.seconds)
+    }
+
+    @Test
+    fun `跨四点记录按占比拆进两天`() {
+        // 23:00 → 次日 08:00（9 小时），actual 5h：4 点前占 5/9，4 点后占 4/9
+        val r = FocusRecord(
+            id = 99, tagId = null, tagName = "", phase = Phase.FOCUS,
+            startedAt = at(2025, 3, 10, 23), endedAt = at(2025, 3, 11, 8),
+            actualSeconds = 18000, completed = false,
+        )
+        val byDay = FocusStats.secondsByDay(listOf(r), zone)
+        assertEquals(10000, byDay[LocalDate.of(2025, 3, 10)])
+        assertEquals(8000, byDay[LocalDate.of(2025, 3, 11)])
+    }
+
+    @Test
+    fun `区间汇总对跨四点记录只算窗口内的占比`() {
+        val r = FocusRecord(
+            id = 98, tagId = null, tagName = "", phase = Phase.FOCUS,
+            startedAt = at(2025, 3, 10, 23), endedAt = at(2025, 3, 11, 8),
+            actualSeconds = 18000, completed = false,
+        )
+        val totals = FocusStats.totalsBetween(
+            listOf(r),
+            FocusStats.dayStart(LocalDate.of(2025, 3, 11), zone),
+            FocusStats.dayEnd(LocalDate.of(2025, 3, 11), zone),
+        )
+        assertEquals(8000, totals.seconds)
+    }
 }

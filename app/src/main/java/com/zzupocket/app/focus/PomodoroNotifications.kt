@@ -76,9 +76,11 @@ class PomodoroNotifications(private val context: Context) {
         running: Boolean,
     ): Notification {
         val phase = snapshot.phase
+        // D22：标题 = 状态 · 地点（只显示地点不显示科目，C11 锁屏隐私）
         val title = when {
-            snapshot.tagName.isNotBlank() -> "${phase.label} · ${snapshot.tagName}"
-            else -> phase.label
+            phase.isBreak -> "休息中" + if (snapshot.placeKind.isNotBlank()) " · ${snapshot.placeKind}" else ""
+            snapshot.placeKind.isNotBlank() -> "学习中 · ${snapshot.placeKind}"
+            else -> "学习中"
         }
         val round = snapshot.focusRound
         val pizza = if (phase == Phase.FOCUS && longBreakEvery > 0) {

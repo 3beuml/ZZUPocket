@@ -1,5 +1,6 @@
 package com.zzupocket.app.ui.focus
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,6 +27,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.zzupocket.app.ui.components.GlassCard
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -34,18 +40,39 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.domain.FocusHeatmap
+import com.zzupocket.app.domain.FocusRecord
+import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.FocusStats
-import com.zzupocket.app.domain.FocusSummary
 import com.zzupocket.app.domain.FocusTotals
+import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.TagTotal
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
+
+/** 统计周期（D18/B3：本周/本月/今年/总记录；与上周对比已否决） */
+enum class StatsPeriod(val label: String) {
+    WEEK("本周"), MONTH("本月"), YEAR("今年"), ALL("总记录"),
+}
+
+/** 环形图维度（D18：科目/地点/时段一键切换，待定项 3） */
+enum class StatsDim(val label: String) {
+    SUBJECT("科目"), PLACE("地点"), TIME("时段"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,14 +81,53 @@ fun FocusStatsScreen(
     vm: FocusStatsViewModel = viewModel(),
 ) {
     val records by vm.records.collectAsStateWithLifecycle()
-    val today = remember { FocusStats.dayKey(System.currentTimeMillis()) }
-    val summary = remember(records, today) {
-        FocusStats.summarize(records, System.currentTimeMillis())
+    val tags by vm.tags.collectAsStateWithLifecycle()
+    val tagNames = remember(tags) { tags.associate { it.id to it.name } }
+    val zone = remember { FocusStats.zone() }
+    val today = remember { FocusStats.dayKey(System.currentTimeMillis(), zone) }
+
+    var period by remember { mutableStateOf(StatsPeriod.WEEK) }
+    var dim by remember { mutableStateOf(StatsDim.SUBJECT) }
+    var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
+
+    val window = remember(period, today, zone) {
+        when (period) {
+            StatsPeriod.WEEK -> FocusStats.dayStart(FocusStats.weekStart(today), zone) to FocusStats.dayEnd(today, zone)
+            StatsPeriod.MONTH -> FocusStats.dayStart(FocusStats.monthStart(today), zone) to FocusStats.dayEnd(today, zone)
+            StatsPeriod.YEAR -> FocusStats.dayStart(FocusStats.yearStart(today), zone) to FocusStats.dayEnd(today, zone)
+            StatsPeriod.ALL -> null
+        }
     }
-    val secondsByDay = remember(records) { FocusStats.secondsByDay(records) }
+    // 读时裁剪（5.4.3）：跨 4 点的记录按占比拆进所选周期
+    val periodRecords = remember(records, window) {
+        if (window == null) records
+        else records.mapNotNull { FocusSegments.clipAcrossDay(it, window.first, window.second) }
+    }
+    val net = remember(periodRecords) { FocusStats.totals(periodRecords).seconds }
+    val secondsByDay = remember(records) { FocusStats.secondsByDay(records, zone) }
     val streak = remember(secondsByDay, today) { FocusHeatmap.streak(secondsByDay, today) }
 
-    var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
+    val placeStats = remember(periodRecords) { FocusStats.byPlace(periodRecords) }
+    val dimStats = remember(periodRecords, dim, tagNames) {
+        when (dim) {
+            StatsDim.SUBJECT -> FocusStats.byTag(periodRecords).map { slice ->
+                // B4：有 tagId 的按 tagId 聚合，显示名映射成标签表里的当前名
+                slice.copy(tagName = slice.tagId?.let { id -> tagNames[id] } ?: slice.tagName)
+            }
+            StatsDim.PLACE -> FocusStats.byPlace(periodRecords)
+            StatsDim.TIME -> FocusStats.byTimeOfDay(periodRecords, zone)
+        }
+    }
+    // 环形只显示前 5 类 + "其他"（D18）
+    val slices = remember(dimStats) {
+        val top = dimStats.take(5)
+        if (dimStats.size > 5) {
+            val rest = dimStats.drop(5).sumOf { it.totals.seconds }
+            top + TagTotal(tagId = null, tagName = "其他", totals = FocusTotals(rest))
+        } else {
+            top
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -85,12 +151,39 @@ fun FocusStatsScreen(
         ) {
             Spacer(Modifier.height(4.dp))
 
-            OverviewCard(summary, streak)
+            OverviewCard(allNetSeconds = FocusStats.totals(records).seconds, streak = streak)
+
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "净学习 · ${period.label}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    PeriodTabs(period) { period = it }
+                    DimTabs(dim) { dim = it }
+                    if (slices.isEmpty()) {
+                        Text(
+                            text = "这个周期还没有记录。去计时页开一段吧。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        DonutRing(slices, net)
+                        val totalSeconds = slices.sumOf { it.totals.seconds }.coerceAtLeast(1)
+                        slices.forEachIndexed { index, slice ->
+                            SliceRow(slice, totalSeconds, sliceColor(index))
+                        }
+                    }
+                }
+            }
+
+            PlaceCard(placeStats, period.label)
 
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "打卡热力图",
+                        text = "学习热力图",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -106,12 +199,11 @@ fun FocusStatsScreen(
                     )
                     SelectedDayLine(selectedDay, secondsByDay)
                     HeatmapLegend(Modifier.padding(horizontal = 16.dp))
+                    selectedDay?.let { day ->
+                        SelectedDayRecords(records, day, zone)
+                    }
                 }
             }
-
-            PeriodCard(summary)
-
-            TagCard(summary.perTag)
 
             Spacer(Modifier.height(24.dp))
         }
@@ -119,22 +211,17 @@ fun FocusStatsScreen(
 }
 
 @Composable
-private fun OverviewCard(summary: FocusSummary, streak: Int) {
+private fun OverviewCard(allNetSeconds: Int, streak: Int) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth()) {
                 BigStat(
-                    label = "累计专注",
-                    value = FocusStats.humanDuration(summary.allTime.seconds),
+                    label = "累计净学习",
+                    value = FocusStats.humanDuration(allNetSeconds),
                     modifier = Modifier.weight(1f),
                 )
                 BigStat(
-                    label = "累计番茄",
-                    value = "${summary.allTime.sessions} 个",
-                    modifier = Modifier.weight(1f),
-                )
-                BigStat(
-                    label = "连续打卡",
+                    label = "连续学习",
                     value = if (streak > 0) "$streak 天" else "—",
                     modifier = Modifier.weight(1f),
                 )
@@ -161,6 +248,170 @@ private fun BigStat(label: String, value: String, modifier: Modifier = Modifier)
 }
 
 @Composable
+private fun PeriodTabs(current: StatsPeriod, onPick: (StatsPeriod) -> Unit) {
+    val entries = StatsPeriod.entries
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        entries.forEachIndexed { index, p ->
+            SegmentedButton(
+                selected = current == p,
+                onClick = { onPick(p) },
+                shape = SegmentedButtonDefaults.itemShape(index, entries.size),
+            ) { Text(p.label, style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}
+
+@Composable
+private fun DimTabs(current: StatsDim, onPick: (StatsDim) -> Unit) {
+    val entries = StatsDim.entries
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        entries.forEachIndexed { index, d ->
+            SegmentedButton(
+                selected = current == d,
+                onClick = { onPick(d) },
+                shape = SegmentedButtonDefaults.itemShape(index, entries.size),
+            ) { Text(d.label, style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}
+
+private fun sliceColor(index: Int): Color = when (index % 3) {
+    0 -> Color(0xFF6C8CFF)
+    1 -> Color(0xFF3FB984)
+    else -> Color(0xFFE0A458)
+}
+
+/** 科目/地点/时段环形图（D18）：中心净学习，外圈占比，前 5 + 其他 */
+@Composable
+private fun DonutRing(slices: List<TagTotal>, netSeconds: Int) {
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(180.dp)) {
+            val strokeWidth = 22.dp.toPx()
+            val inset = strokeWidth / 2f
+            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+            )
+            val total = slices.sumOf { it.totals.seconds }.coerceAtLeast(1)
+            var start = -90f
+            slices.forEachIndexed { index, slice ->
+                val sweep = 360f * slice.totals.seconds / total
+                drawArc(
+                    color = sliceColor(index),
+                    startAngle = start,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+                )
+                start += sweep
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = FocusStats.humanDuration(netSeconds),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "净学习",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SliceRow(slice: TagTotal, totalSeconds: Int, color: Color) {
+    val percent = if (totalSeconds > 0) slice.totals.seconds * 100f / totalSeconds else 0f
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(text = slice.tagName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(
+            text = "${FocusStats.humanDuration(slice.totals.seconds)} · ${percent.roundToInt()}%",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 地点偏好（D18）：所选周期内按地点大类的时长条形 */
+@Composable
+private fun PlaceCard(placeStats: List<TagTotal>, periodLabel: String) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "地点偏好 · ${periodLabel}",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (placeStats.isEmpty()) {
+                Text(
+                    text = "这个周期还没有记录。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Column
+            }
+            val max = placeStats.maxOf { it.totals.seconds }.coerceAtLeast(1)
+            placeStats.forEach { place ->
+                StatBarRow(place.tagName, place.totals.seconds, max)
+            }
+        }
+    }
+}
+
+/** 时长条形行：一眼比长短，不用读数 */
+@Composable
+private fun StatBarRow(label: String, seconds: Int, maxSeconds: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = FocusStats.humanDuration(seconds),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            val ratio = seconds.toFloat() / maxSeconds.toFloat()
+            Box(
+                Modifier
+                    .fillMaxWidth(ratio.coerceIn(0.02f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SelectedDayLine(day: LocalDate?, secondsByDay: Map<LocalDate, Int>) {
     val text = if (day == null) {
         "点一下格子看那天的详情"
@@ -178,97 +429,56 @@ private fun SelectedDayLine(day: LocalDate?, secondsByDay: Map<LocalDate, Int>) 
     )
 }
 
+/** 热力图点天 → 当天记录列表（D18）；读时裁剪把跨 4 点的记录算进各自的那天 */
 @Composable
-private fun PeriodCard(summary: FocusSummary) {
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "周 · 月 · 年",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
+private fun SelectedDayRecords(records: List<FocusRecord>, day: LocalDate, zone: ZoneId) {
+    val dayRecords = remember(records, day, zone) {
+        records.mapNotNull {
+            FocusSegments.clipAcrossDay(
+                it,
+                FocusStats.dayStart(day, zone),
+                FocusStats.dayEnd(day, zone),
             )
-            PeriodRow("今天", summary.today)
-            PeriodRow("本周", summary.week)
-            PeriodRow("本月", summary.month)
-            PeriodRow("本年", summary.year)
-            PeriodRow("累计", summary.allTime)
         }
+            .filter { it.phase == Phase.FOCUS && it.actualSeconds > 0 }
+            .sortedBy { it.startedAt }
     }
-}
-
-@Composable
-private fun PeriodRow(label: String, totals: FocusTotals) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(48.dp))
+    val fmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = FocusStats.humanDuration(totals.seconds),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
+            text = "当天记录",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
         )
-        Text(
-            text = "${totals.sessions} 个番茄",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun TagCard(perTag: List<TagTotal>) {
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (dayRecords.isEmpty()) {
             Text(
-                text = "按标签",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (perTag.isEmpty()) {
-                Text(
-                    text = "还没有记录。去专注页开一个番茄试试。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                return@Column
-            }
-            val max = perTag.maxOf { it.totals.seconds }.coerceAtLeast(1)
-            perTag.forEach { tag ->
-                TagRow(tag, max)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TagRow(tag: TagTotal, maxSeconds: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = tag.tagName,
+                text = "当天没有专注记录。",
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "${FocusStats.humanDuration(tag.totals.seconds)} · ${tag.totals.sessions} 个",
-                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        // 用纯色条代替进度条：一眼比长短，不用读数
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            val ratio = tag.totals.seconds.toFloat() / maxSeconds.toFloat()
-            Box(
-                Modifier
-                    .fillMaxWidth(ratio.coerceIn(0.02f, 1f))
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(MaterialTheme.colorScheme.primary),
-            )
+        } else {
+            dayRecords.forEach { r ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = Instant.ofEpochMilli(r.startedAt).atZone(zone).format(fmt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(48.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = r.tagName.ifBlank { FocusStats.UNTAGGED } +
+                                if (r.placeKind.isNotBlank()) " · ${r.placeKind}" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Text(
+                        text = FocusStats.humanDuration(r.actualSeconds),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
