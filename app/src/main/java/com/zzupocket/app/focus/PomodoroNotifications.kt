@@ -14,6 +14,7 @@ import com.zzupocket.app.MainActivity
 import com.zzupocket.app.R
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PomodoroClock
+import com.zzupocket.app.domain.TimerSnapshot
 
 /**
  * 番茄钟通知。
@@ -55,36 +56,33 @@ class PomodoroNotifications(private val context: Context) {
         manager.deleteNotificationChannel(CHANNEL_ALARM)
     }
 
-    /** 常驻倒计时通知；由前台服务负责让它显示出来 */
+    /** 常驻计时通知；由前台服务负责让它显示出来。正计时：系统 chronometer **正向走**（5.1）。 */
     fun buildTimerNotification(
-        phase: Phase,
+        snapshot: TimerSnapshot,
         remainingSeconds: Int,
-        plannedSeconds: Int,
-        tagName: String,
-        round: Int,
+        elapsedSeconds: Int,
         longBreakEvery: Int,
         running: Boolean,
     ): Notification {
+        val phase = snapshot.phase
         val title = when {
-            tagName.isNotBlank() -> "${phase.label} · $tagName"
+            snapshot.tagName.isNotBlank() -> "${phase.label} · ${snapshot.tagName}"
             else -> phase.label
         }
+        val round = snapshot.focusRound
         val pizza = if (phase == Phase.FOCUS && longBreakEvery > 0) {
             "  ${round % longBreakEvery}/$longBreakEvery"
         } else {
             ""
         }
-        val text = if (running) {
-            // 运行中：走字交给系统的 chronometer（见下），正文不再每秒改写。
-            // 这样即使进程被厂商省电冻结/打盹，通知栏的倒计时**仍然照走**——
-            // 用户不用进 App 也能看到剩余时间（2026-11-11 用户反馈的根因）。
-            "剩余 ${plannedSeconds / 60} 分钟$pizza"
-        } else {
-            // 暂停：剩余时间冻结，用静态文本
-            "${PomodoroClock.format(remainingSeconds)} / ${plannedSeconds / 60} 分钟$pizza"
+        val text = when {
+            !running -> "已用 ${PomodoroClock.formatElapsed(elapsedSeconds)}$pizza"
+            snapshot.endless -> "自由计时$pizza"
+            snapshot.endNotified -> "已到点 · 继续计时中$pizza"
+            else -> "计划 ${snapshot.plannedSeconds / 60} 分钟$pizza"
         }
 
-        return NotificationCompat.Builder(context, CHANNEL_TIMER)
+        val builder = NotificationCompat.Builder(context, CHANNEL_TIMER)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(title)
             .setContentText(text)
@@ -96,24 +94,31 @@ class PomodoroNotifications(private val context: Context) {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .apply {
                 if (running) {
-                    // 系统级倒计时：设置「结束时刻」，由系统渲染剩余 mm:ss，
-                    // 不依赖我们进程的 ticker 存活
+                    // 系统级正计时：从「开始时刻 + 已扣暂停」正向走，不依赖进程 ticker 存活；
+                    // 进程被省电冻结/打盹也照走（D22，2026-11-11 用户反馈的同一机制）
                     setShowWhen(true)
                     setUsesChronometer(true)
-                    setChronometerCountDown(true)
-                    setWhen(System.currentTimeMillis() + remainingSeconds * 1000L)
+                    setWhen(snapshot.startedAt + snapshot.pausedTotalMs)
                 } else {
                     setShowWhen(false)
                 }
             }
-            .addAction(
-                0,
-                if (running) "暂停" else "继续",
-                serviceIntent(if (running) PomodoroService.ACTION_PAUSE else PomodoroService.ACTION_RESUME, 1),
-            )
-            .addAction(0, "跳过", serviceIntent(PomodoroService.ACTION_SKIP, 2))
-            .addAction(0, "结束", serviceIntent(PomodoroService.ACTION_STOP, 3))
-            .build()
+        if (phase.isBreak) {
+            // 休息中（4.7）：不提供暂停/跳过，只有继续学习与结束
+            builder
+                .addAction(0, "继续学习", serviceIntent(PomodoroService.ACTION_BREAK_DONE, 4))
+                .addAction(0, "结束", serviceIntent(PomodoroService.ACTION_STOP, 3))
+        } else {
+            builder
+                .addAction(
+                    0,
+                    if (running) "暂停" else "继续",
+                    serviceIntent(if (running) PomodoroService.ACTION_PAUSE else PomodoroService.ACTION_RESUME, 1),
+                )
+                .addAction(0, "跳过", serviceIntent(PomodoroService.ACTION_SKIP, 2))
+                .addAction(0, "结束", serviceIntent(PomodoroService.ACTION_STOP, 3))
+        }
+        return builder.build()
     }
 
     /** 一段走完时的提醒：可以不带前台服务，直接弹 */

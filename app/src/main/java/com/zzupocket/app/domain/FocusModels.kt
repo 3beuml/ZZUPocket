@@ -17,6 +17,23 @@ enum class Phase(val dbValue: String, val label: String) {
     }
 }
 
+/** 休息的软上限（分钟）：到点只让界面变色一次，不响不震、不自动结束（D5） */
+const val SHORT_BREAK_SOFT_CAP_MINUTES = 5
+const val LONG_BREAK_SOFT_CAP_MINUTES = 20
+
+/** 休息段的计划时长 = 软上限（到点只变色，不自动结束） */
+fun softCapMinutes(phase: Phase): Int =
+    if (phase == Phase.LONG_BREAK) LONG_BREAK_SOFT_CAP_MINUTES else SHORT_BREAK_SOFT_CAP_MINUTES
+
+/** 到点后怎么办（D2）：与"时长"互相独立的第二个维度 */
+enum class AfterEnd(val label: String) {
+    /** 停住等我：到点只提示一次，计时继续走，记录不封口 */
+    HOLD("停住"),
+    /** 进休息：到点封口本段，按轮次自动进休息（番茄的循环，D3） */
+    BREAK("进休息"),
+    ;
+}
+
 /**
  * 计时器快照 —— **唯一的状态源**，同时用于界面和通知。
  *
@@ -31,6 +48,12 @@ data class TimerSnapshot(
     /** 本段开始的墙钟时刻；0 = 空闲（什么都没在跑） */
     val startedAt: Long = 0L,
     val plannedSeconds: Int = 25 * 60,
+    /** 无终点（记录模式）：永不到点，计时一直走（D2）；plannedSeconds 置 0 */
+    val endless: Boolean = false,
+    /** 到点/软上限的提示只触发一次；随快照落盘，进程被杀恢复后不重复打扰 */
+    val endNotified: Boolean = false,
+    /** 到点后怎么办：停住（默认）/ 进休息（D2） */
+    val afterEnd: AfterEnd = AfterEnd.HOLD,
     /** 已累计的暂停时长 */
     val pausedTotalMs: Long = 0L,
     /** 本次暂停的开始时刻；0 = 当前不在暂停 */
@@ -76,14 +99,27 @@ object PomodoroClock {
         return (elapsedSeconds(s, now).toFloat() / s.plannedSeconds.toFloat()).coerceIn(0f, 1f)
     }
 
-    /** 计划时长已经走完（不等于用户已确认结束） */
+    /**
+     * 计划时长已经走完（不等于用户已确认结束）。
+     * 无终点（endless 或 plannedSeconds=0）永不到点——修掉正计时下
+     * "planned=0 一开跑就被判完成"的旧问题（5.1 第 1 行）。
+     */
     fun isFinished(s: TimerSnapshot, now: Long): Boolean =
-        s.startedAt != 0L && remainingSeconds(s, now) <= 0
+        s.startedAt != 0L && !s.endless && s.plannedSeconds > 0 && remainingSeconds(s, now) <= 0
 
     /** mm:ss */
     fun format(seconds: Int): String {
         val s = seconds.coerceAtLeast(0)
         return "%02d:%02d".format(s / 60, s % 60)
+    }
+
+    /** 正计时大字：超过 1 小时显示 h:mm:ss，否则 mm:ss */
+    fun formatElapsed(seconds: Int): String {
+        val s = seconds.coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
     }
 }
 
