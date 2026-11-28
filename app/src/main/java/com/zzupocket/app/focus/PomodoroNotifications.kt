@@ -146,7 +146,7 @@ class PomodoroNotifications(private val context: Context) {
             if (tagName.isNotBlank()) append("$tagName · ")
             append(
                 when {
-                    finishedPhase == Phase.FOCUS -> "完成了 1 个番茄"
+                    finishedPhase == Phase.FOCUS -> "完成了本轮专注"
                     else -> "休息结束"
                 },
             )

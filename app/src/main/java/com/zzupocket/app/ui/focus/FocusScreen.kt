@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -191,7 +193,7 @@ fun FocusScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("专注") },
+                title = { Text("学习记录") },
                 actions = {
                     IconButton(onClick = onOpenStats) {
                         Icon(Icons.Filled.Insights, contentDescription = "学习统计")
@@ -279,6 +281,15 @@ fun FocusScreen(
                 onDelete = vm::deleteRecordWithUndo,
                 onEdit = { editingRecordId = it },
             )
+
+            // 首日冷启动引导（空态）：一句话讲清"坐下就能开始"
+            if (ui.timer.idle && ui.todayRecords.isEmpty()) {
+                Text(
+                    text = "坐下就能开始：点「开始专注」直接计时（不限时），科目和地点随时可改。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Spacer(Modifier.height(24.dp))
         }
@@ -741,7 +752,7 @@ private fun Controls(
                     else -> vm.pause()
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) {
             Icon(
                 if (ui.timer.running && !inBreak) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -1091,6 +1102,14 @@ private fun TagSection(
             )
             TextButton(onClick = onManage) { Text("管理") }
         }
+        // 空态：一张标签都没有时给一句引导，不让人对着空芯片区发呆
+        if (tags.isEmpty() && ui.courseCandidates.isEmpty()) {
+            Text(
+                text = "还没有科目标签。点「＋ 新建」建一个，或从课表选课名。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1356,7 +1375,7 @@ private fun FoldedChainRow(
                 text = span,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(96.dp),
+                modifier = Modifier.widthIn(min = 88.dp),
             )
             Column(Modifier.weight(1f)) {
                 Text(
