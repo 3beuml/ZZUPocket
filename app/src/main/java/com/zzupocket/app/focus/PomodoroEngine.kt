@@ -139,6 +139,8 @@ class PomodoroEngine(
         contextRef: String = "",
         durationMinutes: Int? = null,
         afterEnd: AfterEnd = AfterEnd.HOLD,
+        placeKind: String = "",
+        placeDetail: String = "",
     ) {
         if (!_state.value.idle) return
         scope.launch {
@@ -151,6 +153,8 @@ class PomodoroEngine(
                 plannedSeconds = durationMinutes?.coerceAtLeast(1)?.times(60) ?: 0,
                 endless = durationMinutes == null,
                 afterEnd = afterEnd,
+                placeKind = placeKind,
+                placeDetail = placeDetail,
             )
         }
     }
@@ -325,6 +329,18 @@ class PomodoroEngine(
         scope.launch { prefs.saveSnapshot(updated) }
     }
 
+    /** 改地点（D10 显式动作，防误触）；休息中不提供（人还在原地，4.7） */
+    fun changePlace(placeKind: String, placeDetail: String) {
+        val s = _state.value.snapshot
+        if (s.idle || s.phase.isBreak) return
+        val updated = s.copy(placeKind = placeKind.trim(), placeDetail = placeDetail.trim())
+        applySnapshot(updated)
+        scope.launch {
+            prefs.saveSnapshot(updated)
+            prefs.setLastPlace(updated.placeKind, updated.placeDetail)
+        }
+    }
+
     // ── 内部 ────────────────────────────────────────────────────────────
 
     private suspend fun beginPhase(
@@ -336,6 +352,8 @@ class PomodoroEngine(
         plannedSeconds: Int = cachedPrefs.plannedSeconds(phase),
         endless: Boolean = plannedSeconds <= 0,
         afterEnd: AfterEnd = AfterEnd.HOLD,
+        placeKind: String = "",
+        placeDetail: String = "",
         cancelDoneNotification: Boolean = true,
         /** 换科目（4.2）：新段从边界时刻起步；0 = 正常取 now */
         startedAtOverride: Long = 0L,
@@ -344,6 +362,9 @@ class PomodoroEngine(
     ) {
         val startedAt = if (startedAtOverride > 0L) startedAtOverride else now()
         val planned = plannedSeconds
+        // 地点（D10）：能带就带，没带就沿用上次；仍为空 → 未记录
+        val effectivePlaceKind = placeKind.ifBlank { cachedPrefs.lastPlaceKind }
+        val effectivePlaceDetail = if (placeKind.isBlank()) cachedPrefs.lastPlaceDetail else placeDetail
         // 从课表/日程直接开计时的话只有名字、还没有标签 —— 在这里补建一次，
         // 免得统计里出现一堆"有名字但没标签"的记录。
         val resolvedTagId = tagId ?: tagName.takeIf { it.isNotBlank() }
@@ -365,6 +386,8 @@ class PomodoroEngine(
             endless = endless,
             afterEnd = afterEnd,
             pausedAt = pausedAtOverride,
+            placeKind = effectivePlaceKind,
+            placeDetail = effectivePlaceDetail,
             tagId = resolvedTagId,
             tagName = tagName,
             sessionId = sessionId,
@@ -375,6 +398,9 @@ class PomodoroEngine(
         prefs.saveSnapshot(snapshot)
         if (phase == Phase.FOCUS && tagName.isNotBlank()) {
             prefs.rememberTag(resolvedTagId, tagName)
+        }
+        if (effectivePlaceKind.isNotBlank()) {
+            prefs.setLastPlace(effectivePlaceKind, effectivePlaceDetail)
         }
         // 只有用户主动开始/跳过才撤上一条的完成通知；自动衔接不撤，
         // 否则刚发出去的完成通知会被自己秒撤（5.2.1 的竞态）。

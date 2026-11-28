@@ -21,6 +21,9 @@ enum class Phase(val dbValue: String, val label: String) {
 const val SHORT_BREAK_SOFT_CAP_MINUTES = 5
 const val LONG_BREAK_SOFT_CAP_MINUTES = 20
 
+/** 地点大类默认清单与顺序（D10；用户可在选择器里自定义增删，待定项 2 已确认） */
+val DEFAULT_PLACE_KINDS = listOf("图书馆", "空教室", "教室", "宿舍", "自习室", "其他")
+
 /** 休息段的计划时长 = 软上限（到点只变色，不自动结束） */
 fun softCapMinutes(phase: Phase): Int =
     if (phase == Phase.LONG_BREAK) LONG_BREAK_SOFT_CAP_MINUTES else SHORT_BREAK_SOFT_CAP_MINUTES
@@ -56,6 +59,10 @@ data class TimerSnapshot(
     val afterEnd: AfterEnd = AfterEnd.HOLD,
     /** 本次提醒（D11）：到点响一声；只进快照不进 DB、不进统计（5.5） */
     val endAlertSound: Boolean = false,
+    /** 地点大类标签（D10）：空 = 未记录 */
+    val placeKind: String = "",
+    /** 具体位置自由文本 */
+    val placeDetail: String = "",
     /** 已累计的暂停时长 */
     val pausedTotalMs: Long = 0L,
     /** 本次暂停的开始时刻；0 = 当前不在暂停 */

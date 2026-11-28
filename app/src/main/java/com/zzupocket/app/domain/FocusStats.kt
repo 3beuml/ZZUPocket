@@ -20,6 +20,10 @@ data class FocusRecord(
     val note: String = "",
     /** 是否手动补录（D7 折叠排除规则的依据）；2b 前的旧行无标记，视为真实记录 */
     val isBackfilled: Boolean = false,
+    /** 地点大类标签（D10：默认六类+自定义大类）；空 = 未记录 */
+    val placeKind: String = "",
+    /** 具体位置自由文本（如"北1 101"），只做副标题与记忆 */
+    val placeDetail: String = "",
 )
 
 /**
@@ -107,40 +111,79 @@ object FocusStats {
         return FocusTotals(seconds, sessions)
     }
 
+    /** 区间汇总：读时裁剪（5.4.3）——跨 4 点的记录按占比拆到各窗口，归日不再偏一天 */
     fun totalsBetween(records: List<FocusRecord>, fromMs: Long, toMs: Long): FocusTotals =
-        totals(inRange(records, fromMs, toMs))
+        totals(records.mapNotNull { FocusSegments.clipAcrossDay(it, fromMs, toMs) })
 
     /**
-     * 按标签汇总，时长从多到少；空标签归到"未分类"。
+     * 按科目汇总，时长从多到少；无标签的按名字归"未分类"。
      *
-     * 刻意**按名字聚合而不是按 tagId**：从课表直接开番茄钟时只知道课名、
-     * 还没建标签，这种记录也会落到某个名字下；按 id 聚合会把它们
-     * 全塞进"未分类"，然后被第一条有名字的记录带跑。
+     * 聚合键：**有 tagId 按 tagId**（科目改名后同一科目仍归并，避免裂片；
+     * 显示名取组内第一条，界面可用标签表映射成当前名），无 tagId
+     * （课表直开、未建标签）按名字聚合。
      */
     fun byTag(records: List<FocusRecord>): List<TagTotal> =
         focusRecords(records)
-            .groupBy { it.tagName.trim().ifEmpty { UNTAGGED } }
-            .map { (name, group) ->
+            .groupBy { r -> r.tagId?.let { "id:$it" } ?: "name:${r.tagName.trim().ifEmpty { UNTAGGED }}" }
+            .map { (_, group) ->
                 TagTotal(
-                    tagId = group.firstNotNullOfOrNull { it.tagId },
-                    tagName = name,
+                    tagId = group.first().tagId,
+                    tagName = group.first().tagName.trim().ifEmpty { UNTAGGED },
                     totals = totals(group),
                 )
             }
             .filter { it.totals.seconds > 0 || it.totals.sessions > 0 }
             .sortedWith(compareByDescending<TagTotal> { it.totals.seconds }.thenBy { it.tagName })
 
-    const val UNTAGGED = "未分类"
+    /** 按地点大类汇总（D10）；未记录（空串）归 [PLACE_UNRECORDED]，时长从多到少 */
+    fun byPlace(records: List<FocusRecord>): List<TagTotal> =
+        focusRecords(records)
+            .groupBy { it.placeKind.trim().ifEmpty { PLACE_UNRECORDED } }
+            .map { (kind, group) -> TagTotal(tagId = null, tagName = kind, totals = totals(group)) }
+            .filter { it.totals.seconds > 0 || it.totals.sessions > 0 }
+            .sortedWith(compareByDescending<TagTotal> { it.totals.seconds }.thenBy { it.tagName })
 
-    /** 每天的专注秒数（key 是按 4 点分界的那一天） */
+    /**
+     * 按时段汇总（待定项 3 的五桶）：凌晨(0–4)/早上(4–8)/上午(8–12)/下午(12–17)/晚上(17–24)。
+     * 整条记录按**开始时刻**的时段归桶——记录段通常远短于桶宽，不做跨桶占比拆分。
+     * 只输出非空桶，按时段先后排列。
+     */
+    fun byTimeOfDay(records: List<FocusRecord>, zone: ZoneId = zone()): List<TagTotal> {
+        val order = listOf("凌晨", "早上", "上午", "下午", "晚上")
+        fun bucketOf(epochMs: Long): String = when (Instant.ofEpochMilli(epochMs).atZone(zone).hour) {
+            in 0..3 -> "凌晨"
+            in 4..7 -> "早上"
+            in 8..11 -> "上午"
+            in 12..16 -> "下午"
+            else -> "晚上"
+        }
+        return focusRecords(records)
+            .groupBy { bucketOf(it.startedAt) }
+            .map { (bucket, group) -> TagTotal(tagId = null, tagName = bucket, totals = totals(group)) }
+            .filter { it.totals.seconds > 0 || it.totals.sessions > 0 }
+            .sortedBy { order.indexOf(it.tagName) }
+    }
+
+    const val UNTAGGED = "未分类"
+    const val PLACE_UNRECORDED = "未记录"
+
+    /** 每天的专注秒数（key 是按 4 点分界的那一天）；跨天记录逐天读时裁剪、占比摊派 */
     fun secondsByDay(
         records: List<FocusRecord>,
         zone: ZoneId = zone(),
     ): Map<LocalDate, Int> {
         val out = HashMap<LocalDate, Int>()
         focusRecords(records).forEach { r ->
-            val key = dayKey(r.startedAt, zone)
-            out[key] = (out[key] ?: 0) + r.actualSeconds.coerceAtLeast(0)
+            if (r.endedAt <= r.startedAt) return@forEach
+            var day = dayKey(r.startedAt, zone)
+            val last = dayKey(maxOf(r.endedAt - 1, r.startedAt), zone)
+            while (!day.isAfter(last)) {
+                val clipped = FocusSegments.clipAcrossDay(r, dayStart(day, zone), dayEnd(day, zone))
+                if (clipped != null && clipped.actualSeconds > 0) {
+                    out[day] = (out[day] ?: 0) + clipped.actualSeconds
+                }
+                day = day.plusDays(1)
+            }
         }
         return out
     }

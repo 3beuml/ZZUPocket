@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.TimerSnapshot
@@ -58,6 +59,11 @@ data class FocusPrefs(
     /** 上一次用的标签，下次默认选中 —— 减少每次都要点一下的摩擦 */
     val lastTagId: Long? = null,
     val lastTagName: String = "",
+    /** 上一次的地点（D10 沿用上次）；空 = 未记录 */
+    val lastPlaceKind: String = "",
+    val lastPlaceDetail: String = "",
+    /** 用户自定义的地点大类（默认六类之外自己加的） */
+    val customPlaceKinds: List<String> = emptyList(),
 ) {
     val focusSeconds: Int get() = focusMinutes * 60
     val shortBreakSeconds: Int get() = shortBreakMinutes * 60
@@ -93,6 +99,9 @@ class FocusPrefsStore(context: Context, private val json: Json) {
             vibrateOnDone = p[KEY_VIBRATE_DONE] ?: false,
             lastTagId = p[KEY_LAST_TAG_ID],
             lastTagName = p[KEY_LAST_TAG_NAME].orEmpty(),
+            lastPlaceKind = p[KEY_LAST_PLACE_KIND].orEmpty(),
+            lastPlaceDetail = p[KEY_LAST_PLACE_DETAIL].orEmpty(),
+            customPlaceKinds = (p[KEY_CUSTOM_PLACE_KINDS] ?: emptySet()).sorted(),
         )
     }
 
@@ -142,6 +151,28 @@ class FocusPrefsStore(context: Context, private val json: Json) {
         }
     }
 
+    /** 沿用上次的地点（D10）：每次地点带出/变化时刷新 */
+    suspend fun setLastPlace(kind: String, detail: String) = store.edit { p ->
+        if (kind.isBlank()) {
+            p.remove(KEY_LAST_PLACE_KIND)
+            p.remove(KEY_LAST_PLACE_DETAIL)
+        } else {
+            p[KEY_LAST_PLACE_KIND] = kind
+            p[KEY_LAST_PLACE_DETAIL] = detail.trim()
+        }
+    }
+
+    suspend fun addCustomPlaceKind(name: String) = store.edit { p ->
+        val clean = name.trim()
+        if (clean.isNotEmpty()) {
+            p[KEY_CUSTOM_PLACE_KINDS] = (p[KEY_CUSTOM_PLACE_KINDS] ?: emptySet()) + clean
+        }
+    }
+
+    suspend fun removeCustomPlaceKind(name: String) = store.edit { p ->
+        p[KEY_CUSTOM_PLACE_KINDS] = (p[KEY_CUSTOM_PLACE_KINDS] ?: emptySet()) - name
+    }
+
     suspend fun saveSnapshot(s: TimerSnapshot) = store.edit { p ->
         p[KEY_SNAPSHOT] = json.encodeToString(s)
     }
@@ -166,6 +197,9 @@ class FocusPrefsStore(context: Context, private val json: Json) {
         val KEY_VIBRATE_DONE = booleanPreferencesKey("vibrate_on_done")
         val KEY_LAST_TAG_ID = longPreferencesKey("last_tag_id")
         val KEY_LAST_TAG_NAME = stringPreferencesKey("last_tag_name")
+        val KEY_LAST_PLACE_KIND = stringPreferencesKey("last_place_kind")
+        val KEY_LAST_PLACE_DETAIL = stringPreferencesKey("last_place_detail")
+        val KEY_CUSTOM_PLACE_KINDS = stringSetPreferencesKey("custom_place_kinds")
         val KEY_SNAPSHOT = stringPreferencesKey("timer_snapshot")
     }
 }

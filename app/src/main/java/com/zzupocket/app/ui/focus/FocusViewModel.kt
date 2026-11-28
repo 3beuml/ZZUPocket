@@ -180,6 +180,13 @@ class FocusViewModel : ViewModel() {
     /** 本次提醒（D11）：到点是否响一声，只影响当前段 */
     fun setEndAlertSound(enabled: Boolean) = engine.setEndAlertSound(enabled)
 
+    /** 改地点（D10 显式动作）；休息中不提供 */
+    fun changePlace(kind: String, detail: String) = engine.changePlace(kind, detail)
+
+    fun addCustomPlaceKind(name: String) = viewModelScope.launch { prefsStore.addCustomPlaceKind(name) }
+
+    fun removeCustomPlaceKind(name: String) = viewModelScope.launch { prefsStore.removeCustomPlaceKind(name) }
+
     // ── 记录 ────────────────────────────────────────────────────────────
 
     fun deleteRecord(id: Long) = viewModelScope.launch { repo.deleteSession(id) }

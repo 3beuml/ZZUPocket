@@ -106,11 +106,11 @@ class PomodoroService : Service() {
                     // 暂停时已用时长冻结，指纹含秒数（同样只在变化时更新）。
                     val fingerprint = if (ui.running) {
                         "run|${ui.phase}|${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|${ui.snapshot.focusRound}|" +
-                            "${ui.snapshot.endless}|${ui.snapshot.endNotified}"
+                            "${ui.snapshot.endless}|${ui.snapshot.endNotified}|${ui.snapshot.placeKind}"
                     } else {
                         "pause|${ui.elapsedSeconds}|${ui.phase}|" +
                             "${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|${ui.snapshot.focusRound}|" +
-                            "${ui.snapshot.endless}|${ui.snapshot.endNotified}"
+                            "${ui.snapshot.endless}|${ui.snapshot.endNotified}|${ui.snapshot.placeKind}"
                     }
                     if (fingerprint == lastRendered) return@collect
                     lastRendered = fingerprint

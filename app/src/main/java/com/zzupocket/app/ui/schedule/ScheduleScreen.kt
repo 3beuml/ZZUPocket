@@ -426,12 +426,19 @@ fun ScheduleScreen(
  * 从课表跳到番茄钟：标签自动用课名/日程名，并记下关联对象。
  * 这样统计里能算出"这门课实际专注了多久"。
  */
-private fun startFocusFor(name: String, contextRef: String) {
+private fun startFocusFor(
+    name: String,
+    contextRef: String,
+    placeKind: String = "",
+    placeDetail: String = "",
+) {
     AppGraph.pomodoroEngine.start(
         phase = Phase.FOCUS,
         tagId = null,
         tagName = name,
         contextRef = contextRef,
+        placeKind = placeKind,
+        placeDetail = placeDetail,
     )
 }
 
@@ -1350,7 +1357,14 @@ private fun CourseFocusSection(course: Course, onStartFocus: () -> Unit) {
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(onClick = {
-            startFocusFor(name = course.nameZh, contextRef = ref)
+            // D10：从课表开始 → 地点自动带教室（第一个上课教室）；带不出则沿用上次
+            val room = course.roomTexts.mapNotNull { ScheduleText.tidyPlace(it) }.firstOrNull()
+            startFocusFor(
+                name = course.nameZh,
+                contextRef = ref,
+                placeKind = if (room != null) "教室" else "",
+                placeDetail = room ?: "",
+            )
             onStartFocus()
         }) {
             Icon(Icons.Filled.PlayArrow, contentDescription = null, Modifier.size(18.dp))
