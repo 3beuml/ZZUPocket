@@ -31,8 +31,8 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,7 @@ import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.data.prefs.TimerPreset
 import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.FocusRecord
+import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.Phase
@@ -100,6 +102,12 @@ fun FocusScreen(
     var showManual by remember { mutableStateOf(false) }
     var showNewTag by remember { mutableStateOf(false) }
     var showManageTags by remember { mutableStateOf(false) }
+    var showSubjectPicker by remember { mutableStateOf(false) }
+
+    // 通知栏「换科目」→ 拉起本页并展开选择器（4.7）
+    LaunchedEffect(Unit) {
+        SubjectPickerBus.openRequest.collect { showSubjectPicker = true }
+    }
 
     // Android 13+ 的通知权限：进页面**不**弹（4.6），第一次点开始时才申请。
     // 不给也能计时（时间用墙钟算），只是看不到常驻通知——顶部给一行提示 + 去设置。
@@ -170,7 +178,12 @@ fun FocusScreen(
 
             TimerDial(ui)
 
-            Controls(ui, vm, onBeforeStart = ensureNotificationPermission)
+            Controls(
+                ui = ui,
+                vm = vm,
+                onBeforeStart = ensureNotificationPermission,
+                onChangeSubject = { showSubjectPicker = true },
+            )
 
             if (!ui.timer.idle) {
                 // 点开始才出现（D19）；先以默认（不限+停住）开跑，中途可调（分叉 C）
@@ -184,6 +197,12 @@ fun FocusScreen(
                     current = ui.timer.snapshot.afterEnd,
                     onPick = vm::setAfterEnd,
                 )
+                if (!ui.timer.endless) {
+                    EndAlertRow(
+                        current = ui.timer.snapshot.endAlertSound,
+                        onPick = vm::setEndAlertSound,
+                    )
+                }
             }
 
             TagSection(
@@ -231,6 +250,17 @@ fun FocusScreen(
             onRename = vm::renameTag,
             onDelete = vm::archiveTag,
             onDismiss = { showManageTags = false },
+        )
+    }
+
+    if (showSubjectPicker) {
+        SubjectPickerDialog(
+            candidates = (ui.tags.map { it.name } + ui.courseCandidates).distinct(),
+            onDismiss = { showSubjectPicker = false },
+            onPick = { name ->
+                vm.changeSubject(name)
+                showSubjectPicker = false
+            },
         )
     }
 
@@ -342,6 +372,7 @@ private fun Controls(
     ui: FocusUiState,
     vm: FocusViewModel,
     onBeforeStart: () -> Unit = {},
+    onChangeSubject: () -> Unit = {},
 ) {
     val idle = ui.timer.idle
     val inBreak = !idle && ui.timer.phase.isBreak
@@ -390,13 +421,13 @@ private fun Controls(
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = vm::skip,
+                    onClick = onChangeSubject,
                     enabled = !idle,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = null, Modifier.size(18.dp))
+                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("跳过")
+                    Text("换科目")
                 }
                 OutlinedButton(
                     onClick = { vm.extend(5) },
@@ -713,6 +744,11 @@ private fun TagManageDialog(
 
 @Composable
 private fun TodayCard(ui: FocusUiState, onManual: () -> Unit) {
+    // D19：今天摘要按"一次学习"折叠计次数；净学习不含休息
+    val chains = remember(ui.todayRecords) {
+        FocusSegments.groupAdjacent(ui.todayRecords, { it.isBackfilled })
+    }
+    val todayNet = remember(chains) { chains.sumOf { FocusSegments.chainTotals(it).studySeconds } }
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -724,13 +760,12 @@ private fun TodayCard(ui: FocusUiState, onManual: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth()) {
-                StatCell("专注时长", FocusStats.humanDuration(ui.summary.today.seconds), Modifier.weight(1f))
-                StatCell("番茄", "${ui.summary.today.sessions} 个", Modifier.weight(1f))
+                StatCell("次数", "${chains.size} 次", Modifier.weight(1f))
+                StatCell("净学习", FocusStats.humanDuration(todayNet), Modifier.weight(1f))
                 StatCell("本周", FocusStats.humanDuration(ui.summary.week.seconds), Modifier.weight(1f))
             }
             Text(
-                text = "本月 ${FocusStats.humanDuration(ui.summary.month.seconds)} · " +
-                    "本月番茄 ${ui.summary.month.sessions} 个",
+                text = "本月净学习 ${FocusStats.humanDuration(ui.summary.month.seconds)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -759,16 +794,19 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
-    val focusRecords = records.filter { it.phase == Phase.FOCUS }
-    if (focusRecords.isEmpty()) {
+    if (records.isEmpty()) {
         Text(
-            text = "今天还没有专注记录。",
+            text = "今天还没有记录。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         return
     }
 
+    // D7/D17：相邻段自动折叠成"一次学习"；补录独行；进行中单链
+    val chains = remember(records) {
+        FocusSegments.groupAdjacent(records, { it.isBackfilled })
+    }
     val fmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val zone = remember { ZoneId.systemDefault() }
 
@@ -778,30 +816,74 @@ private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
         )
-        focusRecords.sortedByDescending { it.startedAt }.forEach { r ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        chains.forEach { chain ->
+            FoldedChainRow(chain, fmt, zone, onDelete)
+        }
+    }
+}
+
+/** 折叠行：时间跨度 + 净学习/含休息；多段可展开看各段，单段直接给删除 */
+@Composable
+private fun FoldedChainRow(
+    chain: FocusSegments.FocusChain,
+    fmt: DateTimeFormatter,
+    zone: ZoneId,
+    onDelete: (Long) -> Unit,
+) {
+    val totals = remember(chain) { FocusSegments.chainTotals(chain) }
+    var expanded by remember(chain) { mutableStateOf(false) }
+    val first = chain.records.first()
+    val running = chain.records.any { it.endedAt == 0L }
+    val span = buildString {
+        append(Instant.ofEpochMilli(totals.spanStart).atZone(zone).format(fmt))
+        append("–")
+        append(Instant.ofEpochMilli(totals.spanEnd).atZone(zone).format(fmt))
+    }
+
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = span,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(96.dp),
+            )
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = Instant.ofEpochMilli(r.startedAt).atZone(zone).format(fmt),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(48.dp),
+                    text = buildString {
+                        append(totals.perTag.firstOrNull()?.tagName ?: "学习")
+                        append(" · 净 ")
+                        append(FocusStats.humanDuration(totals.studySeconds))
+                        if (totals.restSeconds > 0) {
+                            append(" · 含休息 ${totals.restSeconds / 60} 分")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
                 )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = r.tagName.ifBlank { FocusStats.UNTAGGED },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = FocusStats.humanDuration(r.actualSeconds) +
-                            if (r.completed) "" else " · 中断",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(
+                    text = when {
+                        running -> "进行中"
+                        chain.records.size == 1 && first.isBackfilled -> "补录"
+                        else -> "${chain.records.size} 段 · 点按展开"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (chain.records.size > 1) {
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        if (expanded) Icons.Filled.Close else Icons.Filled.Add,
+                        contentDescription = "展开/收起分段",
+                        Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = { onDelete(r.id) }) {
+            } else {
+                IconButton(onClick = { onDelete(first.id) }) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = "删除这条记录",
@@ -810,9 +892,107 @@ private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
                     )
                 }
             }
-            HorizontalDivider()
+        }
+        if (expanded && chain.records.size > 1) {
+            chain.records.sortedBy { it.startedAt }.forEach { r ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 96.dp, top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = r.tagName.ifBlank { FocusStats.UNTAGGED } +
+                                if (r.phase.isBreak) "（休息）" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            // 休息段浅色（D5）
+                            color = if (r.phase.isBreak) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                        Text(
+                            text = FocusStats.humanDuration(r.actualSeconds),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { onDelete(r.id) }) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "删除这条记录",
+                            Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+    }
+}
+
+/** 本次提醒（D11）：只影响当前这一段的到点提示，不落库不进统计 */
+@Composable
+private fun EndAlertRow(current: Boolean, onPick: (Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "本次提醒",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !current,
+                onClick = { onPick(false) },
+                shape = SegmentedButtonDefaults.itemShape(0, 2),
+            ) { Text("静音", style = MaterialTheme.typography.labelSmall) }
+            SegmentedButton(
+                selected = current,
+                onClick = { onPick(true) },
+                shape = SegmentedButtonDefaults.itemShape(1, 2),
+            ) { Text("响一声", style = MaterialTheme.typography.labelSmall) }
         }
     }
+}
+
+/** 换科目选择（D8）：显式动作，选中即当秒分段、计时不停 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SubjectPickerDialog(
+    candidates: List<String>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("换科目") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = "选中后当前段在这一秒封口、新科目无缝接上，计时不停。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    candidates.forEach { name ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onPick(name) },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 // ── 弹窗 ──────────────────────────────────────────────────────────────────

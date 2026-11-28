@@ -54,6 +54,17 @@ class PomodoroNotifications(private val context: Context) {
         )
         // 旧的 HIGH 通道应用侧改不了重要性，删掉；用户对它的自定义（音量等）随之丢弃
         manager.deleteNotificationChannel(CHANNEL_ALARM)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_DONE_SOUND,
+                "到点响一声",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "只在本次选择「响一声」时使用：短促一声，不持续（D11）"
+                setShowBadge(false)
+                enableVibration(false)
+            },
+        )
     }
 
     /** 常驻计时通知；由前台服务负责让它显示出来。正计时：系统 chronometer **正向走**（5.1）。 */
@@ -109,20 +120,21 @@ class PomodoroNotifications(private val context: Context) {
                 .addAction(0, "继续学习", serviceIntent(PomodoroService.ACTION_BREAK_DONE, 4))
                 .addAction(0, "结束", serviceIntent(PomodoroService.ACTION_STOP, 3))
         } else {
+            // D22：三个按钮 = 暂停/继续、结束、换科目（换科目拉起计时页展开选择器，4.7）
             builder
                 .addAction(
                     0,
                     if (running) "暂停" else "继续",
                     serviceIntent(if (running) PomodoroService.ACTION_PAUSE else PomodoroService.ACTION_RESUME, 1),
                 )
-                .addAction(0, "跳过", serviceIntent(PomodoroService.ACTION_SKIP, 2))
+                .addAction(0, "换科目", serviceIntent(PomodoroService.ACTION_CHANGE_SUBJECT, 2))
                 .addAction(0, "结束", serviceIntent(PomodoroService.ACTION_STOP, 3))
         }
         return builder.build()
     }
 
-    /** 一段走完时的提醒：可以不带前台服务，直接弹 */
-    fun notifyPhaseDone(finishedPhase: Phase, next: Phase?, tagName: String) {
+    /** 一段走完时的提醒：可以不带前台服务，直接弹。`sound` = 本次选择「响一声」走高优先级有声通道（D11） */
+    fun notifyPhaseDone(finishedPhase: Phase, next: Phase?, tagName: String, sound: Boolean = false) {
         val title = when {
             finishedPhase == Phase.FOCUS && next == Phase.LONG_BREAK -> "长休息时间到 🍅"
             finishedPhase == Phase.FOCUS -> "本轮专注完成 🍅"
@@ -139,7 +151,7 @@ class PomodoroNotifications(private val context: Context) {
             next?.let { append("，接下来${it.label}") }
         }
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ALARM_V2)
+        val builder = NotificationCompat.Builder(context, if (sound) CHANNEL_DONE_SOUND else CHANNEL_ALARM_V2)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(title)
             .setContentText(body)
@@ -159,6 +171,23 @@ class PomodoroNotifications(private val context: Context) {
     }
 
     fun cancelAlarm() = NotificationManagerCompat.from(context).cancel(NOTIF_ID_ALARM)
+
+    /**
+     * 本次「响一声」的瞬时到点提示：走高优先级有声通道，20 秒后自动消失（D11）。
+     * 停住模式下用——学习还在继续，不该留一条挂着的"完成"通知。
+     */
+    fun notifyEndPinged(tagName: String) {
+        val title = if (tagName.isNotBlank()) "时间到了 · $tagName" else "时间到了"
+        val builder = NotificationCompat.Builder(context, CHANNEL_DONE_SOUND)
+            .setSmallIcon(R.drawable.ic_stat_focus)
+            .setContentTitle(title)
+            .setContentText("已到点，计时继续中")
+            .setContentIntent(openAppIntent())
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setTimeoutAfter(20_000L)
+        notifySafely(NOTIF_ID_END_PING, builder.build())
+    }
 
     /**
      * 到点单次轻震（D11）：约 150ms 一下，**不经过通知通道**——
@@ -208,7 +237,9 @@ class PomodoroNotifications(private val context: Context) {
         /** 已废弃的 HIGH 通道，只在 ensureChannels 里删除时引用 */
         const val CHANNEL_ALARM = "pomodoro_alarm"
         const val CHANNEL_ALARM_V2 = "pomodoro_alarm_v2"
+        const val CHANNEL_DONE_SOUND = "pomodoro_done_sound"
         const val NOTIF_ID_TIMER = 1001
         const val NOTIF_ID_ALARM = 1002
+        const val NOTIF_ID_END_PING = 1003
     }
 }

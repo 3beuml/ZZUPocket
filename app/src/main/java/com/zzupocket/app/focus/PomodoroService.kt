@@ -7,7 +7,9 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import com.zzupocket.app.MainActivity
 import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.ui.focus.SubjectPickerBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +48,16 @@ class PomodoroService : Service() {
             ACTION_STOP -> engine.stop()
             ACTION_NEXT -> engine.startNext()
             ACTION_BREAK_DONE -> engine.resumeFromBreak()
+            ACTION_CHANGE_SUBJECT -> {
+                // 拉起计时页并展开科目选择（4.7）；选择器在 App 内做
+                SubjectPickerBus.requestOpen()
+                runCatching {
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    )
+                }
+            }
             ACTION_SYNC -> Unit // 只是把服务叫起来（比如进程恢复后）
         }
 
@@ -159,5 +171,6 @@ class PomodoroService : Service() {
         const val ACTION_STOP = "com.zzupocket.app.focus.STOP"
         const val ACTION_NEXT = "com.zzupocket.app.focus.NEXT"
         const val ACTION_BREAK_DONE = "com.zzupocket.app.focus.BREAK_DONE"
+        const val ACTION_CHANGE_SUBJECT = "com.zzupocket.app.focus.CHANGE_SUBJECT"
     }
 }

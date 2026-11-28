@@ -21,6 +21,7 @@ fun FocusSessionEntity.toRecord(): FocusRecord = FocusRecord(
     completed = completed,
     contextRef = contextRef,
     note = note,
+    isBackfilled = isBackfilled,
 )
 
 /**
@@ -106,6 +107,7 @@ class FocusRepository(private val db: AppDatabase) {
         startedAt: Long,
         contextRef: String = "",
         note: String = "",
+        isBackfilled: Boolean = false,
     ): Long {
         val sequence = if (phase == Phase.FOCUS) {
             val day = FocusStats.dayKey(startedAt)
@@ -129,6 +131,7 @@ class FocusRepository(private val db: AppDatabase) {
                 sequenceInDay = sequence,
                 note = note,
                 contextRef = contextRef,
+                isBackfilled = isBackfilled,
             ),
         )
     }
@@ -139,6 +142,7 @@ class FocusRepository(private val db: AppDatabase) {
         endedAt: Long,
         actualSeconds: Int,
         completed: Boolean,
+        pausedTotalMs: Long = 0L,
     ) {
         if (id <= 0L) return
         val row = sessionDao.byId(id) ?: return
@@ -147,6 +151,7 @@ class FocusRepository(private val db: AppDatabase) {
                 endedAt = endedAt,
                 actualSeconds = actualSeconds.coerceAtLeast(0),
                 completed = completed,
+                pausedTotalMs = pausedTotalMs,
             ),
         )
     }
@@ -172,6 +177,7 @@ class FocusRepository(private val db: AppDatabase) {
         plannedSeconds = actualSeconds,
         startedAt = startedAt,
         note = note,
+        isBackfilled = true,
     ).also { id ->
         finishSession(
             id = id,

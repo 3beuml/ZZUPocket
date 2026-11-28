@@ -54,6 +54,8 @@ data class TimerSnapshot(
     val endNotified: Boolean = false,
     /** 到点后怎么办：停住（默认）/ 进休息（D2） */
     val afterEnd: AfterEnd = AfterEnd.HOLD,
+    /** 本次提醒（D11）：到点响一声；只进快照不进 DB、不进统计（5.5） */
+    val endAlertSound: Boolean = false,
     /** 已累计的暂停时长 */
     val pausedTotalMs: Long = 0L,
     /** 本次暂停的开始时刻；0 = 当前不在暂停 */
