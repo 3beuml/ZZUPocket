@@ -1015,6 +1015,8 @@ private fun CourseBlock(
             .fillMaxWidth()
             .height(height)
             .background(bg, corner)
+            // 裁剪到圆角：底唇（见下）是贴边的矩形，不裁就会露出方角
+            .clip(corner)
             .then(decoration)
             .then(if (conflict != null) Modifier.semantics(mergeDescendants = true) {
                 contentDescription = "课程冲突：" + conflict.sessions.joinToString("、") { it.courseName } +
@@ -1024,6 +1026,20 @@ private fun CourseBlock(
             } else Modifier)
             .clickable { onClick(session) },
     ) {
+        // ── 课内安排的「底唇」（issue #26）──────────────────────────────
+        // 这一节的底部多一条 2.5dp 的中性压深边，扫视整周时"底边变厚"就是"这格还叠了东西"
+        // 的特征。刻意用中性色（onSurface 低透明）而不是安排的颜色：
+        // 色带一上色，彩色课块上一块格子出现两种色相，整张表就会发花、显得吵。
+        // 具体是哪个颜色、有几条，交给右下角那个小角标去表达。
+        if (visibleNested.isNotEmpty() && !placeholder) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+            )
+        }
         // 实验/见习标记：右上角小角标。以前用文字后缀「（实验）」，窄格里会把课名
         // 挤到截断（issue #6 的「微机原理及接口技术（实…」），角标不占文字区。
         if (!placeholder && (session.experiment || conflict != null)) {
@@ -1113,7 +1129,7 @@ private fun CourseBlock(
                 NestedPlanBadge(
                     plans = visibleNested,
                     dark = dark,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = 2.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp),
                     onClick = { onNestedPlanClick(visibleNested.first()) },
                 )
             }
@@ -1121,18 +1137,22 @@ private fun CourseBlock(
     }
 
     /**
-     * 课内安排（issue #26）的**角标**。
+     * 课内安排（issue #26）的**角标**：一个安静的「色点 + 条数」。
      *
      * 为什么不在格子里显示安排名：格子宽约 61dp，11sp 中文一行只放得下 5 个字。
      * 「毛概」与「写物理作业」这类双重信息在物理上不可能并排/上下共存而不牺牲地点，
-     * 硬塞的结果就是每样都被压到极限（2026-11-29 前一版实测：溢出、对齐错位、很难看）。
+     * 硬塞的结果就是每样都被压到极限（2026-11-29 实测：溢出、对齐错位、很难看）。
+     * 成熟产品（Google Calendar 月视图、WakeUp / XCampus / SuperTimetable 的备注）
+     * 一律走「格子只做扫描面、详情承接细节」，这里取同样口径。
      *
-     * 成熟产品的共同解法是「格子只做扫描面，详情承接细节」：
-     * Google Calendar 月视图用 `+N more` 折叠，WakeUp / XCampus / SuperTimetable
-     * 的备注一律不进格子、点开课程才看到。这里取同样的口径 ——
-     * 格子里只加一个小圆点表示"这一节还排了别的事"，点课程块看全部。
+     * 形态演进（都是真机反馈驱动的）：
+     *  - 4dp 圆点 → 太弱，"跟没有一样"；
+     *  - 主题色实心药丸 → 能看见，但像通知徽章，和课表的语言不搭；
+     *  - **当前**：半透明深底 + 安排颜色的点 + 条数。底色用 `onSurface` 而非主题色，
+     *    所以不会在彩色课块上再引入第二种色相（那会让整张课表发花）；
+     *    彩色只留在一个 4dp 的圆点上，"是什么颜色"够用又不吵。
      *
-     * 位置放**左下角**：右上角已经被实验/冲突角标（实·冲）占了。
+     * 位置放**右下角**：左下角贴节次列、右上角被「实·冲」角标占着，右下是唯一不打架的角。
      */
     @Composable
     private fun NestedPlanBadge(
@@ -1142,31 +1162,28 @@ private fun CourseBlock(
         onClick: () -> Unit,
     ) {
         if (plans.isEmpty()) return
-        // 2026-11-29：4dp 圆点实测"跟没有一样"，改为**带文字的实心药丸**：
-        // 左下角一小条「■ 2」，一眼能看出"这一节还有事"，且大小随密度走。
-        val pill = MaterialTheme.colorScheme.primary
         Row(
             modifier = modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(pill)
+                .clip(RoundedCornerShape(3.dp))
+                // 半透明中性底：任何课块底色上都能读，又不抢文字
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.62f))
                 .clickable(onClick = onClick)
-                .padding(horizontal = 3.dp, vertical = 1.dp),
+                .padding(horizontal = 2.dp, vertical = 0.5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.5.dp),
         ) {
-            // 色点表示安排自己的颜色（和列表/编辑框里一致）
+            // 唯一的彩色：安排自己的颜色，和「我的日程」列表、编辑框里保持一致
             Box(
                 Modifier
-                    .size(5.dp)
-                    .background(planBlockColor(plans.first().color, dark), CircleShape)
-                    .border(0.5.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f), CircleShape),
+                    .size(4.5.dp)
+                    .background(planBlockColor(plans.first().color, dark), CircleShape),
             )
             Text(
                 text = if (plans.size > 9) "9+" else "${plans.size}",
                 fontSize = 8.sp,
                 lineHeight = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
