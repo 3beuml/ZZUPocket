@@ -80,6 +80,14 @@ fun PlanEditDialog(
      * 用户只写名字就行。为 null = 普通新建。
      */
     prefill: PlanSpec? = null,
+    /**
+     * 精简模式（issue #26）：从「课内安排」入口进来时，星期/节次/周次/类型已经由
+     * 它挂着的那节课决定，不该再让用户改 —— 只留名称、颜色、删除。
+     * 位置信息以一行只读文案展示，避免"点一条安排却看到一堆课程字段"的串味。
+     */
+    compact: Boolean = false,
+    /** 精简模式下顶部展示的只读归属，如「毛概 · 周二 3–4 节 · 7-16周」 */
+    compactContext: String? = null,
 ) {
     // 编辑已有日程 → initial；从课程详情新建课内安排 → prefill；两者都没有 = 普通新建。
     // 统一成 PlanSpec 口径，下面所有字段只读它一份。
@@ -125,36 +133,53 @@ fun PlanEditDialog(
         onDismissRequest = onDismiss,
         title = {
             val what = if (initial == null) "添加" else "编辑"
-            Text(if (kind == PlanKind.COURSE) "${what}课程" else "${what}日程")
+            Text(
+                if (compact) {
+                    if (initial == null) "添加课内安排" else "编辑课内安排"
+                } else {
+                    if (kind == PlanKind.COURSE) "${what}课程" else "${what}日程"
+                },
+            )
         },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // 类型：课程 = 手动补录一门课（学校接口漏给的兜底）；日程 = 自习/社团这类安排。
-                // 类型记在 code 前缀上，对存储零影响。
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PlanKind.entries.forEach { k ->
-                        FilterChip(
-                            selected = kind == k,
-                            onClick = { kind = k },
-                            label = { Text(k.label) },
+                if (compact) {
+                    // 精简模式：位置由挂着的那节课决定，这里只读展示，不提供改的入口
+                    compactContext?.takeIf { it.isNotBlank() }?.let { context ->
+                        Text(
+                            text = context,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                if (kind == PlanKind.COURSE) {
-                    Text(
-                        text = "课表里缺的课可以自己补上：格子、今天、桌面小组件都会显示，教务刷新不会冲掉。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 } else {
-                    Text(
-                        text = "自己的安排（自习/社团/实验）也会同步到「首页」和桌面小组件，一并显示。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    // 类型：课程 = 手动补录一门课（学校接口漏给的兜底）；日程 = 自习/社团这类安排。
+                    // 类型记在 code 前缀上，对存储零影响。
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PlanKind.entries.forEach { k ->
+                            FilterChip(
+                                selected = kind == k,
+                                onClick = { kind = k },
+                                label = { Text(k.label) },
+                            )
+                        }
+                    }
+                    if (kind == PlanKind.COURSE) {
+                        Text(
+                            text = "课表里缺的课可以自己补上：格子、今天、桌面小组件都会显示，教务刷新不会冲掉。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = "自己的安排（自习/社团/实验）也会同步到「首页」和桌面小组件，一并显示。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = name,
@@ -188,16 +213,19 @@ fun PlanEditDialog(
                     )
                 }
 
-                FieldLabel("星期")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ScheduleText.WEEKDAY_NAMES.forEachIndexed { index, label ->
-                        FilterChip(
-                            selected = weekday == index + 1,
-                            onClick = { weekday = index + 1 },
-                            label = { Text(label) },
-                        )
+                // 精简模式（课内安排）隐藏位置相关字段：星期/节次/周次/地点都由挂着的那节课
+                // 决定，改了就脱离"课内"语义。要挪时段请去「我的日程」里改。
+                if (!compact) {
+                    FieldLabel("星期")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ScheduleText.WEEKDAY_NAMES.forEachIndexed { index, label ->
+                            FilterChip(
+                                selected = weekday == index + 1,
+                                onClick = { weekday = index + 1 },
+                                label = { Text(label) },
+                            )
+                        }
                     }
-                }
 
                 FieldLabel("节次")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -284,6 +312,7 @@ fun PlanEditDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                } // 结束 !compact（位置相关字段）
 
                 FieldLabel("颜色")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

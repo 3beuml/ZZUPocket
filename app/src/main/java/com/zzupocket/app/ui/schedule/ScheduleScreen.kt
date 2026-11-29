@@ -23,6 +23,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -420,6 +421,8 @@ fun ScheduleScreen(
         PlanEditDialog(
             initial = state.editingPlan,
             prefill = state.planPrefill,
+            compact = state.editingNestedPlan,
+            compactContext = state.nestedEditContext,
             semesterId = state.selectedSemester?.id ?: 0,
             availableWeeks = state.weeks.ifEmpty { (1..18).toList() },
             maxUnit = state.periods.size.coerceAtLeast(10),
@@ -1139,32 +1142,32 @@ private fun CourseBlock(
         onClick: () -> Unit,
     ) {
         if (plans.isEmpty()) return
+        // 2026-11-29：4dp 圆点实测"跟没有一样"，改为**带文字的实心药丸**：
+        // 左下角一小条「■ 2」，一眼能看出"这一节还有事"，且大小随密度走。
+        val pill = MaterialTheme.colorScheme.primary
         Row(
             modifier = modifier
-                .clip(RoundedCornerShape(3.dp))
-                // 半透明底衬：壁纸/深浅主题下都能看清，又不抢课名
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                .clip(RoundedCornerShape(4.dp))
+                .background(pill)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 2.dp, vertical = 1.dp),
+                .padding(horizontal = 3.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // 最多画 3 个色点：等于"这里有几条安排"，再多重复同色点也没意义
-            plans.take(3).forEach { plan ->
-                Box(
-                    Modifier
-                        .size(4.dp)
-                        .background(planBlockColor(plan.color, dark), androidx.compose.foundation.shape.CircleShape),
-                )
-            }
-            if (plans.size > 3) {
-                Text(
-                    text = "+",
-                    fontSize = 6.sp,
-                    lineHeight = 7.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // 色点表示安排自己的颜色（和列表/编辑框里一致）
+            Box(
+                Modifier
+                    .size(5.dp)
+                    .background(planBlockColor(plans.first().color, dark), CircleShape)
+                    .border(0.5.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f), CircleShape),
+            )
+            Text(
+                text = if (plans.size > 9) "9+" else "${plans.size}",
+                fontSize = 8.sp,
+                lineHeight = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
         }
     }
 
