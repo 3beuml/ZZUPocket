@@ -75,26 +75,40 @@ fun PlanEditDialog(
     onDelete: ((Plan) -> Unit)? = null,
     onStartFocus: ((Plan) -> Unit)? = null,
     semesterId: Int,
+    /**
+     * 预填（issue #26）：从课程详情点「＋ 添加课内安排」时，把星期/节次/当前周先填好，
+     * 用户只写名字就行。为 null = 普通新建。
+     */
+    prefill: PlanSpec? = null,
 ) {
+    // 编辑已有日程 → initial；从课程详情新建课内安排 → prefill；两者都没有 = 普通新建。
+    // 统一成 PlanSpec 口径，下面所有字段只读它一份。
+    val seed: PlanSpec? = initial?.let {
+        PlanSpec(
+            code = it.code, semesterId = it.semesterId, name = it.name, weekday = it.weekday,
+            startUnit = it.startUnit, endUnit = it.endUnit, weeks = it.weeks,
+            roomText = it.roomText, colorKey = it.colorKey, teacherName = it.teacherName, kind = it.kind,
+        )
+    } ?: prefill
     val weeks = availableWeeks.ifEmpty { (1..18).toList() }
     val firstWeek = weeks.firstOrNull() ?: 1
     val lastWeek = weeks.lastOrNull() ?: 18
 
-    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
-    var kind by remember(initial) { mutableStateOf(initial?.kind ?: PlanKind.EVENT) }
-    var teacher by remember(initial) { mutableStateOf(initial?.teacherName.orEmpty()) }
-    var weekday by remember(initial) { mutableStateOf(initial?.weekday ?: 1) }
-    var startUnit by remember(initial) { mutableStateOf(initial?.startUnit ?: 1) }
-    var endUnit by remember(initial) { mutableStateOf(initial?.endUnit ?: 2) }
-    var weekFrom by remember(initial) {
-        mutableStateOf((initial?.weeks?.minOrNull() ?: firstWeek).toString())
+    var name by remember(seed) { mutableStateOf(seed?.name.orEmpty()) }
+    var kind by remember(seed) { mutableStateOf(seed?.kind ?: PlanKind.EVENT) }
+    var teacher by remember(seed) { mutableStateOf(seed?.teacherName.orEmpty()) }
+    var weekday by remember(seed) { mutableStateOf(seed?.weekday ?: 1) }
+    var startUnit by remember(seed) { mutableStateOf(seed?.startUnit ?: 1) }
+    var endUnit by remember(seed) { mutableStateOf(seed?.endUnit ?: 2) }
+    var weekFrom by remember(seed) {
+        mutableStateOf((seed?.weeks?.minOrNull() ?: firstWeek).toString())
     }
-    var weekTo by remember(initial) {
-        mutableStateOf((initial?.weeks?.maxOrNull() ?: lastWeek).toString())
+    var weekTo by remember(seed) {
+        mutableStateOf((seed?.weeks?.maxOrNull() ?: lastWeek).toString())
     }
-    var weekMode by remember(initial) { mutableStateOf(inferWeekMode(initial, weeks)) }
-    var room by remember(initial) { mutableStateOf(initial?.roomText.orEmpty()) }
-    var color by remember(initial) { mutableStateOf(PlanColor.of(initial?.colorKey) ?: PlanColor.DEFAULT) }
+    var weekMode by remember(seed) { mutableStateOf(inferWeekMode(seed?.weeks, weeks)) }
+    var room by remember(seed) { mutableStateOf(seed?.roomText.orEmpty()) }
+    var color by remember(seed) { mutableStateOf(PlanColor.of(seed?.colorKey) ?: PlanColor.DEFAULT) }
 
     val from = weekFrom.toIntOrNull()
     val to = weekTo.toIntOrNull()
@@ -405,9 +419,9 @@ private fun WeekNumberField(
     )
 }
 
-/** 老日程回填周次模式：能整除才认为是单/双周，否则按每周 */private fun inferWeekMode(plan: Plan?, availableWeeks: List<Int>): WeekMode {
-    if (plan == null) return WeekMode.ALL
-    val selected = plan.weeks.toSet()
+/** 老日程回填周次模式：能整除才认为是单/双周，否则按每周 */
+private fun inferWeekMode(weeks: List<Int>?, availableWeeks: List<Int>): WeekMode {
+    val selected = weeks.orEmpty().toSet()
     if (selected.isEmpty()) return WeekMode.ALL
     val all = availableWeeks.ifEmpty { (1..18).toList() }
     return when {

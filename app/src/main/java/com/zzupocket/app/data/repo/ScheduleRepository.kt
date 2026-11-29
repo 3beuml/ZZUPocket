@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.data.repo
+package com.zzupocket.app.data.repo
 
 import android.util.Log
 import androidx.room.withTransaction
@@ -16,8 +16,11 @@ import com.zzupocket.app.domain.RoomOccupation
 import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
+import com.zzupocket.app.domain.NestedDisplayChoice
+import com.zzupocket.app.domain.NestedDisplayMode
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.conflictDisplayKey
+import com.zzupocket.app.domain.nestPlansIntoCourse
 import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.Plan
 import com.zzupocket.app.domain.PlanSpec
@@ -413,23 +416,52 @@ class ScheduleRepository(
         db.courseSessionDao().deleteByCourseKey(courseKeyOf(semesterId, code))
 
     /**
-     * 这个日程和哪些教务课程撞了（同一天、周次有交集、节次有重叠）。
-     * 只提醒不阻止 —— 有些"撞课"其实是自己想要的重叠安排。
+     * 这个日程和哪些课撞了（同一天、周次有交集、节次有重叠）。只提醒不阻止。
+     *
+     * **完整落在某门课里的日程不算撞课**（issue #26）：在毛概 3–4 节里排「写物理作业」
+     * 是学生常规操作，不该再弹"和上课时间重叠"；只有部分越界（4–5 节）才提醒，
+     * 因为那半截确实落在别人课上或空档里。判定复用课表格子的同一套规则
+     * （[com.zzupocket.app.domain.nestPlansIntoCourse]），避免"界面不显示冲突、
+     * 保存时却弹冲突"这种自相矛盾。
+     *
+     * 同时查**本科学期和研究生课表**：以前只看 `source='eas'`，研究生加日程时
+     * 永远不会被提示撞课。
      */
     suspend fun planConflicts(semesterId: Int, spec: PlanSpec): List<Session> {
         val weeks = spec.weeks.toSet()
         if (weeks.isEmpty()) return emptyList()
-        return db.courseSessionDao().bySemester(semesterId)
-            .filter { it.source == SOURCE_EAS }
-            .map { it.toDomain() }
-            .filter {
-                it.weekday == spec.weekday &&
-                    it.weekIndex in weeks &&
-                    it.startUnit <= spec.endUnit &&
-                    spec.startUnit <= it.endUnit
-            }
+        // 只把教务课/手动补录的课当"撞课对象"：日程撞日程不算撞课
+        val courses = (sessionsOfSemester(semesterId) + gradSessionsForConflictCheck(semesterId))
+            .filter { it.source != SOURCE_CUSTOM }
+            .filter { it.weekday == spec.weekday && it.weekIndex in weeks }
+        if (courses.isEmpty()) return emptyList()
+
+        // 逐周判断：这一周里"完整包含"它的课不提醒（那是课内安排），只有越界才提醒。
+        val overlappingWeeks = weeks.filter { week ->
+            val coursesThatWeek = courses.filter { it.weekIndex == week }
+            if (coursesThatWeek.isEmpty()) return@filter false
+            val probe = Session(
+                id = "pending-plan", semesterId = semesterId, source = SOURCE_CUSTOM,
+                courseCode = spec.code ?: "pending-plan", courseName = spec.name,
+                weekIndex = week, weekday = spec.weekday, startUnit = spec.startUnit,
+                endUnit = spec.endUnit, date = null, startTime = null, endTime = null,
+                teacherName = null, roomText = null, campusText = null, color = null,
+            )
+            // leftovers 非空 = 至少有一条没被某门课完整装下 → 需要提醒
+            nestPlansIntoCourse(coursesThatWeek, listOf(probe)).leftovers.isNotEmpty()
+        }
+        return courses
+            .filter { it.weekIndex in overlappingWeeks }
+            .filter { it.startUnit <= spec.endUnit && spec.startUnit <= it.endUnit }
             .distinctBy { it.courseName to it.startUnit }
             .sortedBy { it.startUnit }
+    }
+
+    /** 研究生课表存在合成学期 id 下；查撞课时一并看它（只有本科学期时通常为空）。 */
+    private suspend fun gradSessionsForConflictCheck(semesterId: Int): List<Session> {
+        val gradId = com.zzupocket.app.data.gms.GmsScheduleMapper.GRAD_SEMESTER_ID
+        if (semesterId == gradId) return emptyList()
+        return runCatching { sessionsOfSemester(gradId) }.getOrDefault(emptyList())
     }
 
     /** 已保存的学号 —— 用来推断入学年（学号前 4 位） */
@@ -591,6 +623,33 @@ class ScheduleRepository(
 
     suspend fun conflictDisplayChoices(semesterId: Int): List<ConflictDisplayChoice> =
         readConflictDisplayChoices(displayOverrides(semesterId))
+
+    /** 某学期的课内安排显示方式（issue #26）；与冲突显示共用同一张覆盖表。 */
+    suspend fun nestedDisplayChoices(semesterId: Int): List<NestedDisplayChoice> =
+        readNestedDisplayChoices(displayOverrides(semesterId))
+
+    /**
+     * 保存课内安排的显示方式（issue #26）：一周一条，改部分周不影响其他周。
+     *
+     * 复用 `display_overrides` 的 `kind = "nested"`：`courseCode` 存课内安排的稳定标识，
+     * `value` 存 [NestedDisplayMode] 的名字，`weeks` 存单个周号。**零迁移**。
+     * 与冲突选择互不干扰（两种 kind 分开读）。
+     */
+    suspend fun saveNestedDisplay(block: ScheduleBlock, weeks: Set<Int>, mode: NestedDisplayMode) {
+        require(block.hasNested && weeks.isNotEmpty() && weeks.all { it > 0 })
+        db.withTransaction {
+            weeks.forEach { week ->
+                val id = "${block.semesterId}|$KIND_NESTED|${block.nestedKey}|$week"
+                db.displayOverrideDao().upsert(
+                    DisplayOverrideEntity(
+                        id = id, semesterId = block.semesterId, courseCode = block.nestedKey,
+                        kind = KIND_NESTED, weekday = block.weekday, startUnit = block.startUnit,
+                        weeks = week.toString(), value = mode.name, updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
 
     /**
      * 冲突选择复用本地显示覆盖表；一周一条，改部分周不会清掉其他周的选择。
@@ -868,10 +927,20 @@ class ScheduleRepository(
         const val KIND_ROOM = "room"
         const val KIND_CONFLICT = "conflict"
 
+        /** 课内安排（issue #26）的显示方式，按周保存，与冲突选择分开读 */
+        const val KIND_NESTED = "nested"
+
         internal fun readConflictDisplayChoices(rows: List<DisplayOverrideEntity>): List<ConflictDisplayChoice> =
             rows.filter { it.kind == KIND_CONFLICT }.mapNotNull { row ->
                 val week = row.weeks?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
                 ConflictDisplayChoice(row.semesterId, row.courseCode, week, row.value)
+            }
+
+        internal fun readNestedDisplayChoices(rows: List<DisplayOverrideEntity>): List<NestedDisplayChoice> =
+            rows.filter { it.kind == KIND_NESTED }.mapNotNull { row ->
+                val week = row.weeks?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                val mode = NestedDisplayMode.of(row.value) ?: return@mapNotNull null
+                NestedDisplayChoice(row.semesterId, row.courseCode, week, mode)
             }
 
         /**
