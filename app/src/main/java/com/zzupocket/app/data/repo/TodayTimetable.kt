@@ -54,8 +54,10 @@ object TodayTimetable {
         }
         val blocks = indexed.groupBy { it.semesterId }.flatMap { (semesterId, day) ->
             val choices = repo.conflictDisplayChoices(semesterId)
+            // 课内安排的显示方式（issue #26）：与冲突选择同一套本地覆盖、同样逐周生效
+            val nested = repo.nestedDisplayChoices(semesterId)
             val scope = if (semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID) repo.timetableScope("gms", semesterId) else null
-            scheduleBlocks(day, choices, scopeKey = scope)
+            scheduleBlocks(day, choices, scopeKey = scope, nestedChoices = nested)
         }
         return blocks + unindexed.map { ScheduleBlock(it.startUnit, it.endUnit, listOf(it)) }
     }

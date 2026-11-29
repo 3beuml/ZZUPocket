@@ -72,7 +72,7 @@ class ConflictDisplayUiTest {
         compose.setContent {
             ZZUPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.AMBER) {
                 Surface {
-                    ScheduleGrid(rows, emptyList(), prefs, LocalDate.of(2026, 10, 19), emptyList()) { clicked = it }
+                    ScheduleGrid(rows, emptyList(), prefs, LocalDate.of(2026, 10, 19), emptyList(), onBlockClick = { clicked = it })
                 }
             }
         }
@@ -143,7 +143,7 @@ class ConflictDisplayUiTest {
         compose.setContent {
             ZZUPocketTheme(darkMode = prefs.darkMode, preset = ThemePreset.AMBER) {
                 Surface {
-                    ScheduleGrid(rows, emptyList(), prefs, LocalDate.of(2026, 10, 19), choices) { clicked = it }
+                    ScheduleGrid(rows, emptyList(), prefs, LocalDate.of(2026, 10, 19), choices, onBlockClick = { clicked = it })
                 }
             }
         }
