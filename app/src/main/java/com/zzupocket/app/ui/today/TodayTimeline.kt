@@ -30,6 +30,8 @@ data class TimelineEntry(
     val usedSeconds: Int = 0,
     /** 只有尚未选择显示课程的冲突才带此字段；已处理的冲突按普通课程显示。 */
     val conflictCourseNames: List<String> = emptyList(),
+    /** 这节课里的课内安排名（issue #26）；空 = 没有安排或用户选择只显示课程 */
+    val nestedPlanNames: List<String> = emptyList(),
 ) {
     val minutes: Int get() = (endMin - startMin).coerceAtLeast(0)
     val hasUnresolvedConflict: Boolean get() = conflictCourseNames.size > 1
@@ -72,15 +74,24 @@ object TodayTimeline {
                 ?: (start + 45)
             if (end <= start) return@mapNotNull null
             val names = if (block.showPlaceholder) block.sessions.map { it.courseName } else emptyList()
+            // 课内安排（issue #26）：课程仍是主条目，安排缩成副标题里的一行。
+            // 「只看课程」时不显示；「只看安排」时把安排提到副标题最前面。
+            val nestedNames = block.visibleNested.map { it.courseName }
+            val place = ScheduleText.tidyPlace(session.roomText ?: session.campusText).orEmpty()
             TimelineEntry(
                 kind = TimelineKind.COURSE,
                 startMin = start,
                 endMin = end,
                 title = if (block.showPlaceholder) "课程冲突" else session.courseName,
-                subtitle = if (block.showPlaceholder) names.joinToString(" / ")
-                    else ScheduleText.tidyPlace(session.roomText ?: session.campusText).orEmpty(),
+                subtitle = when {
+                    block.showPlaceholder -> names.joinToString(" / ")
+                    nestedNames.isEmpty() -> place
+                    place.isEmpty() -> nestedNames.joinToString(" / ")
+                    else -> "$place · ${nestedNames.joinToString(" / ")}"
+                },
                 colorArgb = if (block.showPlaceholder) null else PlanColor.of(session.color)?.argb,
                 conflictCourseNames = names,
+                nestedPlanNames = nestedNames,
             )
         }.sortedBy { it.startMin }
     }
