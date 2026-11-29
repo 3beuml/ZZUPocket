@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.ui.schedule
+package com.zzupocket.app.ui.schedule
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -320,7 +320,7 @@ fun DisplaySettingsScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("课程总览（本学期全部课程）") }
+            ) { Text("课程总览（本学期课程与我的日程）") }
 
             // 教学周放在最上面：周次对不对，比"好不好看"重要得多
             WeekSettingsCard(
