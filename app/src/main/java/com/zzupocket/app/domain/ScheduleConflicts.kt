@@ -91,6 +91,11 @@ fun scheduleBlocks(
     maxUnit: Int = 10,
     scopeKey: String? = null,
     nestedChoices: List<NestedDisplayChoice> = emptyList(),
+    /**
+     * 课内安排的**全局默认**显示方式（设置页那项）。单格保存的选择优先于它；
+     * null = 用 [NestedDisplayMode.DEFAULT]。
+     */
+    nestedDefault: NestedDisplayMode? = null,
 ): List<ScheduleBlock> {
     val byChoice = choices.associateBy { Triple(it.semesterId, it.conflictKey, it.weekIndex) }
     val nestedByChoice = nestedChoices.associateBy { Triple(it.semesterId, it.nestedKey, it.weekIndex) }
@@ -125,13 +130,15 @@ fun scheduleBlocks(
                 // ⚠️ nestedKey 依赖 nested 的内容：必须先 copy 再取键，否则算的是空集合的键，
                 // 用户保存的显示方式永远匹配不上。
                 val filled = block.copy(selectedSessionKey = choice?.sessionKey, nested = nested)
-                filled.copy(
-                    nestedMode = if (nested.isEmpty()) {
+                // 优先级：单格已保存的选择 > 全局默认 > 内置默认（课程 + 安排）
+                val remembered = nested.let {
+                    if (it.isEmpty()) {
                         null
                     } else {
                         nestedByChoice[Triple(filled.semesterId, filled.nestedKey, filled.weekIndex)]?.mode
-                    },
-                )
+                    }
+                } ?: nestedDefault.takeIf { nested.isNotEmpty() }
+                filled.copy(nestedMode = remembered)
             }
         }
         .sortedWith(compareBy({ it.semesterId }, { it.weekIndex }, { it.weekday }, { it.startUnit }))

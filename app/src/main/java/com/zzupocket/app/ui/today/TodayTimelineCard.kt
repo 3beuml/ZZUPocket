@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.ui.today
+package com.zzupocket.app.ui.today
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -52,6 +52,7 @@ import com.zzupocket.app.domain.Session
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -111,6 +112,10 @@ class TodayTimelineViewModel(
                 .sessionsOn(scheduleRepo, AppGraph.uiPrefsStore, today)
         }.getOrDefault(emptyList())
         val periods = scheduleRepo.periods()
+        // 课内安排的显示方式：首页跟随设置页的全局默认（单格覆盖仍优先）
+        val nestedDefault = runCatching {
+            AppGraph.uiPrefsStore.flow.first().nestedDisplayModeDefault
+        }.getOrNull()
 
         // 今天（按 FocusStats 的口径：凌晨 4 点起算）的专注记录
         val dayStart = FocusStats.dayStart(FocusStats.dayKey(now))
@@ -123,7 +128,10 @@ class TodayTimelineViewModel(
             .groupBy { it.contextRef }
             .mapValues { (_, list) -> list.sumOf { it.actualSeconds } }
 
-        val courseEntries = TodayTimeline.courseEntries(TodayTimetable.displayBlocks(scheduleRepo, sessions), periods)
+        val courseEntries = TodayTimeline.courseEntries(
+            TodayTimetable.displayBlocks(scheduleRepo, sessions, nestedDefault),
+            periods,
+        )
         val customEntries = sessions
             .filter { it.source == ScheduleRepository.SOURCE_CUSTOM }
             .mapNotNull { session -> courseEntry(session, periods, null, focusByRef) }
@@ -136,7 +144,7 @@ class TodayTimelineViewModel(
         // 明天的课概览：没课的空态给"明天第一节"，有课的日子给"明天 N 节"脚注
         val tomorrowEntries = runCatching {
             val tomorrow = TodayTimetable.sessionsOn(scheduleRepo, AppGraph.uiPrefsStore, today.plusDays(1))
-            TodayTimeline.courseEntries(TodayTimetable.displayBlocks(scheduleRepo, tomorrow), periods)
+            TodayTimeline.courseEntries(TodayTimetable.displayBlocks(scheduleRepo, tomorrow, nestedDefault), periods)
         }.getOrDefault(emptyList())
         val tomorrowHint = if (courseEntries.isEmpty()) {
             tomorrowEntries.firstOrNull()

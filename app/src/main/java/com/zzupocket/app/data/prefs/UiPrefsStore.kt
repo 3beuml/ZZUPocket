@@ -136,6 +136,14 @@ data class UiPrefs(
     /** 小组件时间显示为节次（「第3-4节」）；false（默认）= 时刻（10:10-11:50） */
     val widgetTimeAsPeriod: Boolean = false,
     /**
+     * 课内安排（issue #26）的**全局默认**显示方式。
+     *
+     * 设置页统一改这里，所有格子默认按它显示；某一格想单独改，长按那块即可
+     * （单格选择存在 `display_overrides` 里，优先级高于本项）。null = 用
+     * [com.zzupocket.app.domain.NestedDisplayMode.DEFAULT]（课程 + 安排）。
+     */
+    val nestedDisplayModeDefault: com.zzupocket.app.domain.NestedDisplayMode? = null,
+    /**
      * 「2×2 下一节课」行样式偏好：WidgetSchedule.ROW_MODE_*（auto / compact / mini）。
      * auto = 按画布高度走「永不蒸发阶梯」；compact = 强制紧凑三行（放不下自动回退阶梯）；
      * mini = 强制单行。
@@ -239,6 +247,9 @@ class UiPrefsStore(context: Context) {
             liveOutlineWidth = p[KEY_LIVE_OUTLINE_WIDTH] ?: 2,
             colorMode = p[KEY_COLOR_MODE]?.let { runCatching { CourseColorMode.valueOf(it) }.getOrNull() }
                 ?: CourseColorMode.COLORFUL,
+            nestedDisplayModeDefault = p[KEY_NESTED_MODE]?.let {
+                runCatching { com.zzupocket.app.domain.NestedDisplayMode.valueOf(it) }.getOrNull()
+            },
             enrollmentYearOverride = p[KEY_ENROLL_YEAR]?.takeIf { it > 0 },
             backgroundPath = p[KEY_BG_PATH],
             backgroundOpacity = p[KEY_BG_OPACITY] ?: 0.7f,
@@ -287,6 +298,11 @@ class UiPrefsStore(context: Context) {
     suspend fun setBlockBorder(v: BlockBorder) = store.edit { it[KEY_BLOCK_BORDER] = v.name }
     suspend fun setCourseTextMode(v: CourseTextMode) = store.edit { it[KEY_TEXT_MODE] = v.name }
     suspend fun setDensity(v: GridDensity) = store.edit { it[KEY_DENSITY] = v.name }
+
+    /** 课内安排的全局默认显示方式；null = 恢复默认（课程 + 安排） */
+    suspend fun setNestedDisplayModeDefault(v: com.zzupocket.app.domain.NestedDisplayMode?) = store.edit {
+        if (v == null) it.remove(KEY_NESTED_MODE) else it[KEY_NESTED_MODE] = v.name
+    }
     suspend fun setLiveOutline(v: Boolean) = store.edit { it[KEY_LIVE_OUTLINE] = v }
     suspend fun setLiveOutlineWidth(v: Int) = store.edit { it[KEY_LIVE_OUTLINE_WIDTH] = v }
     suspend fun setColorMode(v: CourseColorMode) = store.edit { it[KEY_COLOR_MODE] = v.name }
@@ -484,6 +500,8 @@ class UiPrefsStore(context: Context) {
         val KEY_BLOCK_BORDER = stringPreferencesKey("block_border")
         val KEY_TEXT_MODE = stringPreferencesKey("course_text_mode")
         val KEY_DENSITY = stringPreferencesKey("grid_density")
+        /** 课内安排的全局默认显示方式（单格覆盖存在 display_overrides，优先级更高） */
+        val KEY_NESTED_MODE = stringPreferencesKey("nested_display_mode_default")
         val KEY_LIVE_OUTLINE = booleanPreferencesKey("live_outline")
         val KEY_LIVE_OUTLINE_WIDTH = intPreferencesKey("live_outline_width")
         val KEY_COLOR_MODE = stringPreferencesKey("color_mode")
