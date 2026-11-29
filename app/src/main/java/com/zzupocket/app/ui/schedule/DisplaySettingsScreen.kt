@@ -69,6 +69,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.core.AppGraph
 import com.zzupocket.app.core.Enrollment
 import com.zzupocket.app.core.WeekMath
+import com.zzupocket.app.domain.NestedDisplayMode
 import com.zzupocket.app.data.prefs.BlockBorder
 import com.zzupocket.app.data.prefs.CourseColorMode
 import com.zzupocket.app.data.prefs.CourseTextMode
@@ -126,6 +127,11 @@ class DisplaySettingsViewModel : ViewModel() {
     fun setBlockBorder(v: BlockBorder) = viewModelScope.launch { store.setBlockBorder(v) }
     fun setTextMode(v: CourseTextMode) = viewModelScope.launch { store.setCourseTextMode(v) }
     fun setDensity(v: GridDensity) = viewModelScope.launch { store.setDensity(v) }
+
+    /** 课内安排的全局默认（单格长按可覆盖）；选内置默认值时存 null */
+    fun setNestedDisplayDefault(v: com.zzupocket.app.domain.NestedDisplayMode) = viewModelScope.launch {
+        store.setNestedDisplayModeDefault(v.takeIf { it != com.zzupocket.app.domain.NestedDisplayMode.DEFAULT })
+    }
     fun setLiveOutline(v: Boolean) = viewModelScope.launch { store.setLiveOutline(v) }
     fun setLiveOutlineWidth(v: Int) = viewModelScope.launch { store.setLiveOutlineWidth(v) }
     fun setColorMode(v: CourseColorMode) = viewModelScope.launch { store.setColorMode(v) }
@@ -370,6 +376,17 @@ fun DisplaySettingsScreen(
                     ),
                     selected = prefs.density,
                     onSelect = vm::setDensity,
+                )
+                ChoiceRow(
+                    title = "课内安排默认显示",
+                    hint = "用全局默认控制所有格子里「课程 + 日程」怎么叠；某一格想单独改，长按那一块即可",
+                    options = listOf(
+                        NestedDisplayMode.BOTH to "课程+安排",
+                        NestedDisplayMode.COURSE to "只看课程",
+                        NestedDisplayMode.PLANS to "只看安排",
+                    ),
+                    selected = prefs.nestedDisplayModeDefault ?: NestedDisplayMode.DEFAULT,
+                    onSelect = vm::setNestedDisplayDefault,
                 )
             }
 

@@ -47,7 +47,12 @@ object TodayTimetable {
     }
 
     /** 首页沿用周课表的冲突分段与逐周选择；[sessionsOn] 仍返回完整原始日程。 */
-    suspend fun displayBlocks(repo: ScheduleRepository, sessions: List<Session>): List<ScheduleBlock> {
+    suspend fun displayBlocks(
+        repo: ScheduleRepository,
+        sessions: List<Session>,
+        /** 课内安排的全局默认（设置页那项）；null = 内置默认 */
+        nestedDefault: com.zzupocket.app.domain.NestedDisplayMode? = null,
+    ): List<ScheduleBlock> {
         // 日期匹配到的临时补课可能没有有效周号/节次，仍保留原先的首页显示。
         val (indexed, unindexed) = sessions.partition {
             it.weekIndex > 0 && it.weekday in 1..7 && it.startUnit in 1..10 && it.endUnit in it.startUnit..10
@@ -57,7 +62,7 @@ object TodayTimetable {
             // 课内安排的显示方式（issue #26）：与冲突选择同一套本地覆盖、同样逐周生效
             val nested = repo.nestedDisplayChoices(semesterId)
             val scope = if (semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID) repo.timetableScope("gms", semesterId) else null
-            scheduleBlocks(day, choices, scopeKey = scope, nestedChoices = nested)
+            scheduleBlocks(day, choices, scopeKey = scope, nestedChoices = nested, nestedDefault = nestedDefault)
         }
         return blocks + unindexed.map { ScheduleBlock(it.startUnit, it.endUnit, listOf(it)) }
     }

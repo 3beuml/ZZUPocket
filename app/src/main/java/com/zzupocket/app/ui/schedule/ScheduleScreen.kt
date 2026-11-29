@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -71,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -280,6 +283,7 @@ fun ScheduleScreen(
                         prefs = prefs,
                         conflictChoices = state.conflictChoices,
                         nestedChoices = state.nestedChoices,
+                        nestedDefault = prefs.nestedDisplayModeDefault,
                         scopeKey = state.gmsTermValue,
                         onBlockClick = vm::onBlockClick,
                         onNestedPlanClick = vm::onNestedPlanClick,
@@ -349,6 +353,7 @@ fun ScheduleScreen(
                             // 点课程块 → 教务课开详情，自定义日程开编辑框
                             conflictChoices = state.conflictChoices,
                             nestedChoices = state.nestedChoices,
+                            nestedDefault = prefs.nestedDisplayModeDefault,
                             onBlockClick = vm::onBlockClick,
                             onNestedPlanClick = vm::onNestedPlanClick,
                             // 长按课程块的下半区 = 选择"这节课显示什么"（issue #26）
@@ -681,6 +686,7 @@ private fun WeekPager(
     prefs: UiPrefs,
     conflictChoices: List<ConflictDisplayChoice>,
     nestedChoices: List<NestedDisplayChoice> = emptyList(),
+    nestedDefault: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
     onNestedPlanClick: (Session) -> Unit = {},
@@ -719,8 +725,12 @@ private fun WeekPager(
                 // 星期表头下面那行日期要用它：算不出来（没学期/没起始日）就不显示日期
                 weekMonday = weekMondayOf(week),
                 conflictChoices = conflictChoices,
+                nestedChoices = nestedChoices,
+                nestedDefault = nestedDefault,
                 scopeKey = scopeKey,
                 onBlockClick = onBlockClick,
+                onNestedPlanClick = onNestedPlanClick,
+                onNestedLongClick = onNestedLongClick,
             )
         }
     }
@@ -735,6 +745,8 @@ internal fun ScheduleGrid(
     weekMonday: java.time.LocalDate?,
     conflictChoices: List<ConflictDisplayChoice>,
     nestedChoices: List<NestedDisplayChoice> = emptyList(),
+    /** 课内安排的全局默认（设置页那项）；单格保存的选择优先于它 */
+    nestedDefault: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
     onNestedPlanClick: (Session) -> Unit = {},
@@ -869,6 +881,7 @@ internal fun ScheduleGrid(
                         now = now,
                         conflictChoices = conflictChoices,
                         nestedChoices = nestedChoices,
+                        nestedDefault = nestedDefault,
                         scopeKey = scopeKey,
                         onBlockClick = onBlockClick,
                         onNestedPlanClick = onNestedPlanClick,
@@ -901,18 +914,20 @@ private fun DayColumn(
     now: LocalTime,
     conflictChoices: List<ConflictDisplayChoice>,
     nestedChoices: List<NestedDisplayChoice> = emptyList(),
+    nestedDefault: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
     onNestedPlanClick: (Session) -> Unit = {},
     onNestedLongClick: (ScheduleBlock) -> Unit = {},
 ) {
     val corner = RoundedCornerShape(6.dp)
-    val blocks = remember(sessions, day, conflictChoices, nestedChoices, scopeKey) {
+    val blocks = remember(sessions, day, conflictChoices, nestedChoices, nestedDefault, scopeKey) {
         scheduleBlocks(
             sessions.filter { it.weekday == day },
             conflictChoices,
             scopeKey = scopeKey,
             nestedChoices = nestedChoices,
+            nestedDefault = nestedDefault,
         ).associateBy { it.startUnit }
     }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -1110,95 +1125,161 @@ private fun CourseBlock(
     }
 }
 
-/**
- * 课内安排（issue #26）的上下分割布局：**课名在上、安排在下**。
- *
- * 这正是 issue 里描述的"把原本毛概俩字往上移"：课程块的整体配色、圆角、描边都不变，
- * 只是内容区一分为二，下半区是这条安排自己的颜色条 + 名字，点它就进那条日程的编辑框。
- *
- * 高度是硬约束（单节 54dp）：单节块把安排压成一行小字、最多 2 条 + `+N`；
- * 跨节块给两行。**不为此撑高格子** —— 否则整张网格的节次对齐会乱。
- */
-@Composable
-private fun NestedCourseLayout(
-    session: Session,
-    block: ScheduleBlock,
-    span: Int,
-    prefs: UiPrefs,
-    visibleNested: List<Session>,
-    onClick: () -> Unit,
-    onNestedPlanClick: (Session) -> Unit,
-    onNestedLongClick: () -> Unit,
-) {
-    val dark = rememberEffectiveDark(prefs.darkMode)
-    // 「只看安排」时课名缩到顶上一行小字，把空间让给安排
-    val titleOnly = !block.showCourseTitle
-    val nameFont = if (titleOnly) {
-        (prefs.roomFontSp).coerceAtLeast(9f)
-    } else {
-        (prefs.courseFontSp + ScheduleText.fontAdjust(session.courseName)).coerceAtLeast(prefs.courseFontSp - 2)
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 1.dp)) {
-        Text(
-            text = session.courseName,
-            fontSize = nameFont.sp,
-            lineHeight = (nameFont + 1.5f).sp,
-            maxLines = if (titleOnly) 1 else if (span >= 2) 2 else 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        )
-        if (visibleNested.isNotEmpty()) {
-            HorizontalDivider(
-                Modifier.padding(vertical = 1.dp),
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
-            )
-            val maxRows = if (span >= 2) 2 else 1
-            val shown = visibleNested.take(maxRows)
-            val more = visibleNested.size - shown.size
-            Column(
-                Modifier.fillMaxWidth().weight(1f).clickable(onClick = onNestedLongClick),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                shown.forEach { plan ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { onNestedPlanClick(plan) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // 自己挑的颜色条：和独立显示时是同一个色，一眼对得上
+    /**
+     * 课内安排（issue #26）的内容布局：课程信息与日程在**同一格内重叠共存**。
+     *
+     * 排版规则只有一套，落点随**实际剩余高度**变（方案 D）：
+     *
+     *  - 课名 + 地点永远优先保留（它们是"这门课是什么、在哪"）；
+     *  - 剩余高度够一行以上 → 分隔线 + 独立安排区，能放几条放几条，多出的用 `+N`；
+     *  - 剩余高度不足一行 → 不切割，把安排压缩成课名右侧的一个色点 + 极短标签，
+     *    或者干脆只留色点（点它进编辑框），**绝不为了塞安排而挤掉地点**。
+     *
+     * 高度是硬约束（格子高度由节数决定，不能撑高，否则整张网格的节次对齐会乱），
+     * 所以这里用 [BoxWithConstraints] 实测可用高度来分行，而不是按"单节/跨节"硬编码。
+     */
+    @Composable
+    private fun NestedCourseLayout(
+        session: Session,
+        block: ScheduleBlock,
+        span: Int,
+        prefs: UiPrefs,
+        visibleNested: List<Session>,
+        onClick: () -> Unit,
+        onNestedPlanClick: (Session) -> Unit,
+        onNestedLongClick: () -> Unit,
+    ) {
+        val dark = rememberEffectiveDark(prefs.darkMode)
+        val density = LocalDensity.current
+        val titleOnly = !block.showCourseTitle
+        val baseFont = prefs.courseFontSp + ScheduleText.fontAdjust(session.courseName)
+        val nameFont = (if (titleOnly) prefs.roomFontSp else baseFont)
+            .coerceAtLeast(prefs.courseFontSp - 2)
+        val placeFont = prefs.roomFontSp
+        // 每行的真实高度：用字号换算成 dp，再用行高倍数（1.35）兜住字体缩放
+        val nameLineH = with(density) { (nameFont * 1.35f).sp.toDp() }
+        val placeLineH = with(density) { (placeFont * 1.35f).sp.toDp() }
+        val planLineH = with(density) { ((placeFont + 1f) * 1.35f).sp.toDp() }
+        val place = ScheduleText.tidyPlace(session.roomText ?: session.campusText)
+        val showPlace = prefs.courseTextMode != CourseTextMode.NAME && place != null
+
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 1.dp)) {
+            val total = maxHeight
+            // ① 课名：先按需要给行数，但全格只放得下 1 行时不给 2 行
+            val nameMaxLines = when {
+                titleOnly -> 1
+                total >= nameLineH * 3 + placeLineH -> 3
+                total >= nameLineH * 2 + placeLineH -> 2
+                else -> 1
+            }
+            val nameH = nameLineH * nameMaxLines
+            // ② 地点：只有真的还有空间才画（这是之前被漏掉的那一行）
+            val placeH = if (showPlace && total - nameH >= placeLineH * 1.2f) placeLineH else 0.dp
+            // ③ 剩余给安排：够一行才分段，否则降级为"贴片"
+            val spare = total - nameH - placeH
+            val stacked = visibleNested.isNotEmpty() && spare >= planLineH * 1.6f
+            val rows = if (stacked) {
+                ((spare - 2.dp) / planLineH).toInt().coerceIn(1, visibleNested.size + 1)
+            } else {
+                0
+            }
+
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClick = onClick),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = session.courseName,
+                        fontSize = nameFont.sp,
+                        lineHeight = (nameFont * 1.35f).sp,
+                        maxLines = nameMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    // 放不下独立安排区时：课名右边挂一个小贴片（色点 + 极短名），点它进编辑框
+                    if (visibleNested.isNotEmpty() && !stacked) {
+                        Spacer(Modifier.width(3.dp))
                         Box(
                             Modifier
-                                .width(3.dp)
-                                .height(((if (span >= 2) 12 else 9) - if (more > 0) 1 else 0).coerceAtLeast(6).dp)
-                                .background(planBlockColor(plan.color, dark), RoundedCornerShape(2.dp)),
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = plan.courseName,
-                            fontSize = (prefs.roomFontSp.coerceAtLeast(9f)).sp,
-                            lineHeight = (prefs.roomFontSp.coerceAtLeast(9f) + 1).sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(planBlockColor(visibleNested.first().color, dark))
+                                .clickable { onNestedPlanClick(visibleNested.first()) }
+                                .padding(horizontal = 2.dp),
+                        ) {
+                            Text(
+                                text = "${visibleNested.size}",
+                                fontSize = 7.sp,
+                                lineHeight = 8.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
-                if (more > 0) {
+                if (placeH > 0.dp) {
                     Text(
-                        text = "+$more",
-                        fontSize = 8.sp,
-                        lineHeight = 9.sp,
+                        text = ScheduleText.abbreviatePlace(place, maxWeighted = if (span >= 2) 26 else 14) ?: place!!,
+                        fontSize = placeFont.sp,
+                        lineHeight = placeLineH.value.sp,
+                        maxLines = if (spare >= planLineH) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
                     )
+                }
+                if (stacked) {
+                    HorizontalDivider(
+                        Modifier.padding(vertical = 1.dp),
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
+                    )
+                    val shown = visibleNested.take(rows)
+                    val more = visibleNested.size - shown.size
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).clickable(onClick = onNestedLongClick),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        shown.forEach { plan ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { onNestedPlanClick(plan) },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                // 自己挑的颜色条：和独立显示时同色，一眼对得上
+                                Box(
+                                    Modifier
+                                        .size(width = 3.dp, height = (planLineH.value * 0.8f).dp)
+                                        .background(planBlockColor(plan.color, dark), RoundedCornerShape(2.dp)),
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = plan.courseName,
+                                    fontSize = (placeFont + 1f).sp,
+                                    lineHeight = planLineH.value.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        if (more > 0) {
+                            Text(
+                                text = "+$more",
+                                fontSize = 8.sp,
+                                lineHeight = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
-}
 
 /** 副行的种类：教师 / 地点（地点才享受换行与缩写待遇） */
 private object SlotText {

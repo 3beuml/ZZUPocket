@@ -202,6 +202,45 @@ class NestedPlansTest {
         assertTrue(narrow.size > 1)
     }
 
+    @Test fun `全局默认生效 但单格保存的选择优先于它`() {
+        val course = course("A", 3, 4)
+        val homework = plan("P1", 3, 4)
+        // 全局默认「只看课程」
+        val global = scheduleBlocks(
+            listOf(course, homework),
+            nestedDefault = NestedDisplayMode.COURSE,
+        ).single()
+        assertEquals(NestedDisplayMode.COURSE, global.effectiveNestedMode)
+        assertTrue(global.visibleNested.isEmpty())
+
+        // 这一格单独选了「只看安排」→ 覆盖全局
+        val choice = NestedDisplayChoice(194, global.nestedKey, 7, NestedDisplayMode.PLANS)
+        val overridden = scheduleBlocks(
+            listOf(course, homework),
+            nestedChoices = listOf(choice),
+            nestedDefault = NestedDisplayMode.COURSE,
+        ).single()
+        assertEquals(NestedDisplayMode.PLANS, overridden.effectiveNestedMode)
+        assertEquals(1, overridden.visibleNested.size)
+    }
+
+    @Test fun `没有全局默认时用内置默认`() {
+        val block = scheduleBlocks(listOf(course("A", 3, 4), plan("P1", 3, 4))).single()
+        assertEquals(NestedDisplayMode.DEFAULT, block.effectiveNestedMode)
+        assertEquals(NestedDisplayMode.BOTH, block.effectiveNestedMode)
+        assertEquals(1, block.visibleNested.size)
+    }
+
+    @Test fun `全局默认不影响没有安排的普通课程`() {
+        val blocks = scheduleBlocks(
+            listOf(course("A", 3, 4)),
+            nestedDefault = NestedDisplayMode.PLANS,
+        ).single()
+        assertFalse(blocks.hasNested)
+        assertEquals(null, blocks.nestedMode)
+        assertTrue(blocks.showCourseTitle)
+    }
+
     @Test fun `随机时段下 嵌套与独立显示都不会丢安排`() {
         val random = Random(26)
         repeat(400) {
