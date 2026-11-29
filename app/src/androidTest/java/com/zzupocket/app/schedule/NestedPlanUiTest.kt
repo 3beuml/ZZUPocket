@@ -91,22 +91,22 @@ class NestedPlanUiTest {
             }
         }
 
-        // 关争占位必须消失，课名与安排同时可见
+        // 冲突占位必须消失；格子里**不**出现安排名（那会挤掉课名和地点）
         compose.onAllNodes(hasText("课程冲突") or hasText("课程\n冲突"), useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithText("毛概").assertIsDisplayed()
-        compose.onNodeWithText("写物理作业").assertIsDisplayed()
+        compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
 
-        // 无障碍描述把两者都报出来（读屏用户能听到"这节课安排了什么"）
-        compose.onNodeWithContentDescription("毛概，课内安排：写物理作业").assertIsDisplayed()
-        // 点安排条 → 进那条日程；点课名 → 进课程详情
-        compose.onNodeWithText("写物理作业").performClick()
-        compose.runOnIdle { assertEquals("P1", clickedPlan?.courseCode) }
+        // 无障碍描述告诉读屏用户"这一节还有安排"，具体名字在详情里
+        compose.onNodeWithContentDescription("毛概，另有 1 条课内安排").assertIsDisplayed()
+        // 点课名 → 进课程详情（安排在那里看）
         compose.onNodeWithText("毛概").performClick()
         compose.runOnIdle { assertFalse(clickedBlock!!.isConflict) }
 
         GridDensity.entries.forEach { density ->
             compose.runOnIdle { prefs = prefs.copy(density = density) }
-            compose.onNodeWithText("写物理作业").assertIsDisplayed()
+            // 各档密度下课程信息都必须完整（这是这一版的核心回归目标）
+            compose.onNodeWithText("毛概").assertIsDisplayed()
+            compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
             screenshot("nested-grid-${density.name.lowercase()}")
         }
     }
@@ -129,31 +129,21 @@ class NestedPlanUiTest {
                 }
             }
         }
-        compose.onNodeWithText("写物理作业").assertIsDisplayed()
-        screenshot("nested-mode-both")
+        compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
+        screenshot("nested-badge-on")
 
-        // 只看课程：安排收起来，但数据还在（切回来立刻出现）
+        // 关掉角标：格子里什么都不变，只是不再有那个圆点
         compose.runOnIdle {
             choices = listOf(NestedDisplayChoice(194, base.nestedKey, 7, NestedDisplayMode.COURSE))
         }
         compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
-        compose.onNodeWithContentDescription("毛概，已收起课内安排").assertIsDisplayed()
-        screenshot("nested-mode-course-only")
-
-        // 只看安排：课名缩到顶上一行，安排仍然在
-        compose.runOnIdle {
-            choices = listOf(NestedDisplayChoice(194, base.nestedKey, 7, NestedDisplayMode.PLANS))
-        }
-        compose.onNodeWithText("写物理作业").assertIsDisplayed()
-        screenshot("nested-mode-plans-only")
+        compose.onNodeWithText("毛概").assertIsDisplayed()
+        screenshot("nested-badge-off")
 
         // 其它周不受影响
-        compose.runOnIdle {
-            choices = listOf(NestedDisplayChoice(194, base.nestedKey, 7, NestedDisplayMode.COURSE))
-        }
         val otherWeek = rows.map { it.copy(weekIndex = 8) }
         val otherBlock = scheduleBlocks(otherWeek, nestedChoices = choices).single()
-        assertTrue("第 8 周不该跟着第 7 周被收起", otherBlock.visibleNested.isNotEmpty())
+        assertTrue("第 8 周不该跟着第 7 周的设置被关掉角标", otherBlock.visibleNested.isNotEmpty())
     }
 
     @Test fun courseDetailOffersAddingANestedPlan() {

@@ -42,12 +42,18 @@ data class ScheduleBlock(
     /** 实际生效的课内安排显示方式 */
     val effectiveNestedMode: NestedDisplayMode get() = nestedMode ?: NestedDisplayMode.DEFAULT
 
-    /** 这一格当前该显示的课内安排（空 = 只看课程，或本来就没有） */
+    /** 这一格当前该显示的课内安排（空 = 用户选择了不显示角标，或本来就没有） */
     val visibleNested: List<Session>
         get() = if (effectiveNestedMode == NestedDisplayMode.COURSE) emptyList() else nested
 
-    /** 课名还要不要占上半区（「只看安排」时缩到顶上一行，但仍要显示是哪节课） */
-    val showCourseTitle: Boolean get() = effectiveNestedMode != NestedDisplayMode.PLANS
+    /**
+     * 课名始终完整显示。
+     *
+     * 2026-11-29 起格子内不再渲染安排名（只有左下角角标），所以不存在"把格子让给安排"
+     * 的形态了；这个属性保留是为了让调用处语义明确、并留作将来扩展。
+     */
+    @Suppress("unused")
+    val showCourseTitle: Boolean get() = true
 
     /**
      * 课内安排的稳定标识：**不含周次、日期、名称、颜色**，
