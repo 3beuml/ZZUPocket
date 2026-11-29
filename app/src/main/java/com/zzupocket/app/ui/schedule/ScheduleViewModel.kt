@@ -141,6 +141,12 @@ data class ScheduleUiState(
     val editingPlan: Plan? = null,
     /** 新建时的预填（从课程详情点「＋ 添加课内安排」，issue #26）；null = 普通新建 */
     val planPrefill: PlanSpec? = null,
+    /**
+     * 课内安排的精简编辑（issue #26）：非空 = 当前编辑的是挂在某节课里的安排，
+     * 编辑框只留名称/颜色/删除，位置信息以只读文案展示（[nestedEditContext]）。
+     */
+    val editingNestedPlan: Boolean = false,
+    val nestedEditContext: String? = null,
     val planEditorOpen: Boolean = false,
     /** 撞课确认：待保存的内容 + 撞到的课名 */
     val pendingPlan: PlanSpec? = null,
@@ -917,7 +923,15 @@ cacheNoticeNeedsLogin = expired,
             _state.update { it.copy(notice = "还没有选中学期，先同步一次课表") }
             return
         }
-        _state.update { it.copy(planEditorOpen = true, editingPlan = plan, planPrefill = null) }
+        _state.update {
+            it.copy(
+                planEditorOpen = true,
+                editingPlan = plan,
+                planPrefill = null,
+                editingNestedPlan = false,
+                nestedEditContext = null,
+            )
+        }
     }
 
     /**
@@ -946,6 +960,11 @@ cacheNoticeNeedsLogin = expired,
                 it.copy(
                     planEditorOpen = true,
                     editingPlan = null,
+                    editingNestedPlan = true,
+                    nestedEditContext = "将排进这节课的格子 · " +
+                        ScheduleText.weekdayName(slot.weekday) +
+                        " 第 ${slot.startUnit}–${slot.endUnit} 节 · " +
+                        ScheduleText.compressWeeks(sameSlotWeeks.ifEmpty { listOf(week) }),
                     planPrefill = PlanSpec(
                         semesterId = semester.id,
                         name = "",
@@ -965,6 +984,8 @@ cacheNoticeNeedsLogin = expired,
             planEditorOpen = false,
             editingPlan = null,
             planPrefill = null,
+            editingNestedPlan = false,
+            nestedEditContext = null,
             pendingPlan = null,
             pendingConflicts = emptyList(),
         )
@@ -1067,9 +1088,23 @@ cacheNoticeNeedsLogin = expired,
         showDetail(courseForSession(block.displaySession), conflictDetails(block, _state.value))
     }
 
-    /** 点课程块里的「课内安排」条：直接打开那条日程的编辑框（issue #26） */
+    /** 点课程块里的「课内安排」角标：直接打开那条日程的精简编辑框（issue #26） */
     fun onNestedPlanClick(plan: Session) {
-        openPlanEditor(_state.value.plans.firstOrNull { it.code == plan.courseCode })
+        val target = _state.value.plans.firstOrNull { it.code == plan.courseCode }
+        openPlanEditor(target)
+        if (target != null) {
+            // 精简模式：位置由挂着的那节课决定，不在这里给改。
+            // 文案只说"这条安排自己的位置"，课程名在上面的详情/角标处已经交代过。
+            _state.update {
+                it.copy(
+                    editingNestedPlan = true,
+                    nestedEditContext = "已排进课表格子 · " +
+                        ScheduleText.weekdayName(plan.weekday) +
+                        " 第 ${plan.startUnit}–${plan.endUnit} 节 · " +
+                        ScheduleText.compressWeeks(listOf(plan.weekIndex)),
+                )
+            }
+        }
     }
 
     /** 打开「这节课显示什么」的选择框 */
