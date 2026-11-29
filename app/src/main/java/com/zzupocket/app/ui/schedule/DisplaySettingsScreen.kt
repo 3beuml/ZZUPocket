@@ -378,12 +378,12 @@ fun DisplaySettingsScreen(
                     onSelect = vm::setDensity,
                 )
                 ChoiceRow(
-                    title = "课内安排默认显示",
-                    hint = "用全局默认控制所有格子里「课程 + 日程」怎么叠；某一格想单独改，长按那一块即可",
+                    title = "课内安排角标",
+                    hint = "格子里只显示课程；这一节还排了别的事时，左下角出现小圆点（点它可编辑）。" +
+                        "安排名不占格子空间，点课程块在详情里看",
                     options = listOf(
-                        NestedDisplayMode.BOTH to "课程+安排",
-                        NestedDisplayMode.COURSE to "只看课程",
-                        NestedDisplayMode.PLANS to "只看安排",
+                        NestedDisplayMode.BOTH to "显示角标",
+                        NestedDisplayMode.COURSE to "不显示",
                     ),
                     selected = prefs.nestedDisplayModeDefault ?: NestedDisplayMode.DEFAULT,
                     onSelect = vm::setNestedDisplayDefault,
