@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -75,9 +77,7 @@ data class TodayTimelineUi(
     val focusCount: Int = 0,
     /** "下一节 14:00《…》· 40 分钟后" 这类提示 */
     val nextHint: String? = null,
-    /** 今天一节课也没有时："明天 08:00《…》" —— 空态也能回答"那我下节课是啥" */
-    val tomorrowHint: String? = null,
-    /** 今天课全结束后，横线下方用同款行样式展示的明天第一节课 */
+    /** 今天一节课也没有、或课上完后：用同款行样式预告的明天第一节课 */
     val tomorrowFirst: TimelineEntry? = null,
     /** 今天**自己加的**日程（课表里的自定义日程），单独列一张卡，不和教务课程混在一起 */
     val customEntries: List<TimelineEntry> = emptyList(),
@@ -133,19 +133,15 @@ class TodayTimelineViewModel(
             .filter { it.endMin > it.startMin }
             .sortedBy { it.startMin }
 
-        // 明天的课概览：没课的空态给"明天第一节"，有课的日子给"明天 N 节"脚注
+        // 明天第一节：今天没课或今天的课都上完时预告。两种情况都用同款行样式，
+        // 不再用"明天 08:00《…》"一行字 —— 那种一行字和上面课的格式对不上，不直观
         val tomorrowEntries = runCatching {
             val tomorrow = TodayTimetable.sessionsOn(scheduleRepo, AppGraph.uiPrefsStore, today.plusDays(1))
             TodayTimeline.courseEntries(TodayTimetable.displayBlocks(scheduleRepo, tomorrow), periods)
         }.getOrDefault(emptyList())
-        val tomorrowHint = if (courseEntries.isEmpty()) {
-            tomorrowEntries.firstOrNull()
-                ?.let { "明天 ${TodayTimeline.clock(it.startMin)}《${it.title}》" }
-        } else {
-            null
-        }
-        // 课上完之后才预告明天第一节；"今天没课"归空态提示管，别两处都说一遍
-        val tomorrowFirst = if (TodayTimeline.allCoursesFinished(courseEntries, nowMin)) {
+        val tomorrowFirst = if (courseEntries.isEmpty() ||
+            TodayTimeline.allCoursesFinished(courseEntries, nowMin)
+        ) {
             tomorrowEntries.firstOrNull()
         } else {
             null
@@ -167,7 +163,6 @@ class TodayTimelineViewModel(
             focusSeconds = records.sumOf { it.actualSeconds },
             focusCount = records.count { it.completed },
             nextHint = TodayTimeline.nextCourseHint(courseEntries, nowMin),
-            tomorrowHint = tomorrowHint,
             tomorrowFirst = tomorrowFirst,
             customEntries = customEntries,
         )
@@ -297,32 +292,31 @@ fun TodayTimelineCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                state.tomorrowHint?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                TomorrowFirstSection(state.tomorrowFirst)
             } else {
                 HorizontalDivider(Modifier.padding(top = 2.dp))
                 TimelineList(state)
-                state.tomorrowFirst?.let { first ->
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text(
-                        text = "明天第一节",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    // 明天的课永远不该被判成「进行中」：传一个比任何时刻都大的值，
-                    // covers() 恒为 false。写 Int.MAX_VALUE 是为了让意图自解释，
-                    // 而不是靠 1441 这种"一天有 1440 分钟"的隐式约定。
-                    TimelineRow(entry = first, nowMin = Int.MAX_VALUE)
-                }
+                TomorrowFirstSection(state.tomorrowFirst)
             }
         }
     }
+}
+
+/** 「明天第一节」预告：空态与有课两种分支共用，行样式与上面的课完全一致 */
+@Composable
+private fun TomorrowFirstSection(first: TimelineEntry?) {
+    first ?: return
+    HorizontalDivider(Modifier.padding(top = 8.dp))
+    Text(
+        text = "明天第一节",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+    // 明天的课永远不该被判成「进行中」：传一个比任何时刻都大的值，
+    // covers() 恒为 false。写 Int.MAX_VALUE 是为了让意图自解释，
+    // 而不是靠 1441 这种"一天有 1440 分钟"的隐式约定。
+    TimelineRow(entry = first, nowMin = Int.MAX_VALUE)
 }
 
 @Composable
@@ -331,8 +325,12 @@ private fun TimelineList(state: TodayTimelineUi) {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         var nowPlaced = false
         entries.forEach { entry ->
-            if (!nowPlaced && entry.startMin > state.nowMin) {
-                NowRow(state.nowMin)
+            val ongoingNow = entry.covers(state.nowMin)
+            // 「xx:xx 现在」只画在"等待下一节 / 全天结束"这类非课程时间。
+            // 此刻有段进行中时什么都不插：该段时间栏下方的「进行中」胶囊
+            // 已经标注了此刻，线和空行都不留，时间轴保持连续。
+            if (!nowPlaced && (entry.startMin > state.nowMin || ongoingNow)) {
+                if (!ongoingNow) NowRow(state.nowMin)
                 nowPlaced = true
             }
             TimelineRow(entry = entry, nowMin = state.nowMin)
@@ -341,7 +339,10 @@ private fun TimelineList(state: TodayTimelineUi) {
     }
 }
 
-/** 「现在 HH:mm」那条线 */
+/**
+ * 「xx:xx 现在」那条线：只在等待下一节 / 全天结束时出现；
+ * 时刻右对齐到课程行的时间栏，"现在"与课程内容区左缘对齐。
+ */
 @Composable
 private fun NowRow(nowMin: Int) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -350,6 +351,7 @@ private fun NowRow(nowMin: Int) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.width(48.dp),
+            textAlign = TextAlign.End,
         )
         Spacer(Modifier.width(24.dp))
         Text(
@@ -377,7 +379,7 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
     }
 
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        // 左：时间栏
+        // 左：时间栏；进行中的段把「进行中」标在起止时间下方（时间轴这一侧）
         Column(
             modifier = Modifier.width(48.dp).padding(top = 2.dp),
             horizontalAlignment = Alignment.End,
@@ -392,6 +394,21 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
             )
+            if (ongoing) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "进行中",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    // 胶囊底纹与该行内容区的轻底色同色系，远看就是同一段的强调
+                    modifier = Modifier
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+                            RoundedCornerShape(4.dp),
+                        )
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         // 中：竖轴 + 圆点
@@ -413,9 +430,21 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        // 右：内容
+        // 右：内容。「进行中」的段加一层轻底色（与周表头今天列同一手法）；
+        // 冲突占位行已有红底警示 Surface，不再叠加主题色底。
         Column(
-            modifier = Modifier.weight(1f).padding(bottom = 12.dp),
+            modifier = if (ongoing && !entry.hasUnresolvedConflict) {
+                Modifier
+                    .weight(1f)
+                    .background(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+                        RoundedCornerShape(8.dp),
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .padding(bottom = 6.dp)
+            } else {
+                Modifier.weight(1f).padding(bottom = 12.dp)
+            },
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             if (entry.hasUnresolvedConflict) {
@@ -450,15 +479,10 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
                         color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        // weight(1f, fill = false)：标题最多占到行尾，长课名截断省略，
+                        // 不会把右侧内容挤成竖排换行
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (ongoing) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "进行中",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
                 }
                 entrySubtitle(entry)?.let {
                     Text(
