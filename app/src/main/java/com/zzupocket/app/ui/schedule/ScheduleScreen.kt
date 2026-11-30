@@ -605,7 +605,18 @@ internal fun ScheduleGrid(
                 val date = weekMonday?.plusDays((d - 1).toLong())
                 val isToday = date != null && date == today
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).then(
+                        // 今天那一列加一层轻底色；上缘圆角、下缘接住课表网格，
+                        // 与网格部分的淡底色连成一根"立柱"标出"今天在哪"
+                        if (isToday) {
+                            Modifier.background(
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+                                RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -696,8 +707,19 @@ internal fun ScheduleGrid(
 
                 // 每天一列 —— 只有按列排布才可能把跨节次的课画成一个连续的整块
                 for (day in days) {
+                    val isTodayColumn = weekMonday?.plusDays((day - 1).toLong()) == today
                     DayColumn(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).then(
+                            // 今天整列铺一层淡底色，和表头的强调连成一根"立柱"；
+                            // 网格部分比表头更淡，不抢课程块本身的颜色
+                            if (isTodayColumn) {
+                                Modifier.background(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                         day = day,
                         sessions = sessions,
                         periods = periods,
