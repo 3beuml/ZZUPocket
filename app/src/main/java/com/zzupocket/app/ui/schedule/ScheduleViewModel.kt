@@ -999,6 +999,18 @@ cacheNoticeNeedsLogin = expired,
         showDetail(courseForSession(block.displaySession), conflictDetails(block, _state.value))
     }
 
+    /**
+     * 从冲突详情里打开自定义日程的编辑框（可删除）。
+     *
+     * 冲突块点击走的是「冲突详情」而不是日程编辑框，之前自建日程一旦和别的课
+     * 撞在一起就找不到删除入口，冲突也没法通过删掉它来解决。
+     */
+    fun editPlanFromSession(session: Session) {
+        if (session.source != ScheduleRepository.SOURCE_CUSTOM) return
+        closeDetail()
+        openPlanEditor(_state.value.plans.firstOrNull { it.code == session.courseCode })
+    }
+
     fun selectConflictCourse(session: Session) {
         val conflict = _state.value.detailConflict ?: return
         if (_state.value.conflictSaving || session !in conflict.block.sessions) return
