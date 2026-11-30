@@ -388,6 +388,7 @@ fun ScheduleScreen(
                         notice = state.conflictNotice,
                         onCourseClick = vm::selectConflictCourse,
                         onSave = vm::saveConflictDisplay,
+                        onEditPlan = vm::editPlanFromSession,
                     )
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
