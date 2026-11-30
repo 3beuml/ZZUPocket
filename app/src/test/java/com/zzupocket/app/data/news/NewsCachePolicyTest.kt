@@ -5,6 +5,7 @@ import com.zzupocket.app.domain.news.NewsArticle
 import com.zzupocket.app.domain.news.NewsCategory
 import com.zzupocket.app.domain.news.NewsSection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,6 +15,7 @@ class NewsCachePolicyTest {
         id: String,
         title: String = "标题 $id",
         publishedAt: String = "2026-11-23",
+        section: NewsSection = NewsSection.NOTICE,
         category: NewsCategory = NewsCategory.OTHER,
         keyPoints: List<String> = emptyList(),
     ) = NewsArticle(
@@ -21,7 +23,7 @@ class NewsCachePolicyTest {
         title = title,
         url = "https://www.zzu.edu.cn/info/1/$id.htm",
         publishedAt = publishedAt,
-        section = NewsSection.NOTICE,
+        section = section,
         publisher = "教务处",
         excerpt = "摘要 $id",
         body = "正文 $id",
@@ -99,5 +101,82 @@ class NewsCachePolicyTest {
     fun `损坏的要点 JSON 回退为空列表`() {
         val entity = article("broken").toNewsEntity(fetchedAt = 1L).copy(keyPoints = "[not json")
         assertTrue(entity.toNewsArticle().keyPoints.isEmpty())
+    }
+
+    @Test
+    fun `解析为空的栏目保留旧缓存其余栏目更新`() {
+        val current = listOf(
+            article("notice-old"),
+            article("headline-old", section = NewsSection.HEADLINES),
+        )
+
+        val merge = mergeSectionResults(
+            current = current,
+            results = listOf(
+                NewsSection.NOTICE to emptyList(),
+                NewsSection.HEADLINES to listOf(
+                    article("headline-new", section = NewsSection.HEADLINES),
+                ),
+            ),
+        )
+
+        assertTrue(merge.hasFreshContent)
+        assertEquals(
+            listOf("notice-old", "headline-new"),
+            merge.articles.map { it.id },
+        )
+    }
+
+    @Test
+    fun `所有栏目都没有内容时不覆盖缓存`() {
+        val current = listOf(article("notice-old"))
+
+        val merge = mergeSectionResults(
+            current = current,
+            results = NewsSection.entries.map { it to emptyList<NewsArticle>() },
+        )
+
+        assertFalse(merge.hasFreshContent)
+        assertEquals(listOf("notice-old"), merge.articles.map { it.id })
+    }
+
+    @Test
+    fun `正常返回的栏目以新列表为准`() {
+        val merge = mergeSectionResults(
+            current = listOf(article("a"), article("b")),
+            results = listOf(
+                NewsSection.NOTICE to listOf(article("a"), article("c")),
+            ),
+        )
+
+        assertTrue(merge.hasFreshContent)
+        // b 已下架，不能因为其他栏目回退旧缓存而被一起保留。
+        assertEquals(listOf("a", "c"), merge.articles.map { it.id })
+    }
+
+    @Test
+    fun `网络失败与解析为空都按栏目回退`() {
+        val current = listOf(
+            article("notice-old"),
+            article("headline-old", section = NewsSection.HEADLINES),
+            article("campus-old", section = NewsSection.CAMPUS),
+        )
+
+        val merge = mergeSectionResults(
+            current = current,
+            results = listOf(
+                NewsSection.NOTICE to null,
+                NewsSection.HEADLINES to emptyList(),
+                NewsSection.CAMPUS to listOf(
+                    article("campus-new", section = NewsSection.CAMPUS),
+                ),
+            ),
+        )
+
+        assertTrue(merge.hasFreshContent)
+        assertEquals(
+            listOf("notice-old", "headline-old", "campus-new"),
+            merge.articles.map { it.id },
+        )
     }
 }

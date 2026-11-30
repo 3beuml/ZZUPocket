@@ -48,6 +48,36 @@ internal fun newArticleIds(previous: List<NewsArticle>, fresh: List<NewsArticle>
     return fresh.mapNotNull { article -> article.id.takeIf { it !in known } }
 }
 
+internal data class SectionMerge(
+    val articles: List<NewsArticle>,
+    /** 至少一个栏目解析出了内容；false 时不能覆盖缓存。 */
+    val hasFreshContent: Boolean,
+)
+
+/**
+ * 按栏目合并本轮抓取结果。
+ *
+ * null（网络失败）和空列表（模板改版后解析不到条目）都视为该栏目本轮没有可用内容，
+ * 保留旧缓存；否则一次解析异常会把整栏资讯从列表和 Room 里一起清掉。
+ */
+internal fun mergeSectionResults(
+    current: List<NewsArticle>,
+    results: List<Pair<NewsSection, List<NewsArticle>?>>,
+): SectionMerge {
+    var hasFreshContent = false
+    val merged = LinkedHashMap<String, NewsArticle>()
+    results.forEach { (section, fresh) ->
+        if (fresh.isNullOrEmpty()) {
+            current.filter { it.section == section }
+                .forEach { merged.putIfAbsent(it.id, it) }
+        } else {
+            hasFreshContent = true
+            fresh.forEach { merged.putIfAbsent(it.id, it) }
+        }
+    }
+    return SectionMerge(merged.values.toList(), hasFreshContent)
+}
+
 /** 资讯 → Room 行。keyPoints 用 JSON 存，避免再建一张子表。 */
 internal fun NewsArticle.toNewsEntity(fetchedAt: Long): NewsArticleEntity = NewsArticleEntity(
     id = id,
@@ -186,32 +216,19 @@ class NewsRepository(
                 }
 
                 val successCount = results.count { it.second != null }
-                if (successCount == 0) {
-                    _lastError.value = "网络不可用，请检查网络后重试"
+                val merge = mergeSectionResults(_articles.value, results)
+                if (!merge.hasFreshContent) {
+                    _lastError.value = if (successCount == 0) {
+                        "网络不可用，请检查网络后重试"
+                    } else {
+                        "没有读到资讯"
+                    }
                     // 有缓存时保留；无缓存时失败也不写空列表。
                     return@withLock NewsRefreshResult(applied = false, newCount = 0)
                 }
-
-                val merged = LinkedHashMap<String, NewsArticle>()
-                results.forEach { (section, fresh) ->
-                    if (fresh == null) {
-                        _articles.value.filter { it.section == section }
-                            .forEach { merged.putIfAbsent(it.id, it) }
-                    } else {
-                        fresh.forEach { merged.putIfAbsent(it.id, it) }
-                    }
-                }
-                val freshList = merged.values.sortedWith(
+                val freshList = merge.articles.sortedWith(
                     compareByDescending<NewsArticle> { it.publishedAt }.thenByDescending { it.id },
                 )
-                if (freshList.isEmpty()) {
-                    _lastError.value = if (failures.isEmpty()) {
-                        "没有读到资讯"
-                    } else {
-                        failures.joinToString("、", prefix = "部分栏目暂未更新：")
-                    }
-                    return@withLock NewsRefreshResult(applied = false, newCount = 0)
-                }
 
                 _lastError.value = failures.takeIf { it.isNotEmpty() }
                     ?.joinToString("、", prefix = "部分栏目暂未更新：")
@@ -234,10 +251,10 @@ class NewsRepository(
         }
 
     /** 用户点「有新新闻」：应用已经拉好的 pending，不再请求网络。 */
-    suspend fun applyPending(): Boolean {
-        val next = pending ?: return false
+    suspend fun applyPending(): Boolean = refreshMutex.withLock {
+        val next = pending ?: return@withLock false
         applyList(next)
-        return true
+        true
     }
 
     /** 补齐真实信息来源、正文及摘要；学校未提供摘要时取正文首段。 */
