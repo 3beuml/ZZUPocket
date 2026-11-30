@@ -61,6 +61,9 @@ class NewsViewModel : ViewModel() {
     /** 后台预取任务；用户点开任一详情时取消，避免正文排队。 */
     private var prefetchJob: Job? = null
 
+    /** AI 速览请求；关闭弹层或重新生成时取消，避免完成后把弹层重新打开。 */
+    private var aiOverviewJob: Job? = null
+
     private val _aiDetails = MutableStateFlow<Map<String, NewsAiDetailUi>>(emptyMap())
     val aiDetails: StateFlow<Map<String, NewsAiDetailUi>> = _aiDetails.asStateFlow()
 
@@ -277,7 +280,8 @@ class NewsViewModel : ViewModel() {
         }
 
         _aiOverview.value = NewsAiOverviewUi(loading = true, model = config.effectiveModel)
-        viewModelScope.launch {
+        aiOverviewJob?.cancel()
+        aiOverviewJob = viewModelScope.launch {
             try {
                 val text = aiClient.overview(config, items)
                 _aiOverview.value = NewsAiOverviewUi(text = text, model = config.effectiveModel)
@@ -293,6 +297,8 @@ class NewsViewModel : ViewModel() {
     }
 
     fun clearAiOverview() {
+        aiOverviewJob?.cancel()
+        aiOverviewJob = null
         _aiOverview.value = NewsAiOverviewUi()
     }
 

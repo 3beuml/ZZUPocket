@@ -776,7 +776,9 @@ private fun NewsRadarHost(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    detailError = e.message ?: "正文加载失败"
+                    if (detailArticle?.id == article.id) {
+                        detailError = e.message ?: "正文加载失败"
+                    }
                 } finally {
                     if (detailArticle?.id == article.id) {
                         detailLoading = false
