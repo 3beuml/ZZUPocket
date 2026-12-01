@@ -108,7 +108,6 @@ import com.zzupocket.app.data.prefs.UiPrefs
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
-import com.zzupocket.app.domain.NestedDisplayChoice
 import com.zzupocket.app.domain.NestedDisplayMode
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.scheduleBlocks
@@ -283,12 +282,11 @@ fun ScheduleScreen(
                         onWeekSelected = vm::goToGmsWeek,
                         prefs = prefs,
                         conflictChoices = state.conflictChoices,
-                        nestedChoices = state.nestedChoices,
-                        nestedDefault = prefs.nestedDisplayModeDefault,
+                        nestedMode = prefs.nestedDisplayModeDefault,
                         scopeKey = state.gmsTermValue,
                         onBlockClick = vm::onBlockClick,
                         onNestedPlanClick = vm::onNestedPlanClick,
-                        onNestedLongClick = vm::openNestedEditor,
+                        onNestedBadgeClick = vm::openNestedSheet,
                     )
                 }
 
@@ -353,12 +351,11 @@ fun ScheduleScreen(
                             prefs = prefs,
                             // 点课程块 → 教务课开详情，自定义日程开编辑框
                             conflictChoices = state.conflictChoices,
-                            nestedChoices = state.nestedChoices,
-                            nestedDefault = prefs.nestedDisplayModeDefault,
+                            nestedMode = prefs.nestedDisplayModeDefault,
                             onBlockClick = vm::onBlockClick,
                             onNestedPlanClick = vm::onNestedPlanClick,
-                            // 长按课程块的下半区 = 选择"这节课显示什么"（issue #26）
-                            onNestedLongClick = vm::openNestedEditor,
+                            // 点叠层标记 = 看这节课的全部安排（issue #26）
+                            onNestedBadgeClick = vm::openNestedSheet,
                         )
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -446,137 +443,95 @@ fun ScheduleScreen(
         )
     }
 
-    state.nestedEditorBlock?.let { block ->
-        NestedDisplayDialog(
+    state.nestedSheetBlock?.let { block ->
+        NestedPlansSheet(
             block = block,
-            saving = state.nestedSaving,
-            error = state.nestedError,
-            onSave = vm::saveNestedDisplay,
             onOpenPlan = { plan ->
-                vm.closeNestedEditor()
+                vm.closeNestedSheet()
                 vm.onNestedPlanClick(plan)
             },
-            onDismiss = vm::closeNestedEditor,
+            onAddPlan = {
+                vm.closeNestedSheet()
+                vm.openNestedPlanEditor(block.displaySession.toCourseForNested())
+            },
+            onDismiss = vm::closeNestedSheet,
         )
     }
 }
 
 /**
- * 「这节课显示什么」（issue #26）。
+ * 「这节课的 N 条安排」浮层（issue #26，方案 A）。
  *
- * 和冲突显示的「更改显示」是同一套交互：按周保存、只影响所选周。
- * 区别在于这里选的是**显示方式**（课程 + 安排 / 只看课程 / 只看安排），
- * 而不是"显示哪一门课" —— 课内安排不是另一门课，它本来就该和这节课一起在。
+ * 为什么需要它：格子只有 61dp 宽，塞不下安排名；但如果点一下只打开**第一条**，
+ * 那"显示 N 条"就是撒谎 —— 多条时用户根本看不到剩下的是什么。
+ * 这里做成底部浮层，一次列全，逐条可编辑，也提供"再加一条"。
+ *
+ * 参考 Google Calendar 月视图的 `+N more`：溢出不做视觉折叠，而是**可点开看全**。
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NestedDisplayDialog(
+private fun NestedPlansSheet(
     block: ScheduleBlock,
-    saving: Boolean,
-    error: String?,
-    onSave: (NestedDisplayMode, Set<Int>) -> Unit,
     onOpenPlan: (Session) -> Unit,
+    onAddPlan: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var mode by remember(block.nestedKey, block.weekIndex) {
-        mutableStateOf(block.effectiveNestedMode)
-    }
-    var weeks by remember(block.nestedKey, block.weekIndex) { mutableStateOf(setOf(block.weekIndex)) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("这节课显示什么") },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "${block.displaySession.courseName} · 第 ${block.startUnit}–${block.endUnit} 节",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "这节课里排了 ${block.nested.size} 条安排，它们和课程一起显示，不算课程冲突。" +
-                        "格子里只留一个角标，安排名在课程详情里看。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                block.nested.forEach { plan ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = block.displaySession.courseName,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "${ScheduleText.weekdayName(block.weekday)} · 第 ${block.startUnit}–${block.endUnit} 节 · " +
+                    ScheduleText.compressWeeks(listOf(block.weekIndex)) +
+                    " · 这节排了 ${block.nested.size} 条",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 2.dp))
+            block.nested.forEach { plan ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenPlan(plan) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("▌", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.width(6.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(plan.courseName, style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            text = plan.courseName,
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = ScheduleText.compressWeeks(listOf(plan.weekIndex)) +
+                                (ScheduleText.tidyPlace(plan.roomText)?.let { " · $it" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        TextButton(onClick = { onOpenPlan(plan) }, enabled = !saving) { Text("编辑") }
                     }
+                    Text("编辑", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
-                HorizontalDivider(Modifier.padding(vertical = 2.dp))
-                Text("显示方式", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                NestedDisplayMode.entries.forEach { item ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = mode == item,
-                                enabled = !saving,
-                                role = Role.RadioButton,
-                                onClick = { mode = item },
-                            )
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = mode == item, onClick = null, enabled = !saving)
-                        Column(Modifier.padding(start = 8.dp)) {
-                            Text(item.label, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                text = when (item) {
-                                    NestedDisplayMode.BOTH -> "左下角小圆点提示这一节还有事（默认）"
-                                    NestedDisplayMode.COURSE -> "不显示角标，纯课程格（安排仍在，详情里能看）"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                Text("适用教学周", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { weeks = setOf(block.weekIndex) }, enabled = !saving) { Text("仅本周") }
-                    TextButton(
-                        onClick = { weeks = block.nestedWeeksOfSameSlot() },
-                        enabled = !saving,
-                    ) { Text("全部相同周") }
-                    TextButton(
-                        onClick = { weeks = block.nestedWeeksOfSameSlot().filter { it % 2 == 1 }.toSet() },
-                        enabled = !saving,
-                    ) { Text("单周") }
-                    TextButton(
-                        onClick = { weeks = block.nestedWeeksOfSameSlot().filter { it % 2 == 0 }.toSet() },
-                        enabled = !saving,
-                    ) { Text("双周") }
-                }
-                Text(
-                    text = "只改所选周的显示，安排本身不会被删除，随时可以切回来。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(mode, weeks) }, enabled = weeks.isNotEmpty() && !saving) {
-                Text(if (saving) "保存中…" else "保存显示")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onAddPlan, modifier = Modifier.weight(1f)) { Text("＋ 再加一条") }
+                TextButton(onClick = onDismiss) { Text("关闭") }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") } },
-    )
+        }
+    }
 }
 
-/** 同一时段的其它周（从当前块推断：同星期、同起止节次的所有周）。 */
-private fun ScheduleBlock.nestedWeeksOfSameSlot(): Set<Int> =
-    nested.map { it.weekIndex }.toSet().ifEmpty { setOf(weekIndex) }
+/** 从课程块取出一门「课」，用于「再加一条」时预填位置。 */
+private fun Session.toCourseForNested(): Course = Course(
+    key = "$semesterId:$courseCode",
+    semesterId = semesterId,
+    code = courseCode,
+    nameZh = courseName,
+    credits = 0.0,
+    openDepartment = null,
+    teachers = listOfNotNull(teacherName),
+    sessions = listOf(this),
+)
 
 /**
  * 从课表跳到番茄钟：标签自动用课名/日程名，并记下关联对象。
@@ -688,12 +643,13 @@ private fun WeekPager(
     onWeekSelected: (Int) -> Unit,
     prefs: UiPrefs,
     conflictChoices: List<ConflictDisplayChoice>,
-    nestedChoices: List<NestedDisplayChoice> = emptyList(),
-    nestedDefault: NestedDisplayMode? = null,
+    /** 课内安排的全局开关（设置页那项） */
+    nestedMode: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
     onNestedPlanClick: (Session) -> Unit = {},
-    onNestedLongClick: (ScheduleBlock) -> Unit = {},
+    /** 点格子上的叠层标记 → 看这节课的全部安排 */
+    onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
 ) {
 
     // ① 用户滑动 → 通知 ViewModel。
@@ -728,12 +684,11 @@ private fun WeekPager(
                 // 星期表头下面那行日期要用它：算不出来（没学期/没起始日）就不显示日期
                 weekMonday = weekMondayOf(week),
                 conflictChoices = conflictChoices,
-                nestedChoices = nestedChoices,
-                nestedDefault = nestedDefault,
+                nestedMode = nestedMode,
                 scopeKey = scopeKey,
                 onBlockClick = onBlockClick,
                 onNestedPlanClick = onNestedPlanClick,
-                onNestedLongClick = onNestedLongClick,
+                onNestedBadgeClick = onNestedBadgeClick,
             )
         }
     }
@@ -747,13 +702,13 @@ internal fun ScheduleGrid(
     /** 这一周周一的日期；null = 算不出来（没选学期/没同步），表头就只显示周几 */
     weekMonday: java.time.LocalDate?,
     conflictChoices: List<ConflictDisplayChoice>,
-    nestedChoices: List<NestedDisplayChoice> = emptyList(),
-    /** 课内安排的全局默认（设置页那项）；单格保存的选择优先于它 */
-    nestedDefault: NestedDisplayMode? = null,
+    /** 课内安排的全局开关（设置页那项） */
+    nestedMode: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
     onNestedPlanClick: (Session) -> Unit = {},
-    onNestedLongClick: (ScheduleBlock) -> Unit = {},
+    /** 点格子上的叠层标记 → 看这节课的全部安排 */
+    onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
 ) {
     val days = 1..prefs.dayCount
     val cellH = prefs.cellHeightDp.dp
@@ -883,12 +838,11 @@ internal fun ScheduleGrid(
                         todayIso = todayIso,
                         now = now,
                         conflictChoices = conflictChoices,
-                        nestedChoices = nestedChoices,
-                        nestedDefault = nestedDefault,
+                        nestedMode = nestedMode,
                         scopeKey = scopeKey,
                         onBlockClick = onBlockClick,
                         onNestedPlanClick = onNestedPlanClick,
-                        onNestedLongClick = onNestedLongClick,
+                        onNestedBadgeClick = onNestedBadgeClick,
                     )
                 }
             }
@@ -916,21 +870,21 @@ private fun DayColumn(
     todayIso: String,
     now: LocalTime,
     conflictChoices: List<ConflictDisplayChoice>,
-    nestedChoices: List<NestedDisplayChoice> = emptyList(),
-    nestedDefault: NestedDisplayMode? = null,
+    /** 课内安排的全局开关（设置页那项） */
+    nestedMode: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
     onNestedPlanClick: (Session) -> Unit = {},
-    onNestedLongClick: (ScheduleBlock) -> Unit = {},
+    /** 点格子上的叠层标记 → 看这节课的全部安排 */
+    onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
 ) {
     val corner = RoundedCornerShape(6.dp)
-    val blocks = remember(sessions, day, conflictChoices, nestedChoices, nestedDefault, scopeKey) {
+    val blocks = remember(sessions, day, conflictChoices, nestedMode, scopeKey) {
         scheduleBlocks(
             sessions.filter { it.weekday == day },
             conflictChoices,
             scopeKey = scopeKey,
-            nestedChoices = nestedChoices,
-            nestedDefault = nestedDefault,
+            nestedMode = nestedMode,
         ).associateBy { it.startUnit }
     }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -960,7 +914,7 @@ private fun DayColumn(
                 nestedBlock = block.takeIf { it.hasNested },
                 onClick = { onBlockClick(block) },
                 onNestedPlanClick = onNestedPlanClick,
-                onNestedLongClick = { onNestedLongClick(block) },
+                onNestedBadgeClick = { onNestedBadgeClick(block) },
             )
             unit += span
         }
@@ -978,11 +932,12 @@ private fun CourseBlock(
     dark: Boolean,
     live: Boolean,
     conflict: ScheduleBlock? = null,
-    /** 非空 = 这节课里排了课内安排（issue #26），走上下分割布局 */
+    /** 非空 = 这节课里排了课内安排（issue #26），格子底部画叠层页签 */
     nestedBlock: ScheduleBlock? = null,
     onClick: (Session) -> Unit,
     onNestedPlanClick: (Session) -> Unit = {},
-    onNestedLongClick: () -> Unit = {},
+    /** 点叠层标记 → 打开「这节课的 N 条安排」浮层 */
+    onNestedBadgeClick: () -> Unit = {},
 ) {
     val placeholder = conflict?.showPlaceholder == true
     val bg = when {
@@ -1026,18 +981,22 @@ private fun CourseBlock(
             } else Modifier)
             .clickable { onClick(session) },
     ) {
-        // ── 课内安排的「底唇」（issue #26）──────────────────────────────
-        // 这一节的底部多一条 2.5dp 的中性压深边，扫视整周时"底边变厚"就是"这格还叠了东西"
-        // 的特征。刻意用中性色（onSurface 低透明）而不是安排的颜色：
-        // 色带一上色，彩色课块上一块格子出现两种色相，整张表就会发花、显得吵。
-        // 具体是哪个颜色、有几条，交给右下角那个小角标去表达。
+        // ── 课内安排的「叠层页签」（issue #26，方案 A）────────────────────
+        // 视觉隐喻：这一格**底下还压着一张卡片**，所以底部露出一道错位的边缘。
+        // 用中性压深色而不是安排的颜色：色带一上色，彩色课块上一格出现两种色相，
+        // 整张表就发花。具体颜色与条数交给右下角可点的 `+N`。
+        // 高度 4dp、左右各缩进 6dp：缩进让"底下那张卡片更窄"这个错位感成立。
         if (visibleNested.isNotEmpty() && !placeholder) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp)
+                    .padding(horizontal = 6.dp)
+                    .height(4.dp)
                     .align(Alignment.BottomCenter)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                    .background(
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                        RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+                    ),
             )
         }
         // 实验/见习标记：右上角小角标。以前用文字后缀「（实验）」，窄格里会把课名
@@ -1123,41 +1082,33 @@ private fun CourseBlock(
                     )
                 }
             }
-            // 课内安排角标（issue #26）：这一节除了课还排了别的事。
-            // 只提示"有"，具体是什么点课程块看详情 —— 见 NestedPlanBadge 的注释。
+            // 课内安排标记（issue #26）：右下角可点的 +N，点开看这节课的全部安排。
             if (!placeholder) {
                 NestedPlanBadge(
                     plans = visibleNested,
-                    dark = dark,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp),
-                    onClick = { onNestedPlanClick(visibleNested.first()) },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 4.dp),
+                    onClick = onNestedBadgeClick,
                 )
             }
         }
     }
 
     /**
-     * 课内安排（issue #26）的**角标**：一个安静的「色点 + 条数」。
+     * 课内安排在格子右下角的**可点标记**（issue #26，方案 A）。
      *
-     * 为什么不在格子里显示安排名：格子宽约 61dp，11sp 中文一行只放得下 5 个字。
-     * 「毛概」与「写物理作业」这类双重信息在物理上不可能并排/上下共存而不牺牲地点，
-     * 硬塞的结果就是每样都被压到极限（2026-11-29 实测：溢出、对齐错位、很难看）。
-     * 成熟产品（Google Calendar 月视图、WakeUp / XCampus / SuperTimetable 的备注）
-     * 一律走「格子只做扫描面、详情承接细节」，这里取同样口径。
+     * 形态：`＋N`（N = 安排条数）。用加号是因为它表达的是"还有东西，点开看"，
+     * 和 Google Calendar 月视图的 `+N more` 是同一个语义 —— 溢出不做视觉折叠，
+     * 而是**可点开看全**。点击打开 [NestedPlansSheet] 列全，逐条可编辑。
      *
-     * 形态演进（都是真机反馈驱动的）：
-     *  - 4dp 圆点 → 太弱，"跟没有一样"；
-     *  - 主题色实心药丸 → 能看见，但像通知徽章，和课表的语言不搭；
-     *  - **当前**：半透明深底 + 安排颜色的点 + 条数。底色用 `onSurface` 而非主题色，
-     *    所以不会在彩色课块上再引入第二种色相（那会让整张课表发花）；
-     *    彩色只留在一个 4dp 的圆点上，"是什么颜色"够用又不吵。
+     * 为什么不再显示"安排自己的颜色点"：那个点在 4.5dp 时读不出颜色，
+     * 放大又会和课块底色打架；条数才是用户在格子上真正想知道的信息，
+     * 颜色在浮层和「我的日程」列表里都能看到。
      *
-     * 位置放**右下角**：左下角贴节次列、右上角被「实·冲」角标占着，右下是唯一不打架的角。
+     * 位置放**右下角**：左下角贴节次列、右上角被「实·冲」角标占着。
      */
     @Composable
     private fun NestedPlanBadge(
         plans: List<Session>,
-        dark: Boolean,
         modifier: Modifier = Modifier,
         onClick: () -> Unit,
     ) {
@@ -1165,25 +1116,18 @@ private fun CourseBlock(
         Row(
             modifier = modifier
                 .clip(RoundedCornerShape(3.dp))
-                // 半透明中性底：任何课块底色上都能读，又不抢文字
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.62f))
+                // 课块底色之上再加一层：任何课色/壁纸下都保证对比度
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
                 .clickable(onClick = onClick)
-                .padding(horizontal = 2.dp, vertical = 0.5.dp),
+                .padding(horizontal = 2.5.dp, vertical = 0.5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(1.5.dp),
         ) {
-            // 唯一的彩色：安排自己的颜色，和「我的日程」列表、编辑框里保持一致
-            Box(
-                Modifier
-                    .size(4.5.dp)
-                    .background(planBlockColor(plans.first().color, dark), CircleShape),
-            )
             Text(
-                text = if (plans.size > 9) "9+" else "${plans.size}",
-                fontSize = 8.sp,
-                lineHeight = 9.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = if (plans.size > 9) "+9" else "+${plans.size}",
+                fontSize = 8.5.sp,
+                lineHeight = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }

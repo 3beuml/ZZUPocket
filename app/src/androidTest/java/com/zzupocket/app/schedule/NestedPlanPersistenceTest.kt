@@ -72,7 +72,7 @@ class NestedPlanPersistenceTest {
     @Test fun nestedPlanSurvivesSyncAndDatabaseReopen() = runBlocking {
         sync(listOf(course(7), course(8)))
         val code = repo.savePlan(planSpec())
-        var blocks = scheduleBlocks(repo.sessionsOfSemester(194), nestedChoices = repo.nestedDisplayChoices(194))
+        var blocks = scheduleBlocks(repo.sessionsOfSemester(194))
         // 第 7、8 周各一条块（同一门课、不同教学周，本来就不合并）
         assertEquals(2, blocks.size)
         blocks.forEach { block ->
@@ -80,23 +80,24 @@ class NestedPlanPersistenceTest {
             assertEquals(listOf("写物理作业"), block.nested.map { it.courseName })
         }
 
-        // 选「只看课程」→ 只作用于第 7 周
-        repo.saveNestedDisplay(blocks.first { it.weekIndex == 7 }, setOf(7), NestedDisplayMode.COURSE)
-
         // 模拟重新同步（记录 id、课名都变）+ 关闭重开数据库
         sync(listOf(course(7).copy(id = "new-7", courseName = "毛概（新）"), course(8).copy(id = "new-8")))
         db.close()
         reopen()
 
-        val reopened = scheduleBlocks(repo.sessionsOfSemester(194), nestedChoices = repo.nestedDisplayChoices(194))
+        val reopened = scheduleBlocks(repo.sessionsOfSemester(194))
         assertEquals("一门课两周一共有两条块", 2, reopened.size)
-        val byWeek = reopened.associateBy { it.weekIndex }
-        assertEquals("第 7 周按选择收起", NestedDisplayMode.COURSE, byWeek.getValue(7).effectiveNestedMode)
-        assertTrue(byWeek.getValue(7).visibleNested.isEmpty())
-        assertEquals("第 8 周不受影响", NestedDisplayMode.DEFAULT, byWeek.getValue(8).effectiveNestedMode)
-        assertEquals(1, byWeek.getValue(8).visibleNested.size)
-        assertFalse(reopened.any { it.isConflict })
+        reopened.forEach { block ->
+            assertTrue("重启后嵌套关系仍然成立", block.hasNested)
+            assertFalse("仍然不算冲突", block.isConflict)
+            assertEquals(1, block.visibleNested.size)
+        }
         assertEquals("安排本身还在库里", listOf(code), repo.customPlans(194).map { it.code })
+
+        // 全局关掉标记：安排退回独立显示（与课程同格 → 冲突占位），数据不丢
+        val hidden = scheduleBlocks(repo.sessionsOfSemester(194), nestedMode = NestedDisplayMode.COURSE)
+        assertTrue("关掉后不再嵌套", hidden.none { it.hasNested })
+        assertTrue("安排仍可见（作为冲突成员）", hidden.any { b -> b.sessions.any { it.courseCode == code } })
     }
 
     @Test fun completeNestedPlanDoesNotWarnButPartialOverlapDoes() = runBlocking {

@@ -24,8 +24,6 @@ data class ScheduleBlock(
      * 为空 = 这节课里没有排别的安排（绝大多数课程的常态）。
      */
     val nested: List<Session> = emptyList(),
-    /** 显式保存的课内安排显示方式；null = 没选过，用 [NestedDisplayMode.DEFAULT] */
-    val nestedMode: NestedDisplayMode? = null,
 ) {
     val semesterId: Int get() = sessions.first().semesterId
     val weekIndex: Int get() = sessions.first().weekIndex
@@ -36,34 +34,27 @@ data class ScheduleBlock(
     val showPlaceholder: Boolean get() = isConflict && selectedSession == null
     val displaySession: Session get() = selectedSession ?: sessions.first()
 
-    /** 有课内安排 = 渲染层走分割布局 */
+    /** 有课内安排 = 渲染层画叠层标记 */
     val hasNested: Boolean get() = nested.isNotEmpty()
 
-    /** 实际生效的课内安排显示方式 */
-    val effectiveNestedMode: NestedDisplayMode get() = nestedMode ?: NestedDisplayMode.DEFAULT
+    /**
+     * 课内安排的显示开关来自**全局设置**（不是单格/单周）。
+     *
+     * 这里不留 `nestedMode` 字段了：按周覆盖那套在 2026-11-29 改版后失去了入口，
+     * 保留只会变成"存了但永远读不到"的死代码。要判断是否显示，由调用方把
+     * [NestedDisplayMode] 传进 [scheduleBlocks] 后过滤 [visibleNested]。
+     */
+    val effectiveNestedMode: NestedDisplayMode = NestedDisplayMode.DEFAULT
 
-    /** 这一格当前该显示的课内安排（空 = 用户选择了不显示角标，或本来就没有） */
-    val visibleNested: List<Session>
-        get() = if (effectiveNestedMode == NestedDisplayMode.COURSE) emptyList() else nested
+    /** 这一格当前该显示的课内安排 */
+    val visibleNested: List<Session> get() = nested
 
     /**
-     * 课名始终完整显示。
-     *
-     * 2026-11-29 起格子内不再渲染安排名（只有左下角角标），所以不存在"把格子让给安排"
-     * 的形态了；这个属性保留是为了让调用处语义明确、并留作将来扩展。
+     * 课名始终完整显示（格子内不渲染安排名，没有"让位"形态）。
+     * 保留属性是为了调用处语义明确。
      */
     @Suppress("unused")
     val showCourseTitle: Boolean get() = true
-
-    /**
-     * 课内安排的稳定标识：**不含周次、日期、名称、颜色**，
-     * 改名/改色/重新同步都不会让用户已选的显示方式失效。
-     */
-    val nestedKey: String
-        get() = stableKey(
-            listOf("nested-v1", semesterId.toString(), scopeKey.orEmpty(), weekday.toString(), startUnit.toString(), endUnit.toString()) +
-                nested.map { it.nestedPlanKey() }.sorted(),
-        )
 
     /** 不含周次、日期、课程名/教室等显示文本；重命名、重新同步和接口排序不影响选择。 */
     val conflictKey: String
@@ -96,21 +87,21 @@ fun scheduleBlocks(
     choices: List<ConflictDisplayChoice> = emptyList(),
     maxUnit: Int = 10,
     scopeKey: String? = null,
-    nestedChoices: List<NestedDisplayChoice> = emptyList(),
     /**
-     * 课内安排的**全局默认**显示方式（设置页那项）。单格保存的选择优先于它；
-     * null = 用 [NestedDisplayMode.DEFAULT]。
+     * 课内安排的显示开关（**全局**，来自设置页）。
+     * [NestedDisplayMode.COURSE] 时不挂 `nested`，格子退化成纯课程格。
+     * 单格/单周覆盖已在 2026-11-29 删掉，见 [NestedDisplayMode] 的注释。
      */
-    nestedDefault: NestedDisplayMode? = null,
+    nestedMode: NestedDisplayMode? = null,
 ): List<ScheduleBlock> {
     val byChoice = choices.associateBy { Triple(it.semesterId, it.conflictKey, it.weekIndex) }
-    val nestedByChoice = nestedChoices.associateBy { Triple(it.semesterId, it.nestedKey, it.weekIndex) }
+    val showNested = (nestedMode ?: NestedDisplayMode.DEFAULT) != NestedDisplayMode.COURSE
     return sessions
         .filter { it.weekIndex > 0 && it.weekday in 1..7 && it.startUnit > 0 && it.endUnit >= it.startUnit }
         .groupBy { Triple(it.semesterId, it.weekIndex, it.weekday) }
         .flatMap { (_, day) ->
             val (courses, plans) = day.distinctBy { it.id }.partition { !it.isNestablePlan() }
-            val nesting = nestPlansIntoCourse(courses, plans)
+            val nesting = if (showNested) nestPlansIntoCourse(courses, plans) else NestingResult(emptyMap(), plans)
             val ordered = (courses + nesting.leftovers).sortedWith(
                 compareBy({ it.startUnit }, { it.courseCode }, { it.source }, { it.endUnit }, { it.experiment }, { it.id }),
             )
@@ -132,19 +123,10 @@ fun scheduleBlocks(
                 // 课内安排只挂在"这一整块恰好就是这门课"的块上：课程和别的课撞在同一格时
                 // 仍是冲突占位，日程退回独立显示（可见、不丢）。
                 val hostId = block.sessions.singleOrNull()?.id
-                val nested = nesting.plansByHost[hostId].orEmpty()
-                // ⚠️ nestedKey 依赖 nested 的内容：必须先 copy 再取键，否则算的是空集合的键，
-                // 用户保存的显示方式永远匹配不上。
-                val filled = block.copy(selectedSessionKey = choice?.sessionKey, nested = nested)
-                // 优先级：单格已保存的选择 > 全局默认 > 内置默认（课程 + 安排）
-                val remembered = nested.let {
-                    if (it.isEmpty()) {
-                        null
-                    } else {
-                        nestedByChoice[Triple(filled.semesterId, filled.nestedKey, filled.weekIndex)]?.mode
-                    }
-                } ?: nestedDefault.takeIf { nested.isNotEmpty() }
-                filled.copy(nestedMode = remembered)
+                block.copy(
+                    selectedSessionKey = choice?.sessionKey,
+                    nested = nesting.plansByHost[hostId].orEmpty(),
+                )
             }
         }
         .sortedWith(compareBy({ it.semesterId }, { it.weekIndex }, { it.weekday }, { it.startUnit }))

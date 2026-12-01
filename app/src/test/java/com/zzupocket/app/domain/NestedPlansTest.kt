@@ -130,43 +130,42 @@ class NestedPlansTest {
         assertEquals(3..4, byWeek.getValue(8).startUnit..byWeek.getValue(8).endUnit)
     }
 
-    @Test fun `关掉角标后安排不再显示 但数据还在`() {
+    @Test fun `全局关掉标记后安排退回独立显示 不会被藏掉`() {
         val course = course("A", 3, 4)
         val homework = plan("P1", 3, 4)
-        val base = scheduleBlocks(listOf(course, homework)).single()
-        assertEquals(NestedDisplayMode.DEFAULT, base.effectiveNestedMode)
-        assertEquals(1, base.visibleNested.size)
+        val on = scheduleBlocks(listOf(course, homework)).single()
+        assertTrue(on.hasNested)
+        assertEquals(1, on.visibleNested.size)
 
-        val hideBadge = NestedDisplayChoice(194, base.nestedKey, 7, NestedDisplayMode.COURSE)
-        val hidden = scheduleBlocks(listOf(course, homework), nestedChoices = listOf(hideBadge)).single()
-        assertTrue("关掉角标后不该再渲染安排", hidden.visibleNested.isEmpty())
-        assertEquals("数据必须保留，切回来还在", listOf("安排P1"), hidden.nested.map { it.courseName })
-        assertTrue("课名始终显示", hidden.showCourseTitle)
+        val blocks = scheduleBlocks(listOf(course, homework), nestedMode = NestedDisplayMode.COURSE)
+        assertTrue("关掉后不再嵌套", blocks.none { it.hasNested })
+        assertTrue("安排不能凭空消失", blocks.any { b -> b.sessions.any { it.courseCode == "P1" } })
+        assertTrue("它和课程同格 → 按冲突显示（可见、不丢）", blocks.any { it.isConflict })
     }
 
-    @Test fun `显示方式只作用于选中的那一周`() {
+    @Test fun `全局开关对所有周一致生效`() {
         val week7 = course("A", 3, 4, week = 7)
         val week8 = course("A", 3, 4, week = 8)
         val plans = listOf(plan("P1", 3, 4, week = 7), plan("P1", 3, 4, week = 8))
-        val base = scheduleBlocks(listOf(week7, week8) + plans).associateBy { it.weekIndex }
-        val choice = NestedDisplayChoice(194, base.getValue(7).nestedKey, 7, NestedDisplayMode.COURSE)
-        val out = scheduleBlocks(listOf(week7, week8) + plans, nestedChoices = listOf(choice)).associateBy { it.weekIndex }
-        assertTrue(out.getValue(7).visibleNested.isEmpty())
-        assertEquals("第 8 周不受第 7 周的选择影响", 1, out.getValue(8).visibleNested.size)
+        val on = scheduleBlocks(listOf(week7, week8) + plans).associateBy { it.weekIndex }
+        assertTrue(on.getValue(7).hasNested)
+        assertTrue(on.getValue(8).hasNested)
+        val off = scheduleBlocks(
+            listOf(week7, week8) + plans,
+            nestedMode = NestedDisplayMode.COURSE,
+        )
+        assertTrue("关掉后两周都不再嵌套", off.none { it.hasNested })
     }
 
-    @Test fun `改名和重新同步不会让已选的显示方式失效`() {
-        val block = scheduleBlocks(listOf(course("A", 3, 4), plan("P1", 3, 4))).single()
-        val choice = NestedDisplayChoice(194, block.nestedKey, 7, NestedDisplayMode.COURSE)
+    @Test fun `改名和重新同步不影响嵌套判定`() {
         val renamed = scheduleBlocks(
             listOf(
                 course("A", 3, 4, name = "毛概（新）").copy(id = "新id1"),
                 plan("P1", 3, 4, name = "写物理作业（改）").copy(id = "新id2", color = "RED"),
             ),
-            nestedChoices = listOf(choice),
         ).single()
-        assertEquals(NestedDisplayMode.COURSE, renamed.effectiveNestedMode)
-        assertTrue(renamed.visibleNested.isEmpty())
+        assertTrue("改名字/改颜色不该让它脱钩", renamed.hasNested)
+        assertEquals("写物理作业（改）", renamed.nested.single().courseName)
     }
 
     @Test fun `安排被移到不再重叠的时段后 回到独立显示`() {
@@ -179,12 +178,11 @@ class NestedPlansTest {
         assertEquals(7..8, after.last().startUnit..after.last().endUnit)
     }
 
-    @Test fun `nestedKey 与 conflictKey 互不相同 且不含显示文本`() {
-        val block = scheduleBlocks(listOf(course("A", 3, 4), plan("P1", 3, 4))).single()
-        assertNotEquals(block.nestedKey, block.conflictKey)
-        // 只改课名：两个键都不该变
-        val renamedBlock = scheduleBlocks(listOf(course("A", 3, 4, name = "改名了"), plan("P1", 3, 4, name = "也改名了"))).single()
-        assertEquals(block.nestedKey, renamedBlock.nestedKey)
+    @Test fun `冲突 key 不含显示文本 改名后不变`() {
+        val block = scheduleBlocks(listOf(course("A", 3, 4), course("B", 3, 4))).single()
+        val renamedBlock = scheduleBlocks(
+            listOf(course("A", 3, 4, name = "改名了"), course("B", 3, 4, name = "也改名了")),
+        ).single()
         assertEquals(block.conflictKey, renamedBlock.conflictKey)
     }
 
@@ -198,43 +196,34 @@ class NestedPlansTest {
         assertTrue(narrow.size > 1)
     }
 
-    @Test fun `全局默认生效 但单格保存的选择优先于它`() {
-        val course = course("A", 3, 4)
-        val homework = plan("P1", 3, 4)
-        // 全局默认「只看课程」
-        val global = scheduleBlocks(
-            listOf(course, homework),
-            nestedDefault = NestedDisplayMode.COURSE,
-        ).single()
-        assertEquals(NestedDisplayMode.COURSE, global.effectiveNestedMode)
-        assertTrue(global.visibleNested.isEmpty())
-
-        // 这一格单独选了「显示角标」→ 覆盖全局
-        val choice = NestedDisplayChoice(194, global.nestedKey, 7, NestedDisplayMode.BOTH)
-        val overridden = scheduleBlocks(
-            listOf(course, homework),
-            nestedChoices = listOf(choice),
-            nestedDefault = NestedDisplayMode.COURSE,
-        ).single()
-        assertEquals(NestedDisplayMode.BOTH, overridden.effectiveNestedMode)
-        assertEquals(1, overridden.visibleNested.size)
+    @Test fun `同一个格子里多条安排全部挂在块上 一条都不丢`() {
+        val course = course("A", 1, 4)
+        val homework = plan("P1", 1, 2, name = "写作业")
+        val reading = plan("P2", 3, 4, name = "看论文")
+        val block = scheduleBlocks(listOf(course, homework, reading)).single()
+        assertTrue(block.hasNested)
+        assertEquals(
+            "浮层要能列出全部，所以块上必须带齐",
+            listOf("写作业", "看论文"),
+            block.nested.map { it.courseName },
+        )
     }
 
-    @Test fun `没有全局默认时用内置默认`() {
+    @Test fun `没有全局开关时默认显示标记`() {
         val block = scheduleBlocks(listOf(course("A", 3, 4), plan("P1", 3, 4))).single()
-        assertEquals(NestedDisplayMode.DEFAULT, block.effectiveNestedMode)
-        assertEquals(NestedDisplayMode.BOTH, block.effectiveNestedMode)
+        assertTrue(block.hasNested)
         assertEquals(1, block.visibleNested.size)
+        assertTrue(block.showCourseTitle)
     }
 
-    @Test fun `全局默认不影响没有安排的普通课程`() {
-        val blocks = scheduleBlocks(
+    @Test fun `全局开关不影响没有安排的普通课程`() {
+        val block = scheduleBlocks(
             listOf(course("A", 3, 4)),
-            nestedDefault = NestedDisplayMode.COURSE,
+            nestedMode = NestedDisplayMode.COURSE,
         ).single()
-        assertFalse(blocks.hasNested)
-        assertEquals(null, blocks.nestedMode)
-        assertTrue(blocks.showCourseTitle)
+        assertFalse(block.hasNested)
+        assertTrue(block.showCourseTitle)
+        assertFalse(block.isConflict)
     }
 
     @Test fun `随机时段下 嵌套与独立显示都不会丢安排`() {
