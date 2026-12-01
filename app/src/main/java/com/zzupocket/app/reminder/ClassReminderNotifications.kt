@@ -51,7 +51,8 @@ class ClassReminderNotifications(private val context: Context) {
             return false
         }
 
-        val title = if (plan.isConflict) "课程冲突 · 请查看课表" else plan.title
+        // 冲突通知标题写明是冲突；普通课加「下节：」前缀，一眼知道这是下一节课的提醒
+        val title = if (plan.isConflict) "课程冲突 · 请查看课表" else "下节：${plan.title}"
         val body = buildString {
             append(plan.subtitle.ifBlank { "点开查看课程详情" })
             if (plan.isConflict) append(" · 到点有多个课未选择显示")
