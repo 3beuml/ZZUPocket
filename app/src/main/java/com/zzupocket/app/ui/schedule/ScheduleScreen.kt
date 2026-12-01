@@ -85,6 +85,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -285,7 +286,6 @@ fun ScheduleScreen(
                         nestedMode = prefs.nestedDisplayModeDefault,
                         scopeKey = state.gmsTermValue,
                         onBlockClick = vm::onBlockClick,
-                        onNestedPlanClick = vm::onNestedPlanClick,
                         onNestedBadgeClick = vm::openNestedSheet,
                     )
                 }
@@ -353,8 +353,7 @@ fun ScheduleScreen(
                             conflictChoices = state.conflictChoices,
                             nestedMode = prefs.nestedDisplayModeDefault,
                             onBlockClick = vm::onBlockClick,
-                            onNestedPlanClick = vm::onNestedPlanClick,
-                            // 点叠层标记 = 看这节课的全部安排（issue #26）
+                            // 点课内安排章 = 看这节课的全部安排（issue #26）
                             onNestedBadgeClick = vm::openNestedSheet,
                         )
                     } else {
@@ -461,13 +460,12 @@ fun ScheduleScreen(
 }
 
 /**
- * 「这节课的 N 条安排」浮层（issue #26，方案 A）。
+ * 「这节课的 N 条安排」浮层（issue #26）。
  *
- * 为什么需要它：格子只有 61dp 宽，塞不下安排名；但如果点一下只打开**第一条**，
- * 那"显示 N 条"就是撒谎 —— 多条时用户根本看不到剩下的是什么。
+ * 为什么需要它：格子宽只有 `(屏宽 − 56dp) / 天列数`（360dp 屏 × 7 列 = 43.4dp），
+ * 塞不下安排名；但如果点一下只打开**第一条**，那"显示 N 条"就是撒谎 ——
+ * 多条时用户根本看不到剩下的是什么。
  * 这里做成底部浮层，一次列全，逐条可编辑，也提供"再加一条"。
- *
- * 参考 Google Calendar 月视图的 `+N more`：溢出不做视觉折叠，而是**可点开看全**。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -648,8 +646,7 @@ private fun WeekPager(
     nestedMode: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
-    onNestedPlanClick: (Session) -> Unit = {},
-    /** 点格子上的叠层标记 → 看这节课的全部安排 */
+    /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
 ) {
 
@@ -688,7 +685,6 @@ private fun WeekPager(
                 nestedMode = nestedMode,
                 scopeKey = scopeKey,
                 onBlockClick = onBlockClick,
-                onNestedPlanClick = onNestedPlanClick,
                 onNestedBadgeClick = onNestedBadgeClick,
             )
         }
@@ -707,8 +703,7 @@ internal fun ScheduleGrid(
     nestedMode: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
-    onNestedPlanClick: (Session) -> Unit = {},
-    /** 点格子上的叠层标记 → 看这节课的全部安排 */
+    /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
 ) {
     val days = 1..prefs.dayCount
@@ -872,7 +867,6 @@ internal fun ScheduleGrid(
                         nestedMode = nestedMode,
                         scopeKey = scopeKey,
                         onBlockClick = onBlockClick,
-                        onNestedPlanClick = onNestedPlanClick,
                         onNestedBadgeClick = onNestedBadgeClick,
                     )
                 }
@@ -905,8 +899,7 @@ private fun DayColumn(
     nestedMode: NestedDisplayMode? = null,
     scopeKey: String? = null,
     onBlockClick: (ScheduleBlock) -> Unit,
-    onNestedPlanClick: (Session) -> Unit = {},
-    /** 点格子上的叠层标记 → 看这节课的全部安排 */
+    /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
 ) {
     val corner = RoundedCornerShape(6.dp)
@@ -944,7 +937,6 @@ private fun DayColumn(
                 conflict = block.takeIf { it.isConflict },
                 nestedBlock = block.takeIf { it.hasNested },
                 onClick = { onBlockClick(block) },
-                onNestedPlanClick = onNestedPlanClick,
                 onNestedBadgeClick = { onNestedBadgeClick(block) },
             )
             unit += span
@@ -963,11 +955,10 @@ private fun CourseBlock(
     dark: Boolean,
     live: Boolean,
     conflict: ScheduleBlock? = null,
-    /** 非空 = 这节课里排了课内安排（issue #26），格子底部画叠层页签 */
+    /** 非空 = 这节课里排了课内安排（issue #26），右下角画反色计数字章 */
     nestedBlock: ScheduleBlock? = null,
     onClick: (Session) -> Unit,
-    onNestedPlanClick: (Session) -> Unit = {},
-    /** 点叠层标记 → 打开「这节课的 N 条安排」浮层 */
+    /** 点课内安排章 → 打开「这节课的 N 条安排」浮层 */
     onNestedBadgeClick: () -> Unit = {},
 ) {
     val placeholder = conflict?.showPlaceholder == true
@@ -1001,7 +992,8 @@ private fun CourseBlock(
             .fillMaxWidth()
             .height(height)
             .background(bg, corner)
-            // 裁剪到圆角：底唇（见下）是贴边的矩形，不裁就会露出方角
+            // 裁剪到圆角：块内子元素（右上角「实·冲」角标、右下角课内安排章）都贴着边，
+            // 不裁会在圆角处露出方角
             .clip(corner)
             .then(decoration)
             .then(if (conflict != null) Modifier.semantics(mergeDescendants = true) {
@@ -1012,24 +1004,6 @@ private fun CourseBlock(
             } else Modifier)
             .clickable { onClick(session) },
     ) {
-        // ── 课内安排的「叠层页签」（issue #26，方案 A）────────────────────
-        // 视觉隐喻：这一格**底下还压着一张卡片**，所以底部露出一道错位的边缘。
-        // 用中性压深色而不是安排的颜色：色带一上色，彩色课块上一格出现两种色相，
-        // 整张表就发花。具体颜色与条数交给右下角可点的 `+N`。
-        // 高度 4dp、左右各缩进 6dp：缩进让"底下那张卡片更窄"这个错位感成立。
-        if (visibleNested.isNotEmpty() && !placeholder) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp)
-                    .height(4.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
-                        RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
-                    ),
-            )
-        }
         // 实验/见习标记：右上角小角标。以前用文字后缀「（实验）」，窄格里会把课名
         // 挤到截断（issue #6 的「微机原理及接口技术（实…」），角标不占文字区。
         if (!placeholder && (session.experiment || conflict != null)) {
@@ -1113,7 +1087,7 @@ private fun CourseBlock(
                     )
                 }
             }
-            // 课内安排标记（issue #26）：右下角可点的 +N，点开看这节课的全部安排。
+            // 课内安排标记（issue #26 第 6 版）：右下角「反色章」，点开看这节课的全部安排。
             if (!placeholder) {
                 NestedPlanBadge(
                     plans = visibleNested,
@@ -1125,15 +1099,20 @@ private fun CourseBlock(
     }
 
     /**
-     * 课内安排在格子右下角的**可点标记**（issue #26，方案 A）。
+     * 课内安排在格子右下角的**可点标记**（issue #26，第 6 版「反色章」）。
      *
-     * 形态：`＋N`（N = 安排条数）。用加号是因为它表达的是"还有东西，点开看"，
-     * 和 Google Calendar 月视图的 `+N more` 是同一个语义 —— 溢出不做视觉折叠，
-     * 而是**可点开看全**。点击打开 [NestedPlansSheet] 列全，逐条可编辑。
+     * 形态：`N == 1` 是一枚 9dp 实心圆点（不写数字，一个点比 "1" 更省地方、
+     * 也更能被扫到）；`N >= 2` 是 12dp 高的小章，写条数（`>= 10` 记作 `9+`）。
+     * 点击打开 [NestedPlansSheet] 列全，逐条可编辑。
      *
-     * 为什么不再显示"安排自己的颜色点"：那个点在 4.5dp 时读不出颜色，
-     * 放大又会和课块底色打架；条数才是用户在格子上真正想知道的信息，
-     * 颜色在浮层和「我的日程」列表里都能看到。
+     * 为什么是**反色**：底色取 `onSurface α0.88`、字色取 `surface` ——
+     * 浅色主题下是深章白字，深色主题下是浅章深字，永远与块底拉开明度。
+     * 旧版是 `surface α0.78` 底 + primary 字：在 `hsl(h,0.55,0.88)` 那种极浅彩块
+     * 和单色模式的 `secondaryContainer` 上几乎同明度，这正是"看不清"的一半原因。
+     *
+     * 为什么去掉 `+`：这是**计数**（这节排了几条），不是 Google Calendar 那种
+     * "还有 N 条没显示、点开看更多"的溢出提示；写了 `+` 会让人以为格子里
+     * 藏了别的课没画出来。
      *
      * 位置放**右下角**：左下角贴节次列、右上角被「实·冲」角标占着。
      */
@@ -1144,22 +1123,34 @@ private fun CourseBlock(
         onClick: () -> Unit,
     ) {
         if (plans.isEmpty()) return
-        Row(
-            modifier = modifier
-                .clip(RoundedCornerShape(3.dp))
-                // 课块底色之上再加一层：任何课色/壁纸下都保证对比度
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 2.5.dp, vertical = 0.5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (plans.size > 9) "+9" else "+${plans.size}",
-                fontSize = 8.5.sp,
-                lineHeight = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
+        val count = plans.size
+        val description = "查看这节的 $count 条课内安排"
+        // 反色章：底色与字色互为对方，深浅主题自动翻转
+        val badge = Modifier
+            .clip(if (count == 1) CircleShape else RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f))
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            }
+        if (count == 1) {
+            // 一个点：9dp 实心圆，不写数字（"1" 在 43dp 的格里几乎读不出来）
+            Box(modifier.then(badge).size(9.dp))
+        } else {
+            Box(
+                modifier = modifier.then(badge).height(12.dp).padding(horizontal = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (count > 9) "9+" else "$count",
+                    fontSize = 9.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.surface,
+                    softWrap = false,
+                )
+            }
         }
     }
 

@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -72,7 +73,6 @@ class NestedPlanUiTest {
     @Test fun nestedPlanSharesTheCourseCellWithoutConflictPlaceholder() {
         var prefs by mutableStateOf(UiPrefs(liveOutlineEnabled = false, darkMode = DarkMode.LIGHT))
         var clickedBlock: ScheduleBlock? = null
-        var clickedPlan: Session? = null
         var openedSheet: ScheduleBlock? = null
         compose.setContent {
             ZZUPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.AMBER) {
@@ -84,7 +84,6 @@ class NestedPlanUiTest {
                         weekMonday = LocalDate.of(2026, 10, 19),
                         conflictChoices = emptyList(),
                         onBlockClick = { clickedBlock = it },
-                        onNestedPlanClick = { clickedPlan = it },
                         onNestedBadgeClick = { openedSheet = it },
                     )
                 }
@@ -96,8 +95,11 @@ class NestedPlanUiTest {
         compose.onNodeWithText("毛概").assertIsDisplayed()
         compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
 
-        // 右下角可点的 +1：点它看全部安排
-        compose.onNodeWithText("+1").assertIsDisplayed().performClick()
+        // 右下角的课内安排章（第 6 版「反色章」）：N=1 是一枚圆点、不写数字，
+        // 点它看全部安排。用 contentDescription 定位，因为圆点本身没有文字。
+        compose.onNodeWithContentDescription("查看这节的 1 条课内安排", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
         compose.runOnIdle { assertEquals(1, openedSheet?.nested?.size) }
 
         // 无障碍描述告诉读屏用户"这一节还有安排"
@@ -111,6 +113,9 @@ class NestedPlanUiTest {
             // 各档密度下课程信息都必须完整（这是这一版的核心回归目标）
             compose.onNodeWithText("毛概").assertIsDisplayed()
             compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
+            // 圆点在每一档都必须还在（第 6 版的核心：8–9dp 也要看得见）
+            compose.onNodeWithContentDescription("查看这节的 1 条课内安排", useUnmergedTree = true)
+                .assertIsDisplayed()
             screenshot("nested-grid-${density.name.lowercase()}")
         }
     }
@@ -132,11 +137,15 @@ class NestedPlanUiTest {
                 }
             }
         }
-        compose.onNodeWithText("+1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("查看这节的 1 条课内安排", useUnmergedTree = true)
+            .assertIsDisplayed()
         screenshot("nested-badge-on")
 
         compose.runOnIdle { mode = NestedDisplayMode.COURSE }
-        compose.onAllNodes(hasText("+1"), useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodes(
+            hasContentDescription("查看这节的 1 条课内安排", substring = false),
+            useUnmergedTree = true,
+        ).assertCountEquals(0)
         // 安排不能凭空消失：关掉标记后它与课程同格，退回冲突占位
         compose.onAllNodes(hasText("课程冲突") or hasText("课程\n冲突"), useUnmergedTree = true)
             .assertCountEquals(1)
