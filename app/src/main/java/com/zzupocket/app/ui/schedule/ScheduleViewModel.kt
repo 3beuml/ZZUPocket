@@ -1007,8 +1007,16 @@ cacheNoticeNeedsLogin = expired,
      */
     fun editPlanFromSession(session: Session) {
         if (session.source != ScheduleRepository.SOURCE_CUSTOM) return
+        // ⚠️ 必须在这里就确认找到了那条日程：`plans` 为空（缓存刚被清、学期还没同步完）
+        // 时若把 null 传下去，打开的是**新建**框——用户以为在编辑，保存后多出一条重复日程。
+        // 宁可不打开，也不能给一个会写错的框。
+        val plan = _state.value.plans.firstOrNull { it.code == session.courseCode }
         closeDetail()
-        openPlanEditor(_state.value.plans.firstOrNull { it.code == session.courseCode })
+        if (plan == null) {
+            _state.update { it.copy(notice = "这条日程的数据还没读出来，稍后再试") }
+            return
+        }
+        openPlanEditor(plan)
     }
 
     fun selectConflictCourse(session: Session) {

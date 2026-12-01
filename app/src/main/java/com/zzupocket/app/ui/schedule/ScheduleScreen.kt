@@ -595,6 +595,16 @@ internal fun ScheduleGrid(
         MaterialTheme.colorScheme.surface,
     )
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    // 「今天那一列」的轻底色：两个场景下不能画。
+    // ① 有自定义背景时课表页是透明的（壁纸画在外壳层 WallpaperLayers），
+    //    这一列底色会变成压在照片上的一块色块；
+    // ② 单色模式下课程块本身就是 secondaryContainer，再叠一层 primaryContainer
+    //    会把格子糊成一片，反而看不出今天在哪（表头那一格仍保留强调，位置信息不丢）。
+    val todayTint: Color? = when {
+        prefs.backgroundPath != null -> null
+        prefs.colorMode == CourseColorMode.SINGLE -> null
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
 
     // ⚠️ 表头**不放在可滚动区里**：往下翻课表时"周几 + 日期"要一直看得见
     // （用户要求固定住；它只是一行普通 Row，不吃横向拖动，所以左右翻周的手感不受影响）。
@@ -608,9 +618,9 @@ internal fun ScheduleGrid(
                     modifier = Modifier.weight(1f).then(
                         // 今天那一列加一层轻底色；上缘圆角、下缘接住课表网格，
                         // 与网格部分的淡底色连成一根"立柱"标出"今天在哪"
-                        if (isToday) {
+                        if (isToday && todayTint != null) {
                             Modifier.background(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+                                todayTint.copy(alpha = 0.30f),
                                 RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
                             )
                         } else {
@@ -712,10 +722,8 @@ internal fun ScheduleGrid(
                         modifier = Modifier.weight(1f).then(
                             // 今天整列铺一层淡底色，和表头的强调连成一根"立柱"；
                             // 网格部分比表头更淡，不抢课程块本身的颜色
-                            if (isTodayColumn) {
-                                Modifier.background(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f),
-                                )
+                            if (isTodayColumn && todayTint != null) {
+                                Modifier.background(todayTint.copy(alpha = 0.15f))
                             } else {
                                 Modifier
                             },
