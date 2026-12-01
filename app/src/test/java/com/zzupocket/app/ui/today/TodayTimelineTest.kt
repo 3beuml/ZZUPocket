@@ -148,4 +148,21 @@ class TodayTimelineTest {
     fun `课全上完后 nextCourseHint 给出已上完`() {
         assertEquals("今天的课已上完", TodayTimeline.nextCourseHint(listOf(course(480, 525)), 600))
     }
+
+    // ── 首页专注摘要（B4） ────────────────────────────────────────────────
+
+    @Test
+    fun `今天没专注时摘要整行不画`() {
+        assertEquals(null, TodayTimeline.focusSummaryText(0))
+        assertEquals(null, TodayTimeline.focusSummaryText(-10))
+    }
+
+    @Test
+    fun `专注摘要只给时长不给番茄数`() {
+        // 重构后以正计时为主，completed 基本恒为 false，数番茄会几乎恒为 0。
+        // 这批只做最小修复：文案里不能再出现"番茄"。
+        val text = TodayTimeline.focusSummaryText(2 * 3600 + 10 * 60)
+        assertEquals("今日专注 2 小时 10 分", text)
+        assertFalse(text!!.contains("番茄"))
+    }
 }

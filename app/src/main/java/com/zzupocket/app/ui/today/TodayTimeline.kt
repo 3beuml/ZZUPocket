@@ -1,6 +1,7 @@
 package com.zzupocket.app.ui.today
 
 import com.zzupocket.app.core.ScheduleText
+import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.PlanColor
 import com.zzupocket.app.domain.ScheduleBlock
@@ -186,6 +187,16 @@ object TodayTimeline {
             else -> "$h 小时 $r 分"
         }
     }
+
+    /**
+     * 「今天」卡片顶部那行专注摘要；今天没专注时返回 null（整行不画）。
+     *
+     * 只给时长，**不给番茄数**：重构后计时以正计时（无终点）为主，
+     * `completed` 基本恒为 false，数出来几乎永远 0；"链数"这类新口径是下一批
+     * 的事（A2）。抽成纯函数是为了能钉住"不再回到番茄口径"的回归。
+     */
+    fun focusSummaryText(seconds: Int): String? =
+        if (seconds <= 0) null else "今日专注 ${FocusStats.humanDuration(seconds)}"
 
     /** "08:00" / "8:00" → 480；解析不了返回 null */
     fun minuteOfDay(text: String?): Int? {

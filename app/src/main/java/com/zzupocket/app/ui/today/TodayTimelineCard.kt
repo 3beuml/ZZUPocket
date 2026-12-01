@@ -74,8 +74,6 @@ data class TodayTimelineUi(
     val courseCount: Int = 0,
     /** 今天累计专注秒数（只算 FOCUS 段） */
     val focusSeconds: Int = 0,
-    /** 今天完成的番茄数 */
-    val focusCount: Int = 0,
     /** "下一节 14:00《…》· 40 分钟后" 这类提示 */
     val nextHint: String? = null,
     /** 今天一节课也没有、或课上完后：用同款行样式预告的明天第一节课 */
@@ -169,7 +167,6 @@ class TodayTimelineViewModel(
             nowMin = nowMin,
             courseCount = sessions.size,
             focusSeconds = records.sumOf { it.actualSeconds },
-            focusCount = records.count { it.completed },
             nextHint = TodayTimeline.nextCourseHint(courseEntries, nowMin),
             tomorrowFirst = tomorrowFirst,
             customEntries = customEntries,
@@ -269,12 +266,12 @@ fun TodayTimelineCard(
                 )
             }
 
-            if (state.focusSeconds > 0) {
+            TodayTimeline.focusSummaryText(state.focusSeconds)?.let { summary ->
                 Text(
-                    text = buildString {
-                        append("今日专注 ${FocusStats.humanDuration(state.focusSeconds)}")
-                        if (state.focusCount > 0) append(" · ${state.focusCount} 个番茄")
-                    },
+                    // 只给时长：重构后以正计时（无终点）为主，`completed` 基本恒为 false，
+                    // 数"番茄"会几乎恒为 0（B4）。"链数"这类新口径是下一批的事（A2），
+                    // 这里只做最小修复——去掉对 completed 的依赖与"· N 个番茄"。
+                    text = summary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
