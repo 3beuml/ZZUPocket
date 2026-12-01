@@ -734,6 +734,9 @@ private fun Controls(
 ) {
     val idle = ui.timer.idle
     val inBreak = !idle && ui.timer.phase.isBreak
+    // 空闲态相位恒为 FOCUS（引擎钉住，见 PomodoroEngine.goIdle），所以文案恒为
+    // 「开始专注」；第二个分支只是防御性兜底，正常永远走不到。
+    // 休息中走的是「继续学习」→ resumeFromBreak()，不经过空闲态。
     val label = when {
         idle && ui.timer.phase == Phase.FOCUS -> "开始专注"
         idle -> "开始${ui.timer.phase.label}"

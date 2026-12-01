@@ -15,6 +15,7 @@ import com.zzupocket.app.domain.softCapMinutes
 import com.zzupocket.app.domain.PomodoroClock
 import com.zzupocket.app.domain.PomodoroFlow
 import com.zzupocket.app.domain.TimerSnapshot
+import com.zzupocket.app.domain.idleTimerSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -112,14 +113,14 @@ class PomodoroEngine(
         repo.closeUnfinished(nowMs, exceptId = snapshot.sessionId)
 
         if (snapshot.idle) {
-            _state.value = idleUi(Phase.FOCUS, round = 0, tagId = null, tagName = "", contextRef = "")
+            _state.value = idleUi(round = 0, tagId = null, tagName = "", contextRef = "")
             prefs.clearSnapshot()
             return
         }
 
         if (snapshot.sessionId > 0 && !repo.exists(snapshot.sessionId)) {
             // 记录已经不存在了（比如用户清理过数据），干净地收场
-            _state.value = idleUi(Phase.FOCUS, snapshot.focusRound, snapshot.tagId, snapshot.tagName, snapshot.contextRef)
+            _state.value = idleUi(snapshot.focusRound, snapshot.tagId, snapshot.tagName, snapshot.contextRef)
             prefs.clearSnapshot()
             return
         }
@@ -224,7 +225,13 @@ class PomodoroEngine(
         }
     }
 
-    /** 放弃当前这一段：记录成中断，回到空闲 */
+    /**
+     * 放弃当前这一段：记录成中断，回到空闲。
+     *
+     * 回空闲时**不传 next 相位**（见 [goIdle]）：结束什么段都好，下一段永远是
+     * 专注。`afterFinish` 仍要算——它给出的 [PhasePlan.nextRound] 决定长休息
+     * 节奏，只是 next 相位不再有机会污染空闲快照。
+     */
     fun stop() {
         val s = _state.value.snapshot
         if (s.idle) return
@@ -234,7 +241,7 @@ class PomodoroEngine(
             repo.finishSession(s.sessionId, nowMs, actual, completed = false)
             _events.tryEmit(PhaseEvent(s.phase, completed = false, next = null))
             val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
-            goIdle(plan.next, plan.nextRound, s.tagId, s.tagName, s.contextRef)
+            goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
         }
     }
 
@@ -354,7 +361,7 @@ class PomodoroEngine(
         scope.launch {
             repo.deleteSession(s.sessionId)
             val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
-            goIdle(plan.next, plan.nextRound, s.tagId, s.tagName, s.contextRef)
+            goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
         }
     }
 
@@ -372,7 +379,7 @@ class PomodoroEngine(
                 pausedTotalMs = s.pausedTotalMs,
             )
             val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
-            goIdle(plan.next, plan.nextRound, s.tagId, s.tagName, s.contextRef)
+            goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
         }
     }
 
@@ -469,23 +476,28 @@ class PomodoroEngine(
         )
     }
 
+    /**
+     * 空闲态快照。
+     *
+     * 相位**恒为 FOCUS**：休息只在「到点后 = 进休息」时由引擎自动衔接
+     * （[onPhaseComplete] → `beginPhase`），从不进入空闲态。所以这里刻意
+     * 不收 `next` 参数——旧实现把 `afterFinish().next`（结束专注后是 break）
+     * 写进空闲快照，导致主按钮变成「开始短休息」、点下去真开一段休息（B1）。
+     * 把相位钉在唯一可能值上，而不是在 UI 文案或调用点逐个打补丁。
+     */
     private fun idleUi(
-        next: Phase,
         round: Int,
         tagId: Long?,
         tagName: String,
         contextRef: String,
     ): TimerUi {
-        val planned = cachedPrefs.plannedSeconds(next)
+        val planned = cachedPrefs.plannedSeconds(Phase.FOCUS)
         return TimerUi(
-            snapshot = TimerSnapshot(
-                phase = next,
-                running = false,
-                startedAt = 0L,
+            snapshot = idleTimerSnapshot(
                 plannedSeconds = planned,
+                round = round,
                 tagId = tagId,
                 tagName = tagName,
-                focusRound = round,
                 contextRef = contextRef,
             ),
             remainingSeconds = planned,
@@ -494,14 +506,14 @@ class PomodoroEngine(
         )
     }
 
+    /** 回到空闲：[round] 保留（长休息节奏不因中途结束而错乱），相位见 [idleUi] */
     private suspend fun goIdle(
-        next: Phase,
         round: Int,
         tagId: Long?,
         tagName: String,
         contextRef: String,
     ) {
-        _state.value = idleUi(next, round, tagId, tagName, contextRef)
+        _state.value = idleUi(round, tagId, tagName, contextRef)
         prefs.clearSnapshot()
         ticker?.cancel()
         ticker = null

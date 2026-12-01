@@ -82,6 +82,39 @@ data class TimerSnapshot(
     val paused: Boolean get() = !idle && pausedAt > 0L
 }
 
+/**
+ * 空闲态（什么都没在跑）的快照：**相位恒为 [Phase.FOCUS]**。
+ *
+ * 学习记录里「休息」只由「到点后 = 进休息」自动衔接产生（见 [PomodoroFlow] 与
+ * `PomodoroEngine.onPhaseComplete`），**从不占空闲态**——空闲永远意味着"下一段
+ * 从专注开始"，所以主按钮恒为「开始专注」，点下去必然开一段专注。
+ *
+ * 旧实现把 [PomodoroFlow.afterFinish] 的 `next` 相位写进空闲快照：结束一次
+ * 专注后空闲态变成 SHORT_BREAK，主按钮跟着写成「开始短休息」，点下去又把
+ * 这个 break 相位传回 `engine.start(phase = …)`，开出一段不计入任何统计的
+ * 垃圾休息记录（B1）。这里**刻意不接受 phase 参数**：调用方结构上就没有
+ * 再传错的机会，而不是靠界面文案兜底。
+ *
+ * @param plannedSeconds 下一段专注的计划时长（空闲时按钮/圆盘按它显示）
+ * @param round 已完成的专注段数，决定长休息节奏；回空闲**不清零**
+ */
+fun idleTimerSnapshot(
+    plannedSeconds: Int,
+    round: Int = 0,
+    tagId: Long? = null,
+    tagName: String = "",
+    contextRef: String = "",
+): TimerSnapshot = TimerSnapshot(
+    phase = Phase.FOCUS,
+    running = false,
+    startedAt = 0L,
+    plannedSeconds = plannedSeconds,
+    tagId = tagId,
+    tagName = tagName,
+    focusRound = round,
+    contextRef = contextRef,
+)
+
 /** 纯函数的时间计算，方便单测 */
 object PomodoroClock {
     /** 已专注秒数（已扣掉暂停） */

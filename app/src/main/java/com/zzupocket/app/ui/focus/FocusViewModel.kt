@@ -111,7 +111,8 @@ class FocusViewModel : ViewModel() {
 
     fun start() {
         val name = tagName.value.trim()
-        // 空闲时按钮上写的就是"开始休息"还是"开始专注"，直接跟着 timer.phase 走
+        // 空闲态快照的相位**恒为 FOCUS**（引擎负责钉住，见 PomodoroEngine.goIdle），
+        // 所以这里读出来的必然是"开始一段专注"；休息只由"到点后 = 进休息"自动衔接。
         val phase = state.value.timer.phase
         viewModelScope.launch {
             val tag = if (name.isEmpty()) null else repo.ensureTag(name)
