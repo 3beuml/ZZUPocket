@@ -116,7 +116,8 @@ object TodayTimeline {
      * 今天的课是不是全部上完了。
      *
      * 首页据此决定要不要在时间轴下面预告明天的第一节课（issue #16）。
-     * 一节课都没有的日子不算"上完"——那种日子归空态提示管，不能再叠一行明天的课。
+     * 一节课都没有的日子不算"上完"——"上完"的前提是有课；没课的日子由首页
+     * 直接判 entries 为空来预告明天第一节，两条路径最终都给到同一行样式。
      */
     fun allCoursesFinished(courses: List<TimelineEntry>, nowMin: Int): Boolean =
         courses.isNotEmpty() && nowMin >= courses.maxOf { it.endMin }
