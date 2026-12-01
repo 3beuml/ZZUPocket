@@ -174,10 +174,17 @@ class FocusViewModel : ViewModel() {
     /** 休息中点「继续学习」：封口休息段，无缝开新专注（D5） */
     fun resumeFromBreak() = engine.resumeFromBreak()
 
-    /** 换科目（D8）：显式动作，选中即当秒分段；课名没有标签时顺手补建 */
+    /**
+     * 换科目（D8）：显式动作，选中即当秒分段；课名没有标签时顺手补建。
+     *
+     * 同时更新 [tagName]：它是"下一段/当前段用哪个科目"的唯一界面来源——
+     * 标签 chip 的选中态、计时盘副标题、空闲态「本次记录会记到…」都读它。
+     * 早先这条路径不更新它，换科目后界面仍显示旧科目，与真在跑的段不一致（B2）。
+     */
     fun changeSubject(name: String) {
         val clean = name.trim()
         if (clean.isEmpty()) return
+        tagName.value = clean
         viewModelScope.launch {
             val tag = repo.ensureTag(clean)
             engine.changeSubject(tagId = tag?.id, tagName = tag?.name ?: clean)
