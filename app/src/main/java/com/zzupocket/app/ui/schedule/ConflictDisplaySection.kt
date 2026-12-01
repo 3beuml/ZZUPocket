@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Session
 import com.zzupocket.app.domain.conflictDisplayKey
 
@@ -124,6 +125,8 @@ internal fun ConflictDisplaySection(
     notice: String?,
     onCourseClick: (Session) -> Unit,
     onSave: (String?, Set<Int>) -> Unit,
+    /** 自定义日程专用的「编辑日程」入口（编辑框里可删除）；教务课不传/不显示 */
+    onEditPlan: ((Session) -> Unit)? = null,
 ) {
     val block = detail.block
     var editing by remember(block.conflictKey, block.weekIndex) { mutableStateOf(false) }
@@ -157,6 +160,9 @@ internal fun ConflictDisplaySection(
         Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(session.courseName, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                if (session.source == ScheduleRepository.SOURCE_CUSTOM && onEditPlan != null) {
+                    TextButton(onClick = { onEditPlan(session) }, enabled = !saving) { Text("编辑日程") }
+                }
                 TextButton(onClick = { onCourseClick(session) }, enabled = !saving) { Text("查看详情") }
             }
             Text(

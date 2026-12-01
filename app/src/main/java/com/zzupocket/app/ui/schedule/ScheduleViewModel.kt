@@ -1,4 +1,4 @@
-package com.zzupocket.app.ui.schedule
+﻿package com.zzupocket.app.ui.schedule
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -1088,21 +1088,45 @@ cacheNoticeNeedsLogin = expired,
 
     /** 点课程块里的「课内安排」角标：直接打开那条日程的精简编辑框（issue #26） */
     fun onNestedPlanClick(plan: Session) {
+        // 与 editPlanFromSession 同一条纪律：找不到就绝不把 null 传给编辑框，
+        // 否则打开的是新建框，用户以为在编辑、保存后多出一条重复日程。
         val target = _state.value.plans.firstOrNull { it.code == plan.courseCode }
-        openPlanEditor(target)
-        if (target != null) {
-            // 精简模式：位置由挂着的那节课决定，不在这里给改。
-            // 文案只说"这条安排自己的位置"，课程名在上面的详情/角标处已经交代过。
-            _state.update {
-                it.copy(
-                    editingNestedPlan = true,
-                    nestedEditContext = "已排进课表格子 · " +
-                        ScheduleText.weekdayName(plan.weekday) +
-                        " 第 ${plan.startUnit}–${plan.endUnit} 节 · " +
-                        ScheduleText.compressWeeks(listOf(plan.weekIndex)),
-                )
-            }
+        if (target == null) {
+            _state.update { it.copy(notice = "这条安排的数据还没读出来，稍后再试") }
+            return
         }
+        openPlanEditor(target)
+        // 精简模式：位置由挂着的那节课决定，不在这里给改。
+        // 文案只说"这条安排自己的位置"，课程名在上面的详情/角标处已经交代过。
+        _state.update {
+            it.copy(
+                editingNestedPlan = true,
+                nestedEditContext = "已排进课表格子 · " +
+                    ScheduleText.weekdayName(plan.weekday) +
+                    " 第 ${plan.startUnit}–${plan.endUnit} 节 · " +
+                    ScheduleText.compressWeeks(listOf(plan.weekIndex)),
+            )
+        }
+    }
+
+    /**
+     * 从冲突详情里打开自定义日程的编辑框（可删除）。
+     *
+     * 冲突块点击走的是「冲突详情」而不是日程编辑框，之前自建日程一旦和别的课
+     * 撞在一起就找不到删除入口，冲突也没法通过删掉它来解决。
+     */
+    fun editPlanFromSession(session: Session) {
+        if (session.source != ScheduleRepository.SOURCE_CUSTOM) return
+        // ⚠️ 必须在这里就确认找到了那条日程：`plans` 为空（缓存刚被清、学期还没同步完）
+        // 时若把 null 传下去，打开的是**新建**框——用户以为在编辑，保存后多出一条重复日程。
+        // 宁可不打开，也不能给一个会写错的框。
+        val plan = _state.value.plans.firstOrNull { it.code == session.courseCode }
+        closeDetail()
+        if (plan == null) {
+            _state.update { it.copy(notice = "这条日程的数据还没读出来，稍后再试") }
+            return
+        }
+        openPlanEditor(plan)
     }
 
     /**
