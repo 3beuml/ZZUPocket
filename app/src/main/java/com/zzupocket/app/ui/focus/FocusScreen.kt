@@ -269,7 +269,14 @@ fun FocusScreen(
 
             TagSection(
                 ui = ui,
-                onToggle = vm::toggleTag,
+                // 空闲态点 chip = "下一段用哪个科目"（不改已发生的段）
+                onPickForNext = vm::toggleTag,
+                // 计时中（专注段）点 chip = 换科目：当前段当秒封口、新科目无缝接上、
+                // 计时不停——与「换科目」按钮完全同一个动作（B2）。选"统一到
+                // changeSubject"而不是"计时中藏起 chip"：换科目是学习记录的高频动作
+                // （D8 唯一支持的中途改分类方式），chip 本来就摆在那儿，藏起来反而
+                // 要多点一次「换科目」再选。具体分支见 TagChipAction。
+                onChangeSubject = vm::changeSubject,
                 onNew = { showNewTag = true },
                 onManage = { showManageTags = true },
             )
@@ -1090,13 +1097,33 @@ private fun PlacePickerDialog(
 @Composable
 private fun TagSection(
     ui: FocusUiState,
-    onToggle: (String) -> Unit,
+    onPickForNext: (String) -> Unit,
+    onChangeSubject: (String) -> Unit,
     onNew: () -> Unit,
     onManage: () -> Unit,
 ) {
     val tags = ui.tags.map { it.name }
     // 课名候选默认收起：一次性铺 30 个芯片只会让人找不到重点
     var showCourseNames by remember { mutableStateOf(false) }
+    // 休息中不提供换科目（4.7）：引擎的 changeSubject 会直接忽略，chip 也就跟着置灰，
+    // 免得点了没反应。要换科目先点「继续学习」回到专注段。
+    val chipsEnabled = ui.timer.idle || ui.timer.phase == Phase.FOCUS
+    // 「当前科目」的权威来源：计时中的专注段看快照（从课表直接开的段、通知栏换的段
+    // 都可能没经过 ui.tagName），空闲态才看预选值。选中态一律跟它走，否则计时盘
+    // 副标题写着新科目、chip 还高亮着旧科目。
+    val currentName = currentSubjectName(
+        idle = ui.timer.idle,
+        phase = ui.timer.phase,
+        snapshotTagName = ui.timer.snapshot.tagName,
+        preselected = ui.tagName,
+    )
+    val onPick: (String) -> Unit = { name ->
+        when (tagChipAction(ui.timer.idle, ui.timer.phase, currentName, name)) {
+            TagChipAction.PICK_ONLY -> onPickForNext(name)
+            TagChipAction.CHANGE_SUBJECT -> onChangeSubject(name)
+            TagChipAction.IGNORED -> Unit
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1122,17 +1149,19 @@ private fun TagSection(
         ) {
             tags.forEach { name ->
                 FilterChip(
-                    selected = ui.tagName == name,
-                    onClick = { onToggle(name) },
+                    selected = currentName == name,
+                    onClick = { onPick(name) },
+                    enabled = chipsEnabled,
                     label = { Text(name) },
                 )
             }
             // 选中的是课名（不在标签表里）时也画出来，否则看不出自己选了什么
-            if (ui.tagName.isNotBlank() && ui.tagName !in tags) {
+            if (currentName.isNotBlank() && currentName !in tags) {
                 FilterChip(
                     selected = true,
-                    onClick = { onToggle(ui.tagName) },
-                    label = { Text(ui.tagName) },
+                    onClick = { onPick(currentName) },
+                    enabled = chipsEnabled,
+                    label = { Text(currentName) },
                 )
             }
             FilterChip(
@@ -1158,16 +1187,28 @@ private fun TagSection(
             ) {
                 ui.courseCandidates.forEach { name ->
                     FilterChip(
-                        selected = ui.tagName == name,
-                        onClick = { onToggle(name) },
+                        selected = currentName == name,
+                        onClick = { onPick(name) },
+                        enabled = chipsEnabled,
                         label = { Text(name) },
                     )
                 }
             }
         }
-        if (ui.tagName.isNotBlank()) {
+        if (!chipsEnabled) {
             Text(
-                text = "本次记录会记到「${ui.tagName}」",
+                text = "休息中不能换科目，点「继续学习」回到专注后可选。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (currentName.isNotBlank()) {
+            Text(
+                // 计时中换了科目，这句说的是"接下来这段"；空闲时是"下一次记录"
+                text = if (ui.timer.idle) {
+                    "本次记录会记到「$currentName」"
+                } else {
+                    "当前这段记到「$currentName」，点其他科目当秒切换"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
