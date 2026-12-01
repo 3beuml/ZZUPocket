@@ -26,7 +26,6 @@ import com.zzupocket.app.data.prefs.ThemePreset
 import com.zzupocket.app.data.prefs.UiPrefs
 import com.zzupocket.app.domain.ConflictDisplayChoice
 import com.zzupocket.app.domain.Course
-import com.zzupocket.app.domain.NestedDisplayChoice
 import com.zzupocket.app.domain.NestedDisplayMode
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.Session
@@ -74,6 +73,7 @@ class NestedPlanUiTest {
         var prefs by mutableStateOf(UiPrefs(liveOutlineEnabled = false, darkMode = DarkMode.LIGHT))
         var clickedBlock: ScheduleBlock? = null
         var clickedPlan: Session? = null
+        var openedSheet: ScheduleBlock? = null
         compose.setContent {
             ZZUPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.AMBER) {
                 Surface {
@@ -83,9 +83,9 @@ class NestedPlanUiTest {
                         prefs = prefs,
                         weekMonday = LocalDate.of(2026, 10, 19),
                         conflictChoices = emptyList(),
-                        nestedChoices = emptyList(),
                         onBlockClick = { clickedBlock = it },
                         onNestedPlanClick = { clickedPlan = it },
+                        onNestedBadgeClick = { openedSheet = it },
                     )
                 }
             }
@@ -96,9 +96,13 @@ class NestedPlanUiTest {
         compose.onNodeWithText("毛概").assertIsDisplayed()
         compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
 
-        // 无障碍描述告诉读屏用户"这一节还有安排"，具体名字在详情里
+        // 右下角可点的 +1：点它看全部安排
+        compose.onNodeWithText("+1").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, openedSheet?.nested?.size) }
+
+        // 无障碍描述告诉读屏用户"这一节还有安排"
         compose.onNodeWithContentDescription("毛概，另有 1 条课内安排").assertIsDisplayed()
-        // 点课名 → 进课程详情（安排在那里看）
+        // 点课名 → 进课程详情（安排在那里也能看）
         compose.onNodeWithText("毛概").performClick()
         compose.runOnIdle { assertFalse(clickedBlock!!.isConflict) }
 
@@ -111,9 +115,8 @@ class NestedPlanUiTest {
         }
     }
 
-    @Test fun chooseWhatThisLessonShowsPerWeek() {
-        val base = scheduleBlocks(rows).single()
-        var choices by mutableStateOf(emptyList<NestedDisplayChoice>())
+    @Test fun globalSwitchHidesBadgeButKeepsPlans() {
+        var mode by mutableStateOf<NestedDisplayMode?>(null)
         compose.setContent {
             ZZUPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.AMBER) {
                 Surface {
@@ -123,28 +126,23 @@ class NestedPlanUiTest {
                         prefs = UiPrefs(liveOutlineEnabled = false, darkMode = DarkMode.LIGHT),
                         weekMonday = LocalDate.of(2026, 10, 19),
                         conflictChoices = emptyList(),
-                        nestedChoices = choices,
+                        nestedMode = mode,
                         onBlockClick = {},
                     )
                 }
             }
         }
-        compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("+1").assertIsDisplayed()
         screenshot("nested-badge-on")
 
-        // 关掉角标：格子里什么都不变，只是不再有那个圆点
-        compose.runOnIdle {
-            choices = listOf(NestedDisplayChoice(194, base.nestedKey, 7, NestedDisplayMode.COURSE))
-        }
-        compose.onAllNodes(hasText("写物理作业"), useUnmergedTree = true).assertCountEquals(0)
-        compose.onNodeWithText("毛概").assertIsDisplayed()
+        compose.runOnIdle { mode = NestedDisplayMode.COURSE }
+        compose.onAllNodes(hasText("+1"), useUnmergedTree = true).assertCountEquals(0)
+        // 安排不能凭空消失：关掉标记后它与课程同格，退回冲突占位
+        compose.onAllNodes(hasText("课程冲突") or hasText("课程\n冲突"), useUnmergedTree = true)
+            .assertCountEquals(1)
         screenshot("nested-badge-off")
-
-        // 其它周不受影响
-        val otherWeek = rows.map { it.copy(weekIndex = 8) }
-        val otherBlock = scheduleBlocks(otherWeek, nestedChoices = choices).single()
-        assertTrue("第 8 周不该跟着第 7 周的设置被关掉角标", otherBlock.visibleNested.isNotEmpty())
     }
+
 
     @Test fun courseDetailOffersAddingANestedPlan() {
         var added: Course? = null

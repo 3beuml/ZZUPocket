@@ -16,8 +16,6 @@ import com.zzupocket.app.domain.RoomOccupation
 import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
-import com.zzupocket.app.domain.NestedDisplayChoice
-import com.zzupocket.app.domain.NestedDisplayMode
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.conflictDisplayKey
 import com.zzupocket.app.domain.nestPlansIntoCourse
@@ -624,33 +622,6 @@ class ScheduleRepository(
     suspend fun conflictDisplayChoices(semesterId: Int): List<ConflictDisplayChoice> =
         readConflictDisplayChoices(displayOverrides(semesterId))
 
-    /** 某学期的课内安排显示方式（issue #26）；与冲突显示共用同一张覆盖表。 */
-    suspend fun nestedDisplayChoices(semesterId: Int): List<NestedDisplayChoice> =
-        readNestedDisplayChoices(displayOverrides(semesterId))
-
-    /**
-     * 保存课内安排的显示方式（issue #26）：一周一条，改部分周不影响其他周。
-     *
-     * 复用 `display_overrides` 的 `kind = "nested"`：`courseCode` 存课内安排的稳定标识，
-     * `value` 存 [NestedDisplayMode] 的名字，`weeks` 存单个周号。**零迁移**。
-     * 与冲突选择互不干扰（两种 kind 分开读）。
-     */
-    suspend fun saveNestedDisplay(block: ScheduleBlock, weeks: Set<Int>, mode: NestedDisplayMode) {
-        require(block.hasNested && weeks.isNotEmpty() && weeks.all { it > 0 })
-        db.withTransaction {
-            weeks.forEach { week ->
-                val id = "${block.semesterId}|$KIND_NESTED|${block.nestedKey}|$week"
-                db.displayOverrideDao().upsert(
-                    DisplayOverrideEntity(
-                        id = id, semesterId = block.semesterId, courseCode = block.nestedKey,
-                        kind = KIND_NESTED, weekday = block.weekday, startUnit = block.startUnit,
-                        weeks = week.toString(), value = mode.name, updatedAt = System.currentTimeMillis(),
-                    ),
-                )
-            }
-        }
-    }
-
     /**
      * 冲突选择复用本地显示覆盖表；一周一条，改部分周不会清掉其他周的选择。
      * null = 恢复冲突占位。课程同步只改课表表，不触碰这些记录。
@@ -922,25 +893,15 @@ class ScheduleRepository(
         const val SOURCE_EAS = "eas"
         const val SOURCE_CUSTOM = "custom"
 
-        /** 显示覆盖的类型：课程名（整门课）/ 教室（单时段） */
+        /** 显示覆盖的类型：课程名（整门课）/ 教室（单时段）/ 冲突显示选择 */
         const val KIND_NAME = "name"
         const val KIND_ROOM = "room"
         const val KIND_CONFLICT = "conflict"
-
-        /** 课内安排（issue #26）的显示方式，按周保存，与冲突选择分开读 */
-        const val KIND_NESTED = "nested"
 
         internal fun readConflictDisplayChoices(rows: List<DisplayOverrideEntity>): List<ConflictDisplayChoice> =
             rows.filter { it.kind == KIND_CONFLICT }.mapNotNull { row ->
                 val week = row.weeks?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
                 ConflictDisplayChoice(row.semesterId, row.courseCode, week, row.value)
-            }
-
-        internal fun readNestedDisplayChoices(rows: List<DisplayOverrideEntity>): List<NestedDisplayChoice> =
-            rows.filter { it.kind == KIND_NESTED }.mapNotNull { row ->
-                val week = row.weeks?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
-                val mode = NestedDisplayMode.of(row.value) ?: return@mapNotNull null
-                NestedDisplayChoice(row.semesterId, row.courseCode, week, mode)
             }
 
         /**

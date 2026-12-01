@@ -17,8 +17,6 @@ import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
-import com.zzupocket.app.domain.NestedDisplayChoice
-import com.zzupocket.app.domain.NestedDisplayMode
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.conflictDisplayKey
 import com.zzupocket.app.domain.isNestablePlan
@@ -159,12 +157,8 @@ data class ScheduleUiState(
     /** detailCourse 里排的课内安排（issue #26）；空 = 没有 */
     val detailNestedPlans: List<Session> = emptyList(),
     val conflictChoices: List<ConflictDisplayChoice> = emptyList(),
-    /** 课内安排的显示方式（issue #26），与冲突选择同一套本地覆盖、同样逐周生效 */
-    val nestedChoices: List<NestedDisplayChoice> = emptyList(),
-    /** 正在编辑课内安排显示方式的那一块；null = 没打开 */
-    val nestedEditorBlock: ScheduleBlock? = null,
-    val nestedSaving: Boolean = false,
-    val nestedError: String? = null,
+    /** 正在查看「这节课的 N 条安排」浮层的那一块；null = 没打开 */
+    val nestedSheetBlock: ScheduleBlock? = null,
     val detailConflict: ConflictDetails? = null,
     val conflictSaving: Boolean = false,
     val conflictError: String? = null,
@@ -353,8 +347,6 @@ class ScheduleViewModel : ViewModel() {
         val courses = runCatching { repo.courses(GmsScheduleMapper.GRAD_SEMESTER_ID) }
             .getOrDefault(emptyList())
         val choices = repo.conflictDisplayChoices(GmsScheduleMapper.GRAD_SEMESTER_ID)
-        val nested = runCatching { repo.nestedDisplayChoices(GmsScheduleMapper.GRAD_SEMESTER_ID) }
-            .getOrDefault(emptyList())
         val scope = repo.timetableScope(GmsScheduleSource.SOURCE, GmsScheduleMapper.GRAD_SEMESTER_ID)
         val periods = _state.value.periods.ifEmpty { GmsScheduleMapper.defaultPeriods() }
         val start = settings.weekOneStart
@@ -369,7 +361,6 @@ class ScheduleViewModel : ViewModel() {
                 gmsTermValue = scope,
                 gmsCourses = courses,
                 conflictChoices = it.conflictChoices.filterNot { choice -> choice.semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID } + choices,
-                nestedChoices = it.nestedChoices.filterNot { choice -> choice.semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID } + nested,
                 gmsPeriods = periods,
                 periods = periods,
                 gmsWeekIndex = week,
@@ -439,8 +430,6 @@ class ScheduleViewModel : ViewModel() {
             }
             result.onSuccess { (term, entries, current) ->
                 val choices = repo.conflictDisplayChoices(GmsScheduleMapper.GRAD_SEMESTER_ID)
-                val nested = runCatching { repo.nestedDisplayChoices(GmsScheduleMapper.GRAD_SEMESTER_ID) }
-                    .getOrDefault(emptyList())
                 if (entries.isEmpty()) {
                     _state.update {
                         it.copy(gmsBusy = false, gmsError = "研究生系统没有返回本学期课表数据")
@@ -497,7 +486,6 @@ class ScheduleViewModel : ViewModel() {
                         gmsSessions = sessions,
                         gmsCourses = courses,
                         conflictChoices = it.conflictChoices.filterNot { choice -> choice.semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID } + choices,
-                        nestedChoices = it.nestedChoices.filterNot { choice -> choice.semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID } + nested,
                         gmsWeekIndex = week,
                         gmsPeriods = periods,
                         gmsWeekResolvedOn = today,
@@ -860,7 +848,6 @@ cacheNoticeNeedsLogin = expired,
         val courses = repo.courses(semester.id)
         val plans = repo.customPlans(semester.id)
         val choices = repo.conflictDisplayChoices(semester.id)
-        val nested = runCatching { repo.nestedDisplayChoices(semester.id) }.getOrDefault(emptyList())
         _state.update {
             it.copy(
                 loading = false,
@@ -873,7 +860,6 @@ cacheNoticeNeedsLogin = expired,
                 courses = courses,
                 plans = plans,
                 conflictChoices = it.conflictChoices.filterNot { choice -> choice.semesterId == semester.id } + choices,
-                nestedChoices = it.nestedChoices.filterNot { choice -> choice.semesterId == semester.id } + nested,
                 weekStart = settings.weekOneStart,
                 weekStartDay = settings.startDay,
                 weekTotal = settings.totalWeeks,
@@ -1088,6 +1074,18 @@ cacheNoticeNeedsLogin = expired,
         showDetail(courseForSession(block.displaySession), conflictDetails(block, _state.value))
     }
 
+    /**
+     * 点格子上的叠层标记：打开「这节课的 N 条安排」浮层，一次看全、逐条编辑。
+     *
+     * 不再"只打开第一条"——那会让"显示 N 条"变成撒谎（多条时看不到剩下的）。
+     */
+    fun openNestedSheet(block: ScheduleBlock) {
+        if (!block.hasNested) return
+        _state.update { it.copy(nestedSheetBlock = block) }
+    }
+
+    fun closeNestedSheet() = _state.update { it.copy(nestedSheetBlock = null) }
+
     /** 点课程块里的「课内安排」角标：直接打开那条日程的精简编辑框（issue #26） */
     fun onNestedPlanClick(plan: Session) {
         val target = _state.value.plans.firstOrNull { it.code == plan.courseCode }
@@ -1107,42 +1105,10 @@ cacheNoticeNeedsLogin = expired,
         }
     }
 
-    /** 打开「这节课显示什么」的选择框 */
-    fun openNestedEditor(block: ScheduleBlock) {
-        if (!block.hasNested) return
-        _state.update { it.copy(nestedEditorBlock = block, nestedError = null) }
-    }
-
-    fun closeNestedEditor() = _state.update { it.copy(nestedEditorBlock = null, nestedError = null) }
-
     /**
-     * 保存课内安排的显示方式（issue #26）：与冲突显示同一套语义 —— 按周保存、
-     * 只影响所选周、其它周不变。默认只作用于当前这一块所在的那一周。
+     * 冲突课程详情：切换当前显示的课程。
+     * （课内安排的显示开关已收敛为全局设置，单格/按周覆盖在没有入口后已删除。）
      */
-    fun saveNestedDisplay(mode: NestedDisplayMode, weeks: Set<Int>) {
-        val block = _state.value.nestedEditorBlock ?: return
-        if (_state.value.nestedSaving || weeks.isEmpty() || !block.hasNested) return
-        _state.update { it.copy(nestedSaving = true, nestedError = null) }
-        viewModelScope.launch {
-            try {
-                repo.saveNestedDisplay(block, weeks, mode)
-                val fresh = repo.nestedDisplayChoices(block.semesterId)
-                _state.update {
-                    it.copy(
-                        nestedChoices = it.nestedChoices.filterNot { choice -> choice.semesterId == block.semesterId } + fresh,
-                        nestedEditorBlock = null,
-                        nestedSaving = false,
-                        planNotice = "已保存课内安排的显示方式 · 仅保存在本机",
-                    )
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(nestedSaving = false, nestedError = e.toUserMessage()) }
-            }
-        }
-    }
-
     fun selectConflictCourse(session: Session) {
         val conflict = _state.value.detailConflict ?: return
         if (_state.value.conflictSaving || session !in conflict.block.sessions) return
