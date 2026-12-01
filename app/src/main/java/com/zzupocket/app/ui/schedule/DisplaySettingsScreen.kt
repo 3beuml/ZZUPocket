@@ -379,8 +379,8 @@ fun DisplaySettingsScreen(
                 )
                 ChoiceRow(
                     title = "课内安排标记",
-                    hint = "格子里不显示安排名（放不下）；这一节还排了别的事时，右下角出现可点的 +N，" +
-                        "点它看全部安排并逐条编辑",
+                    hint = "格子里不显示安排名（放不下）；这一节还排了别的事时，右下角出现一枚" +
+                        "反色小章（1 条是圆点，多条写数目），点它看全部安排并逐条编辑",
                     options = listOf(
                         NestedDisplayMode.BOTH to "显示",
                         NestedDisplayMode.COURSE to "不显示",
