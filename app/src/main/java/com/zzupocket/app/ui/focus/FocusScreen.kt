@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -90,7 +89,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.data.db.FocusTagEntity
-import com.zzupocket.app.data.prefs.TimerPreset
 import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
@@ -106,6 +104,12 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+
+/**
+ * 长休息节奏：A1 之后不再是用户设置，固定为每 4 段专注进一次长休息。
+ * 提示文案与引擎里的 LONG_BREAK_EVERY 是同一个值，改的时候两边一起改。
+ */
+private const val LONG_BREAK_EVERY = 4
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FocusScreen(
@@ -117,7 +121,6 @@ fun FocusScreen(
     val countdownsEnabled by vm.countdownsEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var showSettings by remember { mutableStateOf(false) }
     var showManual by remember { mutableStateOf(false) }
     var showNewTag by remember { mutableStateOf(false) }
     var showManageTags by remember { mutableStateOf(false) }
@@ -190,16 +193,26 @@ fun FocusScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        // 悬浮 dock 是覆盖层（画在页面之上），Scaffold 默认把 snackbar 贴在内容最底部，
+        // 于是「已删除 · 撤销」会被 dock 胶囊压住大半。这里把 host 整体抬高 dock 的高度，
+        // 让它落在胶囊上方——撤销是可操作提示，被挡住等于丢了撤销机会。
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = DOCK_CLEARANCE),
+            )
+        },
         topBar = {
             TopAppBar(
                 title = { Text("学习记录") },
                 actions = {
+                    // 补录提到顶栏：它是时长追踪类产品的"一等公民"（忘了开表是常态），
+                    // 原来藏在今日卡右上角一个小字按钮里，很难找。
+                    IconButton(onClick = { showManual = true }) {
+                        Icon(Icons.Filled.EditNote, contentDescription = "补录一段学习")
+                    }
                     IconButton(onClick = onOpenStats) {
                         Icon(Icons.Filled.Insights, contentDescription = "学习统计")
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Tune, contentDescription = "计时设置")
                     }
                 },
             )
@@ -236,6 +249,13 @@ fun FocusScreen(
                 onChangeSubject = { showSubjectPicker = true },
             )
 
+            // 空闲态紧接着放今日摘要：首屏是"计时盘 + 一个按钮 + 今天学了多久"，
+            // 才有事可看。计时中把它挪到下面去（见文件末尾的顺序），
+            // 让计时相关的选项先出现。
+            if (ui.timer.idle) {
+                TodayCard(ui, onManual = { showManual = true })
+            }
+
             if (!ui.timer.idle) {
                 // 点开始才出现（D19）；先以默认（不限+停住）开跑，中途可调（分叉 C）
                 DurationOptionsRow(
@@ -267,6 +287,13 @@ fun FocusScreen(
                 }
             }
 
+            // 到点轻震：原来在「计时设置」对话框里，对话框随番茄设置一起删了，
+            // 但它是记录器还在用的正规设置，挪到这里常驻。
+            VibrateOnDoneRow(
+                enabled = ui.prefs.vibrateOnDone,
+                onChange = vm::setVibrateOnDone,
+            )
+
             TagSection(
                 ui = ui,
                 // 空闲态点 chip = "下一段用哪个科目"（不改已发生的段）
@@ -281,12 +308,16 @@ fun FocusScreen(
                 onManage = { showManageTags = true },
             )
 
-            TodayCard(ui, onManual = { showManual = true })
+            // 计时中才把今日摘要放这儿（空闲态已在计时盘下面，见上）
+            if (!ui.timer.idle) {
+                TodayCard(ui, onManual = { showManual = true })
+            }
 
             TodayRecords(
                 records = ui.todayRecords,
                 onDelete = vm::deleteRecordWithUndo,
                 onEdit = { editingRecordId = it },
+                onContinue = vm::continueFrom,
             )
 
             // 首日冷启动引导（空态）：一句话讲清"坐下就能开始"
@@ -300,19 +331,6 @@ fun FocusScreen(
 
             Spacer(Modifier.height(24.dp))
         }
-    }
-
-    if (showSettings) {
-        TimerSettingsDialog(
-            ui = ui,
-            onDismiss = { showSettings = false },
-            onPreset = vm::applyPreset,
-            onSave = { f, s, l, e, vib ->
-                vm.saveDurations(f, s, l, e)
-                vm.setVibrateOnDone(vib)
-                showSettings = false
-            },
-        )
     }
 
     if (showNewTag) {
@@ -694,6 +712,13 @@ private fun TimerDial(ui: FocusUiState) {
                 text = if (ui.timer.idle) "00:00" else PomodoroClock.formatElapsed(ui.timer.elapsedSeconds),
                 style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
+                // 空闲时压成次要色：让「开始记录」按钮成为唯一视觉焦点（用户反馈"不知道能干什么"，
+                // 根因之一是空闲态大字与计时态同样重，页面没有主次）。
+                color = if (ui.timer.idle) {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
             )
             Spacer(Modifier.height(2.dp))
             Text(
@@ -717,16 +742,16 @@ private fun TimerDial(ui: FocusUiState) {
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            if (ui.timer.snapshot.focusRound > 0 && ui.prefs.longBreakEvery > 0 && !ui.timer.endless) {
+            // 长休息节奏（A1 后固定为每 4 段）——不再是用户设置，但仍要提示"还差几次"
+            if (ui.timer.snapshot.focusRound > 0 && !ui.timer.endless) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "长休息前已专注 ${ui.timer.snapshot.focusRound % ui.prefs.longBreakEvery}" +
-                        "/${ui.prefs.longBreakEvery} 个",
+                    text = "长休息前已专注 ${ui.timer.snapshot.focusRound % LONG_BREAK_EVERY}" +
+                        "/$LONG_BREAK_EVERY 个",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
+            }        }
     }
 }
 
@@ -932,6 +957,36 @@ private fun AfterEndOptionsRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/**
+ * 到点轻震（D11）。A1 之前它挂在「计时设置」对话框里，那个对话框随番茄设置一起删了；
+ * 但它本身是**记录器还在用的正规设置**（段落结束时短震一下、不出声），所以挪到
+ * 计时区的选项行，不能跟着对话框一起消失。
+ */
+@Composable
+private fun VibrateOnDoneRow(
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "到点轻震",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "段落结束时短震一下（约 150 毫秒），不出声。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = enabled, onCheckedChange = onChange)
     }
 }
 
@@ -1362,6 +1417,7 @@ private fun TodayRecords(
     records: List<FocusRecord>,
     onDelete: (Long) -> Unit,
     onEdit: (Long) -> Unit,
+    onContinue: (FocusRecord) -> Unit,
 ) {
     if (records.isEmpty()) {
         Text(
@@ -1386,7 +1442,7 @@ private fun TodayRecords(
             color = MaterialTheme.colorScheme.primary,
         )
         chains.forEach { chain ->
-            FoldedChainRow(chain, fmt, zone, onDelete, onEdit)
+            FoldedChainRow(chain, fmt, zone, onDelete, onEdit, onContinue)
         }
     }
 }
@@ -1399,6 +1455,7 @@ private fun FoldedChainRow(
     zone: ZoneId,
     onDelete: (Long) -> Unit,
     onEdit: (Long) -> Unit,
+    onContinue: (FocusRecord) -> Unit,
 ) {
     val totals = remember(chain) { FocusSegments.chainTotals(chain) }
     var expanded by remember(chain) { mutableStateOf(false) }
@@ -1445,6 +1502,18 @@ private fun FoldedChainRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            // 「继续」：沿用这一条（或这一组最后一段）的科目与地点，立刻开始新的一段。
+            // 只在空闲时给——计时中引擎会直接忽略 start()，按钮点了没反应是更坏的体验。
+            if (!running && chain.records.none { it.endedAt == 0L }) {
+                IconButton(onClick = { onContinue(chain.records.maxByOrNull { it.endedAt } ?: first) }) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "按同样的科目和地点继续",
+                        Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             if (chain.records.size > 1) {
                 IconButton(onClick = { expanded = !expanded }) {
@@ -1571,91 +1640,6 @@ private fun SubjectPickerDialog(
 
 // ── 弹窗 ──────────────────────────────────────────────────────────────────
 
-@Composable
-private fun TimerSettingsDialog(
-    ui: FocusUiState,
-    onDismiss: () -> Unit,
-    onPreset: (TimerPreset) -> Unit,
-    onSave: (Int, Int, Int, Int, Boolean) -> Unit,
-) {
-    var focus by remember(ui.prefs.focusMinutes) { mutableStateOf(ui.prefs.focusMinutes.toString()) }
-    var short by remember(ui.prefs.shortBreakMinutes) { mutableStateOf(ui.prefs.shortBreakMinutes.toString()) }
-    var long by remember(ui.prefs.longBreakMinutes) { mutableStateOf(ui.prefs.longBreakMinutes.toString()) }
-    var every by remember(ui.prefs.longBreakEvery) { mutableStateOf(ui.prefs.longBreakEvery.toString()) }
-    var vibrateOnDone by remember(ui.prefs.vibrateOnDone) { mutableStateOf(ui.prefs.vibrateOnDone) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("计时设置") },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("预设", style = MaterialTheme.typography.labelLarge)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    TimerPreset.entries.forEachIndexed { index, preset ->
-                        SegmentedButton(
-                            selected = ui.prefs.preset == preset,
-                            onClick = { onPreset(preset) },
-                            shape = SegmentedButtonDefaults.itemShape(index, TimerPreset.entries.size),
-                        ) { Text(preset.label.substringBefore(' '), style = MaterialTheme.typography.labelSmall) }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumberField("专注", focus, Modifier.weight(1f)) { focus = it }
-                    NumberField("短休", short, Modifier.weight(1f)) { short = it }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumberField("长休", long, Modifier.weight(1f)) { long = it }
-                    NumberField("长休间隔", every, Modifier.weight(1f)) { every = it }
-                }
-                Text(
-                    text = "单位：分钟。长休间隔 = 每完成几个番茄进一次长休息。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                SwitchRow("到点轻震一次", vibrateOnDone) { vibrateOnDone = it }
-                Text(
-                    text = "段落结束时短震一下（约 150 毫秒），不出声。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(
-                    focus.toIntOrNull() ?: ui.prefs.focusMinutes,
-                    short.toIntOrNull() ?: ui.prefs.shortBreakMinutes,
-                    long.toIntOrNull() ?: ui.prefs.longBreakMinutes,
-                    every.toIntOrNull() ?: ui.prefs.longBreakEvery,
-                    vibrateOnDone,
-                )
-            }) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
-}
-
-@Composable
-private fun NumberField(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    onChange: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { raw -> onChange(raw.filter(Char::isDigit).take(3)) },
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = modifier,
-    )
-}
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {

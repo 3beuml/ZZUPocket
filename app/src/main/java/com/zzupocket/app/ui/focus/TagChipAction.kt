@@ -49,6 +49,28 @@ fun currentSubjectName(
 ): String = if (!idle && !phase.isBreak) snapshotTagName else preselected
 
 /**
+ * 没有科目时该用哪个名字。
+ *
+ * 项目里到处在用「未分类」兜底（统计分组、详情行、CSV），但**作为新一段的默认值**
+ * 它不合适：用户反馈"开始的时候是未分类，还得手动改一次"。学习记录最高频的分类
+ * 就是自习（也是 `ensureDefaultTags()` 种下四个默认标签之一），所以新段/继续一段
+ * 都默认落「自习」；「未分类」只留给**已经存在的老记录**在展示时兜底。
+ */
+const val DEFAULT_SUBJECT = "自习"
+
+/** 起始科目：沿用上次用过的，没有就落到 [DEFAULT_SUBJECT] */
+fun defaultSubjectName(lastUsed: String?): String =
+    lastUsed?.trim().orEmpty().ifBlank { DEFAULT_SUBJECT }
+
+/**
+ * 「继续这条」时新一段用什么科目：沿用原记录的科目，空则落到 [DEFAULT_SUBJECT]。
+ *
+ * 老记录（A1 之前）可能没有科目，直接沿用会把"未分类"一路传下去。
+ */
+fun continueSubjectName(recordTagName: String?): String =
+    recordTagName?.trim().orEmpty().ifBlank { DEFAULT_SUBJECT }
+
+/**
  * @param idle 计时器是否空闲
  * @param phase 当前段相位（空闲时恒为 FOCUS，见 `idleTimerSnapshot`）
  * @param currentTagName 当前段（计时中）或预选（空闲）的科目名
