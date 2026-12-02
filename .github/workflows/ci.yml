@@ -30,6 +30,9 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      - name: 修复 gradlew 可执行位
+        run: chmod +x gradlew
+
       - name: 单元测试
         run: ./gradlew --console=plain :app:testDebugUnitTest
 
