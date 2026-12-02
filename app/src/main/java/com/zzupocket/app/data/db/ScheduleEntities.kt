@@ -334,14 +334,5 @@ interface RoomOccupancyDao {
     suspend fun pruneOutside(minDate: String, maxDate: String)
 }
 
-/** 本地快照清单的一行（诊断页"空教室本地快照"卡） */
-data class RoomSnapshotSummary(
-    val date: String,
-    val campusId: Long,
-    val campusName: String,
-    /** 该天存了多少间教室 */
-    val rooms: Int,
-    /** 覆盖了多少栋楼——筛选时段抓取的旧数据会只有一两栋，用这个标记"疑似残缺" */
-    val buildings: Int,
-    val fetchedAt: Long,
-)
+/** 本地快照清单的一行；模型本体在 `domain/RoomSnapshotSummary.kt`（ui 直接渲染它） */
+typealias RoomSnapshotSummary = com.zzupocket.app.domain.RoomSnapshotSummary

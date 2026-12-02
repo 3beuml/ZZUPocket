@@ -39,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.BuildConfig
+import com.zzupocket.app.core.GMS_HOST
 
 /**
  * 研究生系统探测界面：**登录器 + 记录器**。
@@ -93,7 +94,7 @@ fun GmsProbeDialog(
 
     fun resetSessions() {
         clearHostCookies("cas.s.zzu.edu.cn")
-        clearHostCookies(com.zzupocket.app.data.gms.GmsScheduleSource.HOST)
+        clearHostCookies(GMS_HOST)
         loadError = null
     }
 

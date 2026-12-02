@@ -78,7 +78,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.domain.Building
 import com.zzupocket.app.domain.Campus
 import com.zzupocket.app.domain.Period
+import com.zzupocket.app.domain.ROOM_SNAPSHOT_COMPLETE_MIN_ROOMS
 import com.zzupocket.app.domain.RoomRow
+import com.zzupocket.app.domain.RoomSnapshotSummary
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.HintText
 import com.zzupocket.app.ui.components.RelativeTime
@@ -641,7 +643,7 @@ private fun FilterSheet(
     campusId: Long?,
     buildings: List<Building>,
     selected: Set<Long>,
-    localSnapshots: List<com.zzupocket.app.data.db.RoomSnapshotSummary>,
+    localSnapshots: List<RoomSnapshotSummary>,
     savingDay: java.time.LocalDate?,
     saveResult: String?,
     onSaveDay: (java.time.LocalDate) -> Unit,
@@ -742,9 +744,9 @@ private fun FilterSheet(
  * （纯函数，单测见 RoomSnapshotPlanTest。）
  */
 internal fun snapshotSummaryFor(
-    snapshots: List<com.zzupocket.app.data.db.RoomSnapshotSummary>,
+    snapshots: List<RoomSnapshotSummary>,
     date: java.time.LocalDate,
-): com.zzupocket.app.data.db.RoomSnapshotSummary? =
+): RoomSnapshotSummary? =
     snapshots.filter { runCatching { java.time.LocalDate.parse(it.date) }.getOrNull() == date }
         .maxByOrNull { it.rooms }
 
@@ -761,7 +763,7 @@ internal fun snapshotSavedLabel(rooms: Int, fetchedAt: Long): String {
         ""
     }
     val atDay = if (day.isBlank()) "" else " · $day 抓"
-    return if (rooms >= com.zzupocket.app.data.repo.ScheduleRepository.SNAPSHOT_COMPLETE_MIN_ROOMS) {
+    return if (rooms >= ROOM_SNAPSHOT_COMPLETE_MIN_ROOMS) {
         "已保存$atDay"
     } else {
         "已保存部分 · ${rooms}间$atDay"
@@ -784,7 +786,7 @@ private fun derivedLoadMore(state: LazyListState) = derivedStateOf {
  */
 @Composable
 private fun LocalSnapshotSection(
-    snapshots: List<com.zzupocket.app.data.db.RoomSnapshotSummary>,
+    snapshots: List<RoomSnapshotSummary>,
     savingDay: java.time.LocalDate?,
     saveResult: String?,
     onSaveDay: (java.time.LocalDate) -> Unit,

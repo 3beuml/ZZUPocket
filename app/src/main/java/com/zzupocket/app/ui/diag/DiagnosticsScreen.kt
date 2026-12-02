@@ -58,6 +58,9 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.zzupocket.app.core.GMS_COOKIE_URL
+import com.zzupocket.app.domain.GRAD_SEMESTER_ID
+import com.zzupocket.app.domain.SOURCE_GMS
 
 private val FULL_FMT = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
 
@@ -310,7 +313,7 @@ class DiagnosticsViewModel : ViewModel() {
         viewModelScope.launch {
             val cookie = runCatching {
                 android.webkit.CookieManager.getInstance()
-                    .getCookie(com.zzupocket.app.data.gms.GmsScheduleSource.COOKIE_URL)
+                    .getCookie(GMS_COOKIE_URL)
             }.getOrNull()
             val ok = AppGraph.gmsScheduleSource.onWebViewLogin(cookie)
             refreshGmsState()
@@ -381,8 +384,8 @@ class DiagnosticsViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching {
                 AppGraph.scheduleRepository.clearTimetable(
-                    source = com.zzupocket.app.data.gms.GmsScheduleSource.SOURCE,
-                    semesterId = com.zzupocket.app.data.gms.GmsScheduleMapper.GRAD_SEMESTER_ID,
+                    source = SOURCE_GMS,
+                    semesterId = GRAD_SEMESTER_ID,
                 )
             }
         }

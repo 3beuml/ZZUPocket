@@ -1,6 +1,6 @@
 package com.zzupocket.app.ui.campus
 
-import com.zzupocket.app.data.db.RoomSnapshotSummary
+import com.zzupocket.app.domain.RoomSnapshotSummary
 import com.zzupocket.app.data.repo.ScheduleRepository
 import java.time.LocalDate
 import java.time.ZoneId

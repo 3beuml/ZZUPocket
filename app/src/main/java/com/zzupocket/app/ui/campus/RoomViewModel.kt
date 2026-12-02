@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.zzupocket.app.domain.ROOM_PAGE_SIZE
+import com.zzupocket.app.domain.RoomSnapshotSummary
 import com.zzupocket.app.domain.ROOM_PAGE_SIZE_LARGE
 import com.zzupocket.app.domain.ROOM_SNAPSHOT_COMPLETE_MIN_ROOMS
 
@@ -62,7 +63,7 @@ data class RoomUiState(
      * 本地快照清单（筛选面板"本地保存"区）：按日期聚合（教室数/楼栋数/抓取时间）。
      * bootstrap 与打开筛选面板时刷新，手动保存后也会刷新。
      */
-    val localSnapshots: List<com.zzupocket.app.data.db.RoomSnapshotSummary> = emptyList(),
+    val localSnapshots: List<RoomSnapshotSummary> = emptyList(),
     /** 正在手动保存的日期（非空 = 保存进行中，按钮转文字）；null = 空闲 */
     val savingDay: java.time.LocalDate? = null,
     /** 手动保存的结果提示（失败时显示在"本地保存"区）；null = 无 */

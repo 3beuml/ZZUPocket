@@ -271,4 +271,15 @@ object AppGraph {
      */
     val gmsScheduleMapper: com.zzupocket.app.data.gms.GmsScheduleMapper
         get() = com.zzupocket.app.data.gms.GmsScheduleMapper
+
+    /**
+     * 学籍层次探测（本科 / 研究生分流）：拿本校教务的用户信息接口问一次。
+     *
+     * 这是**真网络调用**，留在 data 层；课表页只关心「判定结论」，
+     * 通过组装根拿到探测入口，就不必 `import data.eas.UndergradIdentityProbe`。
+     */
+    suspend fun detectAcademicTrack(token: String): com.zzupocket.app.domain.AcademicTrack? =
+        com.zzupocket.app.data.eas.UndergradIdentityProbe
+            .probe(token, com.zzupocket.app.core.net.HttpClients.eas)
+            .track
 }

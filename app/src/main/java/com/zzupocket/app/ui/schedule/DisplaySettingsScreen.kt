@@ -81,6 +81,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.zzupocket.app.domain.GRAD_SEMESTER_ID
 
 /**
  * 「教学周」卡片要显示的值。
@@ -163,7 +164,7 @@ class DisplaySettingsViewModel : ViewModel() {
         return if (s != null) {
             s.id to s.startDate
         } else {
-            com.zzupocket.app.data.gms.GmsScheduleMapper.GRAD_SEMESTER_ID to null
+            GRAD_SEMESTER_ID to null
         }
     }
 
@@ -182,7 +183,7 @@ class DisplaySettingsViewModel : ViewModel() {
         val today = java.time.LocalDate.now()
         _week.value = WeekUi(
             semesterId = id,
-            grad = id == com.zzupocket.app.data.gms.GmsScheduleMapper.GRAD_SEMESTER_ID,
+            grad = id == GRAD_SEMESTER_ID,
             weekStart = st.weekOneStart,
             startDay = st.startDay,
             total = st.totalWeeks,

@@ -47,7 +47,7 @@ class EnrollmentTest {
             semester("1997-1998"),
             semester("1996-1997"),
         )
-        val visible = Enrollment.filterSince(all, 2024, hideUnknown = true)
+        val visible = all.filter { Enrollment.isVisible(it.schoolYear, it.nameZh, 2024, hideUnknown = true) }
         assertEquals(
             listOf("2026-2027", "2025-2026", "2024-2025"),
             visible.map { it.schoolYear },
@@ -57,13 +57,13 @@ class EnrollmentTest {
     @Test
     fun `不填入学年就不过滤`() {
         val all = listOf(semester("1997-1998"), semester("2026-2027"))
-        assertEquals(2, Enrollment.filterSince(all, null).size)
+        assertEquals(2, all.filter { Enrollment.isVisible(it.schoolYear, it.nameZh, null) }.size)
     }
 
     @Test
     fun `没开 hideUnknown 时保留解析不出的学期`() {
         val all = listOf(semester(""), semester("2026-2027"))
-        assertEquals(2, Enrollment.filterSince(all, 2024, hideUnknown = false).size)
-        assertEquals(1, Enrollment.filterSince(all, 2024, hideUnknown = true).size)
+        assertEquals(2, all.filter { Enrollment.isVisible(it.schoolYear, it.nameZh, 2024, hideUnknown = false) }.size)
+        assertEquals(1, all.filter { Enrollment.isVisible(it.schoolYear, it.nameZh, 2024, hideUnknown = true) }.size)
     }
 }

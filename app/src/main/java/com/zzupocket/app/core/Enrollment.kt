@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.core
+package com.zzupocket.app.core
 
 /**
  * 学期范围过滤：只显示入学年及以后的学期。
@@ -36,20 +36,24 @@ object Enrollment {
     }
 
     /**
-     * 过滤学期列表。`enrollmentYear` 为 null 时原样返回。
+     * 这个学期该不该显示（入学年及以后）。
      *
+     * [enrollmentYear] 为 null 时恒为 true（没填就不过滤）。
      * [hideUnknown] = 解析不出年份的也一并藏掉。**手动填了入学年就按用户说的来** ——
      * 否则总会有漏网的学期让人以为设置没生效。没填的时候才保留全部。
+     *
+     * ⚠️ 这里刻意只收两个字符串、返回布尔，**不收 `domain.Semester`**：
+     * core 不能反向依赖 domain（分层护栏会拦），而判定本来也只用得到
+     * `schoolYear` 与 `nameZh`。调用方 `filter { Enrollment.isVisible(it.schoolYear, it.nameZh, year) }`。
      */
-    fun filterSince(
-        semesters: List<com.zzupocket.app.domain.Semester>,
+    fun isVisible(
+        schoolYear: String?,
+        nameZh: String?,
         enrollmentYear: Int?,
         hideUnknown: Boolean = false,
-    ): List<com.zzupocket.app.domain.Semester> {
-        if (enrollmentYear == null) return semesters
-        return semesters.filter { s ->
-            val y = semesterStartYear(s.schoolYear, s.nameZh)
-            if (y == null) !hideUnknown else y >= enrollmentYear
-        }
+    ): Boolean {
+        if (enrollmentYear == null) return true
+        val y = semesterStartYear(schoolYear, nameZh)
+        return if (y == null) !hideUnknown else y >= enrollmentYear
     }
 }

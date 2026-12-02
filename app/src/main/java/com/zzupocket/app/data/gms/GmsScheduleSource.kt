@@ -135,7 +135,8 @@ class GmsScheduleSource(
     }
 
     companion object {
-        const val HOST = "gmsstu.zzu.edu.cn"
+        /** 主机名；约定本体在 `core/GmsSite.kt`（ui 取 Cookie 也要用） */
+        const val HOST = com.zzupocket.app.core.GMS_HOST
 
         /**
          * WebView 登录后从 CookieManager 取会话的 URL。
@@ -143,7 +144,7 @@ class GmsScheduleSource(
          * 会话 Cookie `cn_com_southsoft_gmis_stu` 的 `Path=/stu`，用根路径
          * `https://gmsstu.zzu.edu.cn` 取不到（2026-10-18 实测）。
          */
-        const val COOKIE_URL = "https://" + HOST + "/stu/"
+        const val COOKIE_URL = com.zzupocket.app.core.GMS_COOKIE_URL
 
         /** 落库时用这个来源名（与本科的 `"eas"` 区分，课表页按它标注来源）；约定本体在 domain */
         const val SOURCE = com.zzupocket.app.domain.SOURCE_GMS

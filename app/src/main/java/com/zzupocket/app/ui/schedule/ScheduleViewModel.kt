@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import android.util.Log
 import com.zzupocket.app.ui.widget.Widgets
 import java.time.LocalDate
+import com.zzupocket.app.core.GMS_COOKIE_URL
 
 data class ScheduleUiState(
     val started: Boolean = false,
@@ -234,9 +235,8 @@ class ScheduleViewModel : ViewModel() {
         gradProbed = true
         val track = runCatching {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val token = auth.requireCasToken()
-                com.zzupocket.app.data.eas.UndergradIdentityProbe
-                    .probe(token, com.zzupocket.app.core.net.HttpClients.eas).track
+                // 探测本身在 data 层（真网络调用）；这里只要判定结论
+                AppGraph.detectAcademicTrack(auth.requireCasToken())
             }
         }.getOrNull()
         // 断网/探测失败时不能把研究生打回本科视图：他已经登录过研究生系统、
@@ -291,7 +291,7 @@ class ScheduleViewModel : ViewModel() {
         viewModelScope.launch {
             val cookie = runCatching {
                 android.webkit.CookieManager.getInstance()
-                    .getCookie(com.zzupocket.app.data.gms.GmsScheduleSource.COOKIE_URL)
+                    .getCookie(GMS_COOKIE_URL)
             }.getOrNull()
             val adopted = AppGraph.gmsScheduleSource.onWebViewLogin(cookie)
             if (!adopted) {
@@ -669,7 +669,9 @@ cacheNoticeNeedsLogin = expired,
         val year = uiPrefs.flow.first().enrollmentYearOverride ?: return all to null
         // 手动填了入学年就彻底按它过滤：解析不出年份的学期也一起藏掉，
         // 否则永远会有漏网的老学期让人以为设置没生效。
-        val filtered = Enrollment.filterSince(all, year, hideUnknown = true)
+        val filtered = all.filter {
+            Enrollment.isVisible(it.schoolYear, it.nameZh, year, hideUnknown = true)
+        }
         return if (filtered.isEmpty()) {
             all to "按 $year 年及以后过滤后没有学期，已显示全部"
         } else {

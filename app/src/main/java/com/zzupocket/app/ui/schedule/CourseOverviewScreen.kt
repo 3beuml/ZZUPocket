@@ -48,6 +48,7 @@ import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.Plan
 import com.zzupocket.app.domain.PlanKind
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
+import com.zzupocket.app.domain.SOURCE_PLAN
 
 /**
  * 本学期课程与日程：课程（教务 + 手动补录）每行一门、点进去看详情；
@@ -212,7 +213,7 @@ private fun com.zzupocket.app.domain.Plan.toManualCourse(): com.zzupocket.app.do
             com.zzupocket.app.domain.Session(
                 id = "custom:$code:$w",
                 semesterId = semesterId,
-                source = com.zzupocket.app.data.repo.ScheduleRepository.SOURCE_CUSTOM,
+                source = SOURCE_PLAN,
                 courseCode = code,
                 courseName = name,
                 weekIndex = w,
