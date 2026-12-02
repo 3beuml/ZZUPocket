@@ -73,18 +73,65 @@ class FocusStatsTest {
         assertEquals(at(2025, 3, 11, 4), FocusStats.dayEnd(LocalDate.of(2025, 3, 10), zone))
     }
 
-    // ── 汇总口径 ────────────────────────────────────────────────────────
+    // ── 汇总口径（A2：次数 = 折叠后的"一次学习"，与 completed 无关） ────────
 
     @Test
-    fun `时长含中断场次但打卡只算走完的`() {
+    fun `次数不看 completed 正计时没走完的段也各算一次`() {
         val records = listOf(
-            focus(seconds = 25 * 60, completed = true),
-            focus(seconds = 10 * 60, completed = false),
-            focus(seconds = 25 * 60, completed = true),
+            focus(seconds = 25 * 60, completed = false),
+            focus(seconds = 10 * 60, completed = false, startedAt = at(2025, 3, 10, 21)),
+            focus(seconds = 25 * 60, completed = false, startedAt = at(2025, 3, 10, 22)),
         )
-        val totals = FocusStats.totals(records)
+        val totals = FocusStats.totals(records, zone)
         assertEquals(60 * 60, totals.seconds)
+        assertEquals(3, totals.sessions)
+    }
+
+    @Test
+    fun `换科目分出的相邻段算一次学习间隙超两分钟才算下一次`() {
+        val t0 = at(2025, 3, 10, 20)
+        val records = listOf(
+            focus(seconds = 40 * 60, startedAt = t0),                     // 20:00–20:40
+            focus(seconds = 30 * 60, startedAt = t0 + 40 * 60_000L),      // 20:40–21:10 零间隙（换科目）
+            focus(seconds = 30 * 60, startedAt = t0 + 72 * 60_000L),     // 21:12–21:42 间隙 2 分钟（边界内）
+            focus(seconds = 20 * 60, startedAt = t0 + 145 * 60_000L),    // 22:25–22:45 间隙 43 分钟
+        )
+        val totals = FocusStats.totals(records.shuffled(java.util.Random(7)), zone)
+        assertEquals(2 * 3600, totals.seconds)
         assertEquals(2, totals.sessions)
+    }
+
+    @Test
+    fun `补录每条各算一次且不与相邻段合并`() {
+        val t0 = at(2025, 3, 10, 20)
+        val records = listOf(
+            focus(seconds = 30 * 60, startedAt = t0),                                          // 20:00–20:30
+            focus(seconds = 30 * 60, startedAt = t0 + 30 * 60_000L).copy(isBackfilled = true), // 20:30–21:00 补录
+            focus(seconds = 30 * 60, startedAt = t0 + 60 * 60_000L),                           // 21:00–21:30
+        )
+        assertEquals(3, FocusStats.totals(records, zone).sessions)
+    }
+
+    @Test
+    fun `跨凌晨四点的相邻段分属两天各算一次`() {
+        val t0 = at(2025, 3, 10, 3, 50)                       // 3:50 属于 3 月 9 日
+        val a = focus(seconds = 10 * 60, startedAt = t0)      // 3:50–4:00
+        val b = focus(seconds = 10 * 60, startedAt = t0 + 10 * 60_000L) // 4:00–4:10 属于 3 月 10 日
+        assertEquals(2, FocusStats.totals(listOf(a, b), zone).sessions)
+    }
+
+    @Test
+    fun `进行中的未封口记录算一次`() {
+        val running = focus(seconds = 0).copy(endedAt = 0L, actualSeconds = 600)
+        val totals = FocusStats.totals(listOf(running), zone)
+        assertEquals(600, totals.seconds)
+        assertEquals(1, totals.sessions)
+    }
+
+    @Test
+    fun `没有学习段时次数为零`() {
+        assertEquals(0, FocusStats.totals(emptyList(), zone).sessions)
+        assertEquals(0, FocusStats.totals(listOf(breakRecord(seconds = 300)), zone).sessions)
     }
 
     @Test

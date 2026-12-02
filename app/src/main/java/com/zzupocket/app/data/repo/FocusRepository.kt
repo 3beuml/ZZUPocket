@@ -116,9 +116,10 @@ class FocusRepository(private val db: AppDatabase) {
         placeKind: String = "",
         placeDetail: String = "",
     ): Long {
+        // "当天第几段"：数当天所有学习段（不看 completed——正计时下它恒为 false）
         val sequence = if (phase == Phase.FOCUS) {
             val day = FocusStats.dayKey(startedAt)
-            sessionDao.completedFocusCount(
+            sessionDao.focusCountBetween(
                 FocusStats.dayStart(day),
                 FocusStats.dayEnd(day),
             ) + 1
@@ -301,9 +302,6 @@ class FocusRepository(private val db: AppDatabase) {
         }
         return n
     }
-
-    suspend fun completedFocusCount(from: Long, to: Long): Int =
-        sessionDao.completedFocusCount(from, to)
 
     companion object {
         val DEFAULT_TAGS = listOf("听课", "自习", "背单词", "写代码")

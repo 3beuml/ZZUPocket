@@ -138,8 +138,12 @@ interface FocusSessionDao {
     @Query("SELECT * FROM focus_sessions ORDER BY startedAt DESC")
     suspend fun all(): List<FocusSessionEntity>
 
-    @Query("SELECT COUNT(*) FROM focus_sessions WHERE phase = 'FOCUS' AND completed = 1 AND startedAt >= :from AND startedAt < :to")
-    suspend fun completedFocusCount(from: Long, to: Long): Int
+    /**
+     * 某窗口内的学习段数（不分 completed、含补录）。只用来给新记录编 `sequenceInDay`
+     * （"当天第几段"）。A2 之前这里带 `completed = 1`，正计时下新记录的序号恒为 1。
+     */
+    @Query("SELECT COUNT(*) FROM focus_sessions WHERE phase = 'FOCUS' AND startedAt >= :from AND startedAt < :to")
+    suspend fun focusCountBetween(from: Long, to: Long): Int
 
     @Query("DELETE FROM focus_sessions WHERE id = :id")
     suspend fun delete(id: Long)
