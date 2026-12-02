@@ -29,11 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.zzupocket.app.data.room.LocatedRoom
-import com.zzupocket.app.data.room.RoomBuilding
-import com.zzupocket.app.data.room.RoomCampus
-import com.zzupocket.app.data.room.RoomCatalogData
-import com.zzupocket.app.data.room.decodeRoomId
+import com.zzupocket.app.domain.LocatedRoom
+import com.zzupocket.app.domain.RoomBuilding
+import com.zzupocket.app.domain.RoomCampus
+import com.zzupocket.app.domain.RoomCatalogData
+import com.zzupocket.app.domain.decodeRoomId
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.HintText
 

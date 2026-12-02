@@ -51,7 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.zzupocket.app.data.room.decodeRoomId
+import com.zzupocket.app.domain.decodeRoomId
 import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergyStats
 import com.zzupocket.app.ui.components.RelativeTime

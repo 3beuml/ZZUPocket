@@ -1,5 +1,9 @@
 package com.zzupocket.app.data.room
 
+import com.zzupocket.app.domain.RoomBuilding
+import com.zzupocket.app.domain.RoomCatalogData
+import com.zzupocket.app.domain.decodeRoomId
+import com.zzupocket.app.domain.isSingleMeterRoom
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
