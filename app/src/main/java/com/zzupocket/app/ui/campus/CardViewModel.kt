@@ -2,7 +2,7 @@ package com.zzupocket.app.ui.campus
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.repo.CardRepository
 import com.zzupocket.app.domain.CardStats

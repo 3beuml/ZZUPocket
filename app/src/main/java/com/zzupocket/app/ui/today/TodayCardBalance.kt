@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.repo.CardRepository
 import com.zzupocket.app.domain.CardStats

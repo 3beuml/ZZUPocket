@@ -12,7 +12,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.TodayTimetable
 import com.zzupocket.app.ui.today.TodayTimeline
 import kotlinx.coroutines.CoroutineScope

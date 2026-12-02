@@ -10,7 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.zzupocket.app.MainActivity
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.ui.focus.SubjectPickerBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -1,4 +1,4 @@
-package com.zzupocket.app.core
+package com.zzupocket.app
 
 import android.content.Context
 import com.zzupocket.app.data.auth.AuthRepository

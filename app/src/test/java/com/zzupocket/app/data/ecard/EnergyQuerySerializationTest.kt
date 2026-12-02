@@ -1,6 +1,6 @@
 package com.zzupocket.app.data.ecard
 
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals

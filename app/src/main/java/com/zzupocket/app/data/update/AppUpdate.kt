@@ -1,7 +1,7 @@
 package com.zzupocket.app.data.update
 
 import android.content.Context
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

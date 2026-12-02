@@ -3,7 +3,7 @@
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.AppError
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.Enrollment
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
@@ -211,7 +211,7 @@ class ScheduleViewModel : ViewModel() {
         viewModelScope.launch { observeEnrollmentYear() }
         // 学籍判定：本科教务认不认这个账号。判为"非本科"就切到研究生视图。
         viewModelScope.launch {
-            if (detectGradMode() && com.zzupocket.app.core.AppGraph.gmsScheduleSource.hasSession()) {
+            if (detectGradMode() && AppGraph.gmsScheduleSource.hasSession()) {
                 loadGmsWeek()
             }
         }
@@ -271,7 +271,7 @@ class ScheduleViewModel : ViewModel() {
     fun useGradSchedule() {
         gradProbed = true
         _state.update { it.copy(gradMode = true, error = null, gmsError = null) }
-        if (com.zzupocket.app.core.AppGraph.gmsScheduleSource.hasSession()) {
+        if (AppGraph.gmsScheduleSource.hasSession()) {
             loadGmsWeek(force = true)
         } else {
             openGmsLogin()
@@ -292,7 +292,7 @@ class ScheduleViewModel : ViewModel() {
                 android.webkit.CookieManager.getInstance()
                     .getCookie(com.zzupocket.app.data.gms.GmsScheduleSource.COOKIE_URL)
             }.getOrNull()
-            val adopted = com.zzupocket.app.core.AppGraph.gmsScheduleSource.onWebViewLogin(cookie)
+            val adopted = AppGraph.gmsScheduleSource.onWebViewLogin(cookie)
             if (!adopted) {
                 _state.update {
                     it.copy(gmsBusy = false, gmsError = "没拿到研究生系统的登录会话 —— 可能还没登录成功")

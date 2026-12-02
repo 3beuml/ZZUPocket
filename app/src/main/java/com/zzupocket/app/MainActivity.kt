@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.zzupocket.app.core.AppGraph
 import com.zzupocket.app.data.prefs.DarkMode
 import com.zzupocket.app.data.prefs.UiPrefs
 import com.zzupocket.app.reminder.ClassReminderScheduler

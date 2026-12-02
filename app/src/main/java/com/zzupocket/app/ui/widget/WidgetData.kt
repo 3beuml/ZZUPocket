@@ -1,6 +1,6 @@
 ﻿package com.zzupocket.app.ui.widget
 
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.prefs.UiPrefs
 import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.EnergySample

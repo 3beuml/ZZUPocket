@@ -46,7 +46,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.BuildConfig
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.net.HttpClients
 import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.gms.GmsProbe

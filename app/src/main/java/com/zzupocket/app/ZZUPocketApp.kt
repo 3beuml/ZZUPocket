@@ -1,7 +1,6 @@
 package com.zzupocket.app
 
 import android.app.Application
-import com.zzupocket.app.core.AppGraph
 import com.zzupocket.app.data.work.EnergySamplingWorker
 import com.zzupocket.app.reminder.ClassReminderScheduler
 import kotlinx.coroutines.CoroutineScope

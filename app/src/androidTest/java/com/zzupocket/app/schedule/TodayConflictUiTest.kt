@@ -18,7 +18,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.SemesterEntity
 import com.zzupocket.app.data.prefs.DarkMode

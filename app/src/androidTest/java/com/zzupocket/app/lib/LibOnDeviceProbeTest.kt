@@ -5,7 +5,7 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.auth.TokenStore
 import com.zzupocket.app.data.lib.LIB_CODE_NO_SESSION
 import com.zzupocket.app.data.lib.LIB_CODE_OK

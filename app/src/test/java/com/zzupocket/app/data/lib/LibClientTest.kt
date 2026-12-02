@@ -1,7 +1,7 @@
 package com.zzupocket.app.data.lib
 
 import com.zzupocket.app.core.AppError
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.LibRecordParse
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonPrimitive

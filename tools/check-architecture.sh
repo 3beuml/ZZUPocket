@@ -27,12 +27,8 @@ data_bad=$(
 )
 
 # 3) core 禁止 import domain / data / ui
-#    例外：AppGraph.kt 是手动依赖注入的组装根（composition root），其职责就是组装
-#    各层实例，必然 import data/domain。它只是暂时住在 core 包，阶段 2 会移到顶层
-#    com.zzupocket.app 或独立 di 包，届时删除此例外。
 core_bad=$(
-  grep -rnE "import com\.zzupocket\.app\.(domain|data|ui)\." "$SRC/core" 2>/dev/null \
-    | grep -v "core/AppGraph.kt" || true
+  grep -rnE "import com\.zzupocket\.app\.(domain|data|ui)\." "$SRC/core" 2>/dev/null || true
 )
 
 fail=0

@@ -1,7 +1,7 @@
 package com.zzupocket.app.ui.campus
 
 import android.util.Log
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.data.repo.RoomCacheRow
 import com.zzupocket.app.data.repo.RoomRepository

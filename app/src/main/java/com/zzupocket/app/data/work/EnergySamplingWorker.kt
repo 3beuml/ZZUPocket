@@ -8,7 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import java.util.concurrent.TimeUnit
 
 /**

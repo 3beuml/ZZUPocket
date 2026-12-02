@@ -2,7 +2,7 @@
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.db.FocusSessionEntity
 import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.data.prefs.FocusPrefs

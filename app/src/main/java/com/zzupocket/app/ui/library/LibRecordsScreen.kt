@@ -42,7 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.core.AppError
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.LibRecordRepository
 import com.zzupocket.app.domain.LibRecord
 import com.zzupocket.app.domain.LibRecordStats
