@@ -85,4 +85,38 @@ class TagChipActionTest {
             currentSubjectName(idle = false, phase = Phase.SHORT_BREAK, snapshotTagName = "高数", preselected = "英语"),
         )
     }
+
+    // ── 默认科目：一开始不该是「未分类」 ──────────────────────────────────
+    // 用户反馈：进页面默认"未分类"，每次都得手动改成自习。
+
+    @Test
+    fun `没有历史科目时默认自习`() {
+        assertEquals(DEFAULT_SUBJECT, defaultSubjectName(null))
+        assertEquals(DEFAULT_SUBJECT, defaultSubjectName(""))
+        assertEquals(DEFAULT_SUBJECT, defaultSubjectName("   "))
+    }
+
+    @Test
+    fun `有历史科目时沿用历史`() {
+        assertEquals("高数", defaultSubjectName("高数"))
+        assertEquals("高数", defaultSubjectName("  高数  "))
+    }
+
+    @Test
+    fun `继续一条没有科目的老记录时补成默认科目`() {
+        // A1 之前的老记录可能 tagName 为空，直接沿用会把"未分类"一路传下去
+        assertEquals(DEFAULT_SUBJECT, continueSubjectName(""))
+        assertEquals(DEFAULT_SUBJECT, continueSubjectName(null))
+    }
+
+    @Test
+    fun `继续一条有科目的记录时沿用原科目`() {
+        assertEquals("高数", continueSubjectName("高数"))
+    }
+
+    @Test
+    fun `默认科目就是自习且不为空`() {
+        // 钉住常量本身：改名字要显式改这条测试，不能悄悄换成"未分类"
+        assertEquals("自习", DEFAULT_SUBJECT)
+    }
 }

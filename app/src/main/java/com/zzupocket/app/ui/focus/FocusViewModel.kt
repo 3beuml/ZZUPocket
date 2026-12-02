@@ -7,7 +7,6 @@ import com.zzupocket.app.data.db.FocusSessionEntity
 import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
-import com.zzupocket.app.data.prefs.TimerPreset
 import com.zzupocket.app.data.repo.FocusRepository
 import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.Countdown
@@ -40,9 +39,12 @@ data class FocusUiState(
     val todayRecords: List<FocusRecord> = emptyList(),
     val courseCandidates: List<String> = emptyList(),
 ) {
-    /** 空闲时按设置里的时长显示，这样改完设置立刻能看到 */
+    /**
+     * 空闲态显示"不限"：A1 之后专注段是正计时（`plannedSeconds = 0`、无终点），
+     * 不再有"设置里配的时长"这种东西。计时中照旧读快照。
+     */
     val displayTotalSeconds: Int
-        get() = if (timer.idle) prefs.plannedSeconds(timer.phase) else timer.snapshot.plannedSeconds
+        get() = if (timer.idle) 0 else timer.snapshot.plannedSeconds
 }
 
 class FocusViewModel : ViewModel() {
@@ -93,9 +95,11 @@ class FocusViewModel : ViewModel() {
         viewModelScope.launch {
             // 第一次进来把四个默认标签种好（听课/自习/背单词/写代码）
             repo.ensureDefaultTags()
-            // 默认沿用上次用的标签，省一次点击
+            // 默认沿用上次用的标签，省一次点击；没有历史时默认「自习」——
+            // 学习记录这块最常记的就是自习，比留空显示"未分类"更有用
+            // （用户反馈：一开始就是"未分类"，还得手动改一次）。判定见 defaultSubjectName。
             val p = prefsStore.current()
-            if (p.lastTagName.isNotBlank()) tagName.value = p.lastTagName
+            tagName.value = defaultSubjectName(p.lastTagName)
         }
         viewModelScope.launch {
             val names = runCatching {
@@ -108,6 +112,32 @@ class FocusViewModel : ViewModel() {
     }
 
     // ── 计时操作 ────────────────────────────────────────────────────────
+
+    /**
+     * 「继续这条」：用某条既有记录的科目与地点，立刻开始一段新的。
+     *
+     * 时长追踪类产品的通用动作（Toggl 在既有条目上点播放继续、aTimeLogger 点活动即开始）：
+     * 每天同一时段去图书馆/自习室的人，最常做的就是"跟上次一样"，
+     * 却要重新选一遍科目和地点。这里直接复用。
+     *
+     * 只沿用**科目与地点**，不沿用备注/时间——新的一段是新的记录。
+     */
+    fun continueFrom(record: FocusRecord) {
+        viewModelScope.launch {
+            // 老记录可能没有科目（A1 之前的"未分类"），继续时也补成默认科目，
+            // 免得新的一段又落回未分类。判定见 continueSubjectName。
+            val name = continueSubjectName(record.tagName)
+            tagName.value = name
+            val tag = repo.ensureTag(name)
+            engine.start(
+                phase = Phase.FOCUS,
+                tagId = tag?.id,
+                tagName = tag?.name ?: name,
+                placeKind = record.placeKind,
+                placeDetail = record.placeDetail,
+            )
+        }
+    }
 
     fun start() {
         val name = tagName.value.trim()
@@ -154,12 +184,6 @@ class FocusViewModel : ViewModel() {
     fun archiveTag(id: Long) = viewModelScope.launch { repo.archiveTag(id) }
 
     // ── 设置 ────────────────────────────────────────────────────────────
-
-    fun applyPreset(preset: TimerPreset) = viewModelScope.launch { prefsStore.setPreset(preset) }
-
-    fun saveDurations(focus: Int, short: Int, long: Int, every: Int) = viewModelScope.launch {
-        prefsStore.setDurations(focus, short, long, every)
-    }
 
     fun setVibrateOnDone(enabled: Boolean) = viewModelScope.launch {
         prefsStore.setVibrateOnDone(enabled)
