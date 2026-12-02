@@ -600,7 +600,7 @@ private fun SelectedDayRecords(dayRecords: List<FocusRecord>, onEdit: (Long) -> 
         )
         if (dayRecords.isEmpty()) {
             Text(
-                text = "当天没有专注记录。",
+                text = "当天没有学习记录。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

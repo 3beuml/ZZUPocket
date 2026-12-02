@@ -162,7 +162,9 @@ class TodayTimelineTest {
         // 重构后以正计时为主，completed 基本恒为 false，数番茄会几乎恒为 0。
         // 这批只做最小修复：文案里不能再出现"番茄"。
         val text = TodayTimeline.focusSummaryText(2 * 3600 + 10 * 60)
-        assertEquals("今日专注 2 小时 10 分", text)
+        // B 批文案统一：「今日专注」→「今日学习」（模块已改名为学习记录，
+        // 首页这行说的是"今天学了多久"，用"专注"会让人以为还是番茄钟）
+        assertEquals("今日学习 2 小时 10 分", text)
         assertFalse(text!!.contains("番茄"))
     }
 }

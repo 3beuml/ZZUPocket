@@ -32,10 +32,12 @@ class PomodoroNotifications(private val context: Context) {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_TIMER,
-                "专注倒计时",
+                // 通道**显示名**可以改（用户设置绑的是 id，不是名字）；id 一个都不能动，
+                // 否则用户设过的铃声/静音会全部丢失——这个坑本项目已经踩过一次。
+                "记录计时",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "常驻的番茄钟倒计时，静音"
+                description = "常驻的学习计时通知，静音"
                 setShowBadge(false)
                 enableVibration(false)
             },
@@ -43,10 +45,10 @@ class PomodoroNotifications(private val context: Context) {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ALARM_V2,
-                "专注结束提醒",
+                "记录结束提醒",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "一段专注或休息结束时提醒（静音，靠界面与轻震提示）"
+                description = "一段学习或休息结束时提醒（静音，靠界面与轻震提示）"
                 setShowBadge(false)
                 enableVibration(false)
                 setSound(null, null)
@@ -138,15 +140,15 @@ class PomodoroNotifications(private val context: Context) {
     /** 一段走完时的提醒：可以不带前台服务，直接弹。`sound` = 本次选择「响一声」走高优先级有声通道（D11） */
     fun notifyPhaseDone(finishedPhase: Phase, next: Phase?, tagName: String, sound: Boolean = false) {
         val title = when {
-            finishedPhase == Phase.FOCUS && next == Phase.LONG_BREAK -> "长休息时间到 🍅"
-            finishedPhase == Phase.FOCUS -> "本轮专注完成 🍅"
+            finishedPhase == Phase.FOCUS && next == Phase.LONG_BREAK -> "可以长休息了"
+            finishedPhase == Phase.FOCUS -> "这一段记完了"
             else -> "休息结束，继续加油"
         }
         val body = buildString {
             if (tagName.isNotBlank()) append("$tagName · ")
             append(
                 when {
-                    finishedPhase == Phase.FOCUS -> "完成了本轮专注"
+                    finishedPhase == Phase.FOCUS -> "已记录本次学习时长"
                     else -> "休息结束"
                 },
             )

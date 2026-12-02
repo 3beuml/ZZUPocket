@@ -207,7 +207,7 @@ class TodayTimelineViewModel(
             kind = TimelineKind.FOCUS,
             startMin = start,
             endMin = end,
-            title = record.tagName.ifBlank { "专注" },
+            title = record.tagName.ifBlank { "学习" },
             subtitle = FocusStats.humanDuration(record.actualSeconds) +
                 if (record.completed) "" else " · 中断",
         )
@@ -293,7 +293,7 @@ fun TodayTimelineCard(
                 )
             } else if (state.entries.isEmpty()) {
                 Text(
-                    text = "今天没有课，也没有专注记录",
+                    text = "今天没有课，也没有学习记录",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -500,7 +500,7 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
                 }
                 if (entry.kind == TimelineKind.COURSE && entry.focusSeconds > 0) {
                     Text(
-                        text = "已专注 ${FocusStats.humanDuration(entry.focusSeconds)}",
+                        text = "已记录 ${FocusStats.humanDuration(entry.focusSeconds)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary,
                     )
