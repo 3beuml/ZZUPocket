@@ -6,10 +6,9 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
 /**
- * 学校 Visual SiteBuilder 模板解析。
- *
- * 官网栏目、新闻网和学术预告使用不同模板，类名及正文容器可能随校方改版而变化。
- * 列表只采用实际存在的字段；列表未给出的发布日期保持空字符串，不用活动日期冒充。
+ * 学校官网不同栏目使用不同页面模板，列表与详情的解析按公开页面结构做兼容。
+ * 模板改版时可能出现空列表或空正文；解析器只提取页面上真实存在的字段，
+ * 不把活动时间冒充发布时间。
  */
 class NewsParser internal constructor() {
 
@@ -23,7 +22,7 @@ class NewsParser internal constructor() {
         val eventPlace: String? = null,
     )
 
-    /** 通知公告的真实结构为 ul.notice-box 下独立的标题、日期节点。 */
+    /** 通知公告列表按当前公开页面结构提取独立的标题与日期节点。 */
     fun noticeList(html: String, pageUrl: String): List<NewsArticle> {
         val document = Jsoup.parse(html, pageUrl)
         return document.select("ul.notice-box li.notice-item").mapNotNull { item ->
@@ -38,8 +37,8 @@ class NewsParser internal constructor() {
     }
 
     /**
-     * 新闻网实测列表为 div.new-item > h3 a[title] 与 .new-date；li a + span 是旧式兼容模板。
-     * 只读 .new-item/.content，避免把页头、推荐阅读及页脚同文链接混入栏目。
+     * 新闻网列表按当前公开页面结构解析；旧版页面保留一条兼容回退。
+     * 只提取列表区域的标题、日期和摘要，避免把页头、推荐阅读与页脚混入栏目。
      */
     fun newsList(html: String, pageUrl: String, section: NewsSection): List<NewsArticle> {
         val document = Jsoup.parse(html, pageUrl)
@@ -66,7 +65,7 @@ class NewsParser internal constructor() {
     }
 
     /**
-     * 学术预告实测使用 li.xsyg-item 和 .xsyg-item-info-title，而非预测的首页类名。
+     * 学术预告列表按当前公开页面结构解析；旧版页面保留兼容回退。
      * 列表没有发布日期；只把明确标为活动时间的日期放入 eventDate。
      */
     fun academicList(html: String, pageUrl: String): List<NewsArticle> {
@@ -87,7 +86,7 @@ class NewsParser internal constructor() {
 
     internal fun detail(html: String, pageUrl: String): Detail {
         val document = Jsoup.parse(html, pageUrl)
-        // 两种实测详情模板标题类相同；h1/h2 是新闻站可能采用的兼容回退。
+        // 不同详情模板的标题结构略有差异，按优先级依次回退。
         val title = document.selectFirst(".notice-detail-title, h1.article-title, h2.article-title")
             ?.text().clean()
         val info = document.select(".notice-detail-info-text, .article-info, .info")
@@ -97,12 +96,12 @@ class NewsParser internal constructor() {
         val publishedAt = info.firstNotNullOfOrNull { node ->
             node.text().labelValue("发布时间").dateOrNull()
         }.orEmpty()
-        // 正文限定在 v_news_content，避免把侧边推荐和附件导航带入。
+        // 正文限定在详情正文容器，避免把侧边推荐和附件导航带入。
         val content = document.selectFirst("#vsb_content_4 .v_news_content")
             ?: document.selectFirst(".v_news_content")
             ?: document.selectFirst("#vsb_content, .notice-detail-content, .article-content")
         val body = content?.let(::readableText).orEmpty()
-        // Jsoup 的属性选择器不支持 CSS 的 `i` 大小写标志；官网固定使用小写 name。
+        // 页面可能没有描述信息；没有时退回正文首段。
         val description = document.selectFirst("meta[name=description]")?.attr("content").clean()
         val excerpt = (description.ifBlank { body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty() })
             .clip(180)

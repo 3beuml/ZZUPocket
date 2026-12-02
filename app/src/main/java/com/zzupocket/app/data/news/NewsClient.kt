@@ -53,7 +53,7 @@ class NewsClient internal constructor(
         }
     }
 
-    /** 单篇详情。URL 必须来自已解析的校内 /info/ 链接；仅供仓库内部使用。 */
+    /** 单篇详情。URL 必须来自已解析的校内文章链接；仅供仓库内部使用。 */
     internal suspend fun detail(
         url: String,
         priority: NewsRequestPriority = NewsRequestPriority.USER,

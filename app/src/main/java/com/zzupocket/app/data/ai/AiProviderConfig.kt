@@ -1,6 +1,6 @@
 package com.zzupocket.app.data.ai
 
-/** 设置页的预设；两者都走 OpenAI 兼容的 chat/completions 协议。 */
+/** 设置页的预设；两者都走 OpenAI 兼容协议。 */
 enum class AiProvider(val label: String) {
     DEEPSEEK("DeepSeek"),
     CUSTOM("自定义"),
@@ -23,7 +23,7 @@ data class AiProviderConfig(
     val configured: Boolean get() = apiKey.isNotBlank()
 
     companion object {
-        /** DeepSeek 官方根地址；请求时补 /chat/completions。 */
+        /** DeepSeek 官方根地址；具体兼容路径由客户端补全。 */
         const val DEFAULT_BASE_URL = "https://api.deepseek.com"
         const val DEFAULT_MODEL = "deepseek-chat"
     }

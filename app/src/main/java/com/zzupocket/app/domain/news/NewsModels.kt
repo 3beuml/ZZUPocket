@@ -23,7 +23,7 @@ enum class NewsCategory(val label: String) {
 }
 
 data class NewsArticle(
-    /** 来自官网 /info/{section}/{id}.htm 的稳定标识，同时用于缓存去重。 */
+    /** 来自官网文章链接的稳定标识，同时用于缓存去重。 */
     val id: String,
     val title: String,
     val url: String,

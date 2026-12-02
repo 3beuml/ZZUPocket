@@ -17,7 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class AiException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /**
- * OpenAI 兼容的 chat/completions 客户端。
+ * OpenAI 兼容的对话补全客户端。
  *
  * 隐私边界：
  *  - 使用独立 OkHttpClient，不挂日志拦截器，Key 与正文不进 logcat；
