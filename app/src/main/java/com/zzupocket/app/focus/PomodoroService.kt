@@ -2,11 +2,13 @@
 
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.zzupocket.app.MainActivity
 import com.zzupocket.app.core.AppGraph
 import com.zzupocket.app.ui.focus.SubjectPickerBus
@@ -136,8 +138,15 @@ class PomodoroService : Service() {
                         foregroundStarted = true
                     } else {
                         runCatching {
-                            NotificationManagerCompat.from(this@PomodoroService)
-                                .notify(PomodoroNotifications.NOTIF_ID_TIMER, notification)
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                                ContextCompat.checkSelfPermission(
+                                    this@PomodoroService,
+                                    android.Manifest.permission.POST_NOTIFICATIONS,
+                                ) == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                NotificationManagerCompat.from(this@PomodoroService)
+                                    .notify(PomodoroNotifications.NOTIF_ID_TIMER, notification)
+                            }
                         }
                     }
                 }
