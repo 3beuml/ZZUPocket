@@ -448,7 +448,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         },
                     )
                 }
-                // 底栏 tab（第三格选「雷达」时）
+                // 底栏 tab（第三格选「资讯雷达」时）
                 composable(Destination.NEWS.route) {
                     NewsRadarHost(
                         isTab = true,

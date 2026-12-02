@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -179,7 +180,7 @@ fun CampusScreen(
                 Entry(
                     Icons.Filled.Radar,
                     "资讯雷达",
-                    "五个公开栏目 · 关注主题与离线快照",
+                    "五个公开栏目 · 关注主题",
                     onOpenNews,
                 )
                 Entry(
@@ -247,7 +248,16 @@ fun CampusScreen(
                                 index = index,
                                 count = DockThirdSlot.entries.size,
                             ),
-                            label = { Text(dockThirdSlotLabel(slot)) },
+                            label = {
+                                Text(
+                                    text = dockThirdSlotLabel(slot),
+                                    // 411dp 宽下卡片与行内边距之后每格约 116dp：
+                                    // 比 labelLarge 小 1sp，给「资讯雷达」和选中勾留出余量。
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
                         )
                     }
                 }
