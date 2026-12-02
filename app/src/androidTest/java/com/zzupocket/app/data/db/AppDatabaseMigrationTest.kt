@@ -95,10 +95,12 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migrate11WithExistingNewsTableTo12() {
-        val databaseName = "migration-11-news-12-test.db"
-        helper.createDatabase(databaseName, 11).apply {
-            // 模拟开发机上的旧 PR v11：main 的 focus 四列 + 已经建好的 news 表。
+    fun migrateHybridV11WithNewsButNoFocusColumnsTo12() {
+        val databaseName = "migration-11-hybrid-12-test.db"
+        helper.createDatabase(databaseName, 10).apply {
+            // 模拟开发机上的 124 包：v10 基础 + 旧 PR 的 news 表，user_version 已是 11，
+            // 但没有 main v11 的 focus 四列（它基于 0.36.7）。
+            insertFocusRow(this)
             createNewsTable(this)
             execSQL(
                 "INSERT INTO news_articles " +
@@ -107,6 +109,7 @@ class AppDatabaseMigrationTest {
                     "('dev-probe', '旧资讯', 'https://example.com/a', '2026-11-24', 'NOTICE', '教务处', " +
                     "'摘要', '正文', 'OTHER', '[]', NULL, NULL, 1)",
             )
+            execSQL("PRAGMA user_version = 11")
             close()
         }
 
@@ -120,6 +123,17 @@ class AppDatabaseMigrationTest {
             db.query("SELECT title FROM news_articles WHERE id = 'dev-probe'").use { cursor ->
                 assertTrue("旧 v11 已有的资讯不能丢", cursor.moveToFirst())
                 assertEquals("旧资讯", cursor.getString(0))
+            }
+            db.query(
+                "SELECT placeKind, placeDetail, isBackfilled, pausedTotalMs, tagName " +
+                    "FROM focus_sessions",
+            ).use { cursor ->
+                assertTrue("旧专注记录在迁移后应保留", cursor.moveToFirst())
+                assertEquals("", cursor.getString(0))
+                assertEquals("", cursor.getString(1))
+                assertEquals(0, cursor.getInt(2))
+                assertEquals(0L, cursor.getLong(3))
+                assertEquals("高数", cursor.getString(4))
             }
         }
     }

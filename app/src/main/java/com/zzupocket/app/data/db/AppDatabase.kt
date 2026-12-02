@@ -360,12 +360,26 @@ abstract class AppDatabase : RoomDatabase() {
          * v12：资讯雷达本地快照。新表，不动旧数据。
          *
          * v11 在 main 上是学习记录重构（focus_sessions 加四列）；本分支的资讯表
-         * 顺延到 11→12。开发机曾装过「v11 已含 news_articles」的旧包，所以建表
-         * 用 IF NOT EXISTS：从 main v11（无表）和旧 v11（已有表）升到 v12 都不会炸。
-         * 打开雷达先读这张表，再后台刷新；正文/要点也在这里，避免每次点详情都重新抓。
+         * 顺延到 11→12。
+         *
+         * 开发机上的 124 包是「v11 + news 表、但没有 main 的四列」的混合库
+         * （它基于 0.36.7），所以这里除了建 news 表，还要按需补齐 focus 四列；
+         * 正式用户的 main v11 已经有这四列，会直接跳过。两边的建表都用
+         * IF NOT EXISTS，保证 main v11（无 news）和旧 v11（已有 news）都能升到 v12。
          */
         internal val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                val focusColumns = linkedMapOf(
+                    "placeKind" to "TEXT NOT NULL DEFAULT ''",
+                    "placeDetail" to "TEXT NOT NULL DEFAULT ''",
+                    "isBackfilled" to "INTEGER NOT NULL DEFAULT 0",
+                    "pausedTotalMs" to "INTEGER NOT NULL DEFAULT 0",
+                )
+                focusColumns.forEach { (name, ddl) ->
+                    if (!db.hasColumn("focus_sessions", name)) {
+                        db.execSQL("ALTER TABLE `focus_sessions` ADD COLUMN `$name` $ddl")
+                    }
+                }
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `news_articles` (" +
                         "`id` TEXT NOT NULL, `title` TEXT NOT NULL, `url` TEXT NOT NULL, " +
@@ -375,6 +389,17 @@ abstract class AppDatabase : RoomDatabase() {
                         "`fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
                 )
             }
+        }
+
+        /** SQLite 没有 ADD COLUMN IF NOT EXISTS，用 PRAGMA 判断（迁移里的兼容分支用）。 */
+        private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Boolean {
+            query("PRAGMA table_info(`$table`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIndex) == column) return true
+                }
+            }
+            return false
         }
 
         /**
