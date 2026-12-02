@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
-import com.zzupocket.app.data.repo.CardRepository
 import com.zzupocket.app.domain.CardStats
 import com.zzupocket.app.domain.CardSummary
 import com.zzupocket.app.domain.CardTotals
@@ -124,7 +123,7 @@ data class CardUiState(
 
 class CardViewModel : ViewModel() {
 
-    private val repo: CardRepository = AppGraph.cardRepository
+    private val repo = AppGraph.cardRepository
 
     private val _state = MutableStateFlow(CardUiState())
     val state: StateFlow<CardUiState> = _state.asStateFlow()

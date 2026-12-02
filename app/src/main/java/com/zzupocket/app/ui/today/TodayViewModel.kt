@@ -5,8 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
-import com.zzupocket.app.data.auth.AuthRepository
-import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergySample
 import com.zzupocket.app.domain.EnergyStats
@@ -62,8 +60,8 @@ private val TREND_DAY_FMT = DateTimeFormatter.ofPattern("d", Locale.getDefault()
 
 class TodayViewModel : ViewModel() {
 
-    private val auth: AuthRepository = AppGraph.authRepository
-    private val repo: ElectricityRepository = AppGraph.electricityRepository
+    private val auth = AppGraph.authRepository
+    private val repo = AppGraph.electricityRepository
 
     private val _state = MutableStateFlow(TodayUiState())
     val state: StateFlow<TodayUiState> = _state.asStateFlow()

@@ -992,7 +992,9 @@ class ScheduleRepository(
 
         private const val TAG_GRID = "ScheduleGrid"
 
-        fun courseKeyOf(semesterId: Int, courseCode: String) = "$semesterId:$courseCode"
+        /** 一门课的稳定键；格式约定在 domain（今日页靠它拼 contextRef） */
+        fun courseKeyOf(semesterId: Int, courseCode: String) =
+            com.zzupocket.app.domain.courseKeyOf(semesterId, courseCode)
 
         /**
          * 稳定主键：同一学期 + 同一门课 + 同一周 + 同一天 + 同一节 + **同一日期** = 同一节课。

@@ -2,7 +2,6 @@
 
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.prefs.UiPrefs
-import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.EnergySample
 import com.zzupocket.app.domain.EnergyStats
 import com.zzupocket.app.domain.CardStats

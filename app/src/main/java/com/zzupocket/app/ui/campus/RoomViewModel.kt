@@ -5,8 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
-import com.zzupocket.app.data.repo.RoomRepository
-import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Building
 import com.zzupocket.app.domain.Campus
 import com.zzupocket.app.domain.Period
@@ -106,8 +104,8 @@ data class RoomUiState(
 
 class RoomViewModel : ViewModel() {
 
-    private val repo: RoomRepository = AppGraph.roomRepository
-    private val scheduleRepo: ScheduleRepository = AppGraph.scheduleRepository
+    private val repo = AppGraph.roomRepository
+    private val scheduleRepo = AppGraph.scheduleRepository
 
     private val _state = MutableStateFlow(RoomUiState())
     val state: StateFlow<RoomUiState> = _state.asStateFlow()

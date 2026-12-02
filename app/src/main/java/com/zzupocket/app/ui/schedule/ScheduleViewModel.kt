@@ -8,15 +8,16 @@ import com.zzupocket.app.core.Enrollment
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.core.toUserMessage
-import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.gms.GmsScheduleMapper
 import com.zzupocket.app.data.prefs.UiPrefsStore
-import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
 import com.zzupocket.app.data.gms.GmsWeekAlign
 import com.zzupocket.app.domain.GradLesson
 import com.zzupocket.app.domain.ScheduleBlock
+import com.zzupocket.app.domain.KIND_NAME
+import com.zzupocket.app.domain.KIND_ROOM
+import com.zzupocket.app.domain.SOURCE_EAS
 import com.zzupocket.app.domain.SOURCE_GMS
 import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.conflictDisplayKey
@@ -198,8 +199,8 @@ data class ConflictDetails(
 
 class ScheduleViewModel : ViewModel() {
 
-    private val auth: AuthRepository = AppGraph.authRepository
-    private val repo: ScheduleRepository = AppGraph.scheduleRepository
+    private val auth = AppGraph.authRepository
+    private val repo = AppGraph.scheduleRepository
     private val uiPrefs: UiPrefsStore = AppGraph.uiPrefsStore
 
     private val _state = MutableStateFlow(ScheduleUiState())
@@ -717,7 +718,7 @@ cacheNoticeNeedsLogin = expired,
      */
     private suspend fun loadSemester(semester: Semester, loggedIn: Boolean, forceSync: Boolean) {
         val fetchedAt = runCatching {
-            repo.lastFetchedAt(ScheduleRepository.SOURCE_EAS, semester.id)
+            repo.lastFetchedAt(SOURCE_EAS, semester.id)
         }.getOrNull()
         val stale = com.zzupocket.app.core.SyncPolicy.shouldRefresh(
             now = System.currentTimeMillis(),
@@ -867,7 +868,7 @@ cacheNoticeNeedsLogin = expired,
                 weekConfirmed = settings.confirmed,
                 weekSource = settings.source,
                 dataFetchedAt = runCatching {
-                    repo.lastFetchedAt(ScheduleRepository.SOURCE_EAS, semester.id)
+                    repo.lastFetchedAt(SOURCE_EAS, semester.id)
                 }.getOrNull(),
                 // 传入 null = 保留现有提示（后台刷新成功清掉过期提示正是靠它）
                 cacheNotice = if (keepNotice) it.cacheNotice else cacheNotice,
@@ -1456,9 +1457,9 @@ cacheNoticeNeedsLogin = expired,
                     conflictNotice = null,
                     detailNestedPlans = nested,
                     detailOverrides = DisplayOverridesView(
-                        name = ovs.firstOrNull { it.kind == ScheduleRepository.KIND_NAME }?.value,
+                        name = ovs.firstOrNull { it.kind == KIND_NAME }?.value,
                         rooms = ovs
-                            .filter { it.kind == ScheduleRepository.KIND_ROOM && it.weekday != null && it.startUnit != null }
+                            .filter { it.kind == KIND_ROOM && it.weekday != null && it.startUnit != null }
                             .associate {
                                 "${it.weekday}|${it.startUnit}" +
                                     (it.weeks?.takeIf { w -> w.isNotBlank() }?.let { w -> "|$w" } ?: "") to it.value

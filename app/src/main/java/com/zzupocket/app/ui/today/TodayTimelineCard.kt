@@ -45,9 +45,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.core.ScheduleText
-import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.data.repo.TodayTimetable
 import com.zzupocket.app.domain.FocusStats
+import com.zzupocket.app.domain.SOURCE_PLAN
+import com.zzupocket.app.domain.courseKeyOf
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PlanColor
 import com.zzupocket.app.domain.Session
@@ -85,9 +86,11 @@ data class TodayTimelineUi(
 )
 
 class TodayTimelineViewModel(
-    private val scheduleRepo: ScheduleRepository = AppGraph.scheduleRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
+
+    /** 依赖从组装根取（不必在构造函数上暴露 data 层的类型，ui 也就不必 import Repository） */
+    private val scheduleRepo = AppGraph.scheduleRepository
 
     private val _state = MutableStateFlow(TodayTimelineUi())
     val state: StateFlow<TodayTimelineUi> = _state.asStateFlow()
@@ -133,7 +136,7 @@ class TodayTimelineViewModel(
             periods,
         )
         val customEntries = sessions
-            .filter { it.source == ScheduleRepository.SOURCE_CUSTOM }
+            .filter { it.source == SOURCE_PLAN }
             .mapNotNull { session -> courseEntry(session, periods, null, focusByRef) }
             .sortedBy { it.startMin }
         val focusEntries = records
@@ -187,7 +190,7 @@ class TodayTimelineViewModel(
         val start = TodayTimeline.minuteOfDay(startPeriod?.startText ?: session.startTime) ?: return null
         val end = TodayTimeline.minuteOfDay(endPeriod?.endText ?: session.endTime) ?: (start + 45)
         val ref = semesterId?.let {
-            "course:${ScheduleRepository.courseKeyOf(it, session.courseCode)}"
+            "course:${courseKeyOf(it, session.courseCode)}"
         }
         return TimelineEntry(
             kind = TimelineKind.COURSE,

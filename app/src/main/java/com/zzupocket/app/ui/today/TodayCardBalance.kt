@@ -27,8 +27,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.auth.AuthRepository
-import com.zzupocket.app.data.repo.CardRepository
 import com.zzupocket.app.domain.CardStats
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,8 +56,8 @@ data class TodayCardUi(
  */
 class TodayCardViewModel : ViewModel() {
 
-    private val repo: CardRepository = AppGraph.cardRepository
-    private val auth: AuthRepository = AppGraph.authRepository
+    private val repo = AppGraph.cardRepository
+    private val auth = AppGraph.authRepository
 
     private var cachedBalance: Double? = null
     private var lastBalanceAt = 0L

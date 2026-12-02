@@ -31,3 +31,11 @@ const val GRAD_SEMESTER_ID = -10_001
 const val KIND_NAME = "name"
 const val KIND_ROOM = "room"
 const val KIND_CONFLICT = "conflict"
+
+/**
+ * 一门课的稳定键：`学期ID:课程代码`。
+ *
+ * 今日页要拿它拼 `contextRef`（`course:<key>`），与专注记录关联；课表仓储落库时
+ * 也用同一个格式，两边必须一致才认得同一门课，所以它是领域约定。
+ */
+fun courseKeyOf(semesterId: Int, courseCode: String): String = "$semesterId:$courseCode"

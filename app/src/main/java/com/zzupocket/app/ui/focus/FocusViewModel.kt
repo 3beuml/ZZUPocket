@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
-import com.zzupocket.app.data.repo.FocusRepository
 import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
@@ -49,7 +48,7 @@ class FocusViewModel : ViewModel() {
 
     private val engine: PomodoroEngine = AppGraph.pomodoroEngine
     private val prefsStore: FocusPrefsStore = AppGraph.focusPrefsStore
-    private val repo: FocusRepository = AppGraph.focusRepository
+    private val repo = AppGraph.focusRepository
     private val scheduleRepo = AppGraph.scheduleRepository
 
     private val tagName = MutableStateFlow("")

@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.prefs.UiPrefs
-import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergySample
 import com.zzupocket.app.domain.EnergyStats
@@ -163,7 +162,7 @@ data class ElectricityUiState(
 
 class ElectricityViewModel : ViewModel() {
 
-    private val repo: ElectricityRepository = AppGraph.electricityRepository
+    private val repo = AppGraph.electricityRepository
     private val prefsStore = AppGraph.uiPrefsStore
 
     private val _state = MutableStateFlow(ElectricityUiState())
