@@ -88,8 +88,15 @@ class PomodoroEngine(
         }
     }
 
-    /** 给前台服务用（非挂起，通知里要显示轮次） */
-    fun longBreakEvery(): Int = cachedPrefs.longBreakEvery
+    /**
+     * 给前台服务用（非挂起，通知里要显示轮次）。
+     *
+     * A1 删掉了「长休间隔」这个用户设置（它是番茄循环的配置项），但阶段机本身
+     * 还留着——到点进休息（`AfterEnd.BREAK`）仍是可达路径。所以这里返回原默认值
+     * 4，作为**固定的内部节奏**，不再可配。等 A1b 把阶段机整体删掉时，这个方法和
+     * `PomodoroFlow` 一起消失。
+     */
+    fun longBreakEvery(): Int = LONG_BREAK_EVERY
 
     fun prefsSnapshot(): FocusPrefs = cachedPrefs
 
@@ -216,7 +223,7 @@ class PomodoroEngine(
                 actualSeconds = PomodoroClock.elapsedSeconds(s, nowMs),
                 completed = false,
             )
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
             beginPhase(
                 plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound,
                 plannedSeconds = if (plan.next.isBreak) softCapMinutes(plan.next) else 0,
@@ -240,7 +247,7 @@ class PomodoroEngine(
             val actual = PomodoroClock.elapsedSeconds(s, nowMs)
             repo.finishSession(s.sessionId, nowMs, actual, completed = false)
             _events.tryEmit(PhaseEvent(s.phase, completed = false, next = null))
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
             goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
         }
     }
@@ -290,7 +297,7 @@ class PomodoroEngine(
                 completed = false,
                 pausedTotalMs = s.pausedTotalMs,
             )
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
             beginPhase(
                 Phase.FOCUS, s.tagId, s.tagName, s.contextRef, plan.nextRound,
                 plannedSeconds = 0, endless = true, afterEnd = AfterEnd.HOLD,
@@ -360,7 +367,7 @@ class PomodoroEngine(
         if (s.idle) return
         scope.launch {
             repo.deleteSession(s.sessionId)
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
             goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
         }
     }
@@ -378,7 +385,7 @@ class PomodoroEngine(
                 completed = false,
                 pausedTotalMs = s.pausedTotalMs,
             )
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
             goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
         }
     }
@@ -403,7 +410,7 @@ class PomodoroEngine(
         tagName: String,
         contextRef: String,
         round: Int,
-        plannedSeconds: Int = cachedPrefs.plannedSeconds(phase),
+        plannedSeconds: Int = softCapMinutes(phase),
         endless: Boolean = plannedSeconds <= 0,
         afterEnd: AfterEnd = AfterEnd.HOLD,
         placeKind: String = "",
@@ -491,7 +498,8 @@ class PomodoroEngine(
         tagName: String,
         contextRef: String,
     ): TimerUi {
-        val planned = cachedPrefs.plannedSeconds(Phase.FOCUS)
+        // 空闲态下一段永远是专注（不限时），按钮/圆盘按 0 显示"不限"
+        val planned = 0
         return TimerUi(
             snapshot = idleTimerSnapshot(
                 plannedSeconds = planned,
@@ -554,7 +562,7 @@ class PomodoroEngine(
             if (cachedPrefs.vibrateOnDone) {
                 notifier.vibrateOnce()
             }
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
+            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
             // 休息已自动开始，完成通知不再挂"开始下一段"的按钮
             _events.tryEmit(PhaseEvent(s.phase, completed = true, next = null))
             notifier.notifyPhaseDone(s.phase, null, s.tagName, sound = s.endAlertSound)
@@ -593,5 +601,11 @@ class PomodoroEngine(
     private companion object {
         const val TICK_MS = 500L
         const val FORGOT_STOP_THRESHOLD_MS = 6 * 60 * 60 * 1000L
+
+        /**
+         * 长休息节奏：A1 之后不再是用户设置，固定为"每 4 段专注进一次长休息"。
+         * 这是番茄工作法的原版节奏，也是本项目一直以来的默认值。
+         */
+        const val LONG_BREAK_EVERY = 4
     }
 }
