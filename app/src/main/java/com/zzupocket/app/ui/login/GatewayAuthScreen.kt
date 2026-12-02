@@ -31,6 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -251,6 +252,19 @@ fun GatewayAuthScreen(
     // 成功后关闭并重新探测——此时设备信任已由网关标记，原生请求直接恢复。
     if (showWebView) {
         BackHandler(enabled = true) { showWebView = false }
+        // 网页认证完成（webViewDone 变 true）后，探测教务是否已恢复可达；
+        // 用 LaunchedEffect 而不是在 composition 里直接 launch，避免组合回滚时泄漏协程。
+        LaunchedEffect(webViewDone) {
+            if (webViewDone) {
+                probe = vm.probe()
+                message = if (probe == NoxGatewayClient.GatewayProbe.OPEN) {
+                    "网页认证生效：教务已恢复可达，回课表/空教室刷新即可"
+                } else {
+                    "网页认证已提交，但教务仍未可达（网络波动，稍后再点「检测」）"
+                }
+                showWebView = false
+            }
+        }
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -275,15 +289,6 @@ fun GatewayAuthScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                scope.launch {
-                    probe = vm.probe()
-                    message = if (probe == NoxGatewayClient.GatewayProbe.OPEN) {
-                        "网页认证生效：教务已恢复可达，回课表/空教室刷新即可"
-                    } else {
-                        "网页认证已提交，但教务仍未可达（网络波动，稍后再点「检测」）"
-                    }
-                    showWebView = false
                 }
             } else {
                 AndroidView(

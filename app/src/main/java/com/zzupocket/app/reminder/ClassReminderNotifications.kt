@@ -3,12 +3,16 @@ package com.zzupocket.app.reminder
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.zzupocket.app.MainActivity
 import com.zzupocket.app.R
 
@@ -40,6 +44,13 @@ class ClassReminderNotifications(private val context: Context) {
     fun notify(plan: ClassReminderPlan, nowMillis: Long): Boolean {
         val manager = NotificationManagerCompat.from(context)
         // 提前自查：无通知权限、或本渠道被用户关掉时，notify 不会显示，别误判成成功
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "通知未发出：无 POST_NOTIFICATIONS 权限 · $nowMillis")
+            return false
+        }
         if (!manager.areNotificationsEnabled()) {
             Log.w(TAG, "通知未发出：全局通知权限关闭 · $nowMillis")
             return false
@@ -84,6 +95,13 @@ class ClassReminderNotifications(private val context: Context) {
     /** 自检用：发一条固定文案的测试通知，验证通知渠道与权限是否正常 */
     fun notifyTest() {
         ensureChannel()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "通知未发出：无 POST_NOTIFICATIONS 权限")
+            return
+        }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_class)
             .setContentTitle("课程提醒测试")
