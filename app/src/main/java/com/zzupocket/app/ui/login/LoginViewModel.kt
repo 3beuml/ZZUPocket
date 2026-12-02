@@ -3,10 +3,10 @@ package com.zzupocket.app.ui.login
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.domain.LoginStep
+import com.zzupocket.app.domain.MfaChallenge
 import com.zzupocket.app.core.LoginInput
 import com.zzupocket.app.core.toUserMessage
-import com.zzupocket.app.data.auth.AuthRepository
-import com.zzupocket.app.data.auth.CasClient
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,13 +38,13 @@ data class LoginUiState(
 
 class LoginViewModel : ViewModel() {
 
-    private val auth: AuthRepository = AppGraph.authRepository
+    private val auth = AppGraph.authRepository
 
     private val _state = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
     /** 短信步骤需要复用账密，只存在内存里，不落盘 */
-    private var challenge: CasClient.MfaChallenge? = null
+    private var challenge: MfaChallenge? = null
     private var pendingAccount: String = ""
     private var pendingPassword: String = ""
     private var cooldownJob: Job? = null
@@ -106,7 +106,7 @@ class LoginViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 when (val step = auth.beginLogin(pendingAccount, pendingPassword)) {
-                    is AuthRepository.LoginStep.NeedSms -> {
+                    is LoginStep.NeedSms -> {
                         challenge = step.challenge
                         markSmsSent()
                         _state.update {
@@ -118,7 +118,7 @@ class LoginViewModel : ViewModel() {
                             )
                         }
                     }
-                    is AuthRepository.LoginStep.Success -> {
+                    is LoginStep.Success -> {
                         finishLogin()
                     }
                 }

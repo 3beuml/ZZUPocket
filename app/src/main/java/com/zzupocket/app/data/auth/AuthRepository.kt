@@ -3,6 +3,9 @@ package com.zzupocket.app.data.auth
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.crypto.Crypto
 import com.zzupocket.app.data.ecard.EcardClient
+import com.zzupocket.app.domain.LoginStep
+import com.zzupocket.app.domain.MfaChallenge
+import com.zzupocket.app.domain.TokenStatus
 
 /**
  * 认证中枢：统一管理 CAS 与一卡通两套令牌的生命周期。
@@ -21,18 +24,6 @@ class AuthRepository(
     private val ecard: EcardClient,
 ) {
 
-    sealed interface LoginStep {
-        data class Success(val account: String) : LoginStep
-        data class NeedSms(val challenge: CasClient.MfaChallenge) : LoginStep
-    }
-
-    data class TokenStatus(
-        val loggedIn: Boolean,
-        val casExpiresAt: Long?,
-        val lastLoginAt: Long,
-        val ecardTokenAt: Long,
-        val account: String?,
-    )
 
     // ── CAS 令牌 ──────────────────────────────────────────────────────
 
@@ -97,14 +88,14 @@ class AuthRepository(
         return persist(cas.login(account, password, mfaState = detect.state), account, password)
     }
 
-    suspend fun resendSmsCode(challenge: CasClient.MfaChallenge) {
+    suspend fun resendSmsCode(challenge: MfaChallenge) {
         cas.sendSmsCode(challenge)
     }
 
     suspend fun submitSmsCode(
         account: String,
         password: String,
-        challenge: CasClient.MfaChallenge,
+        challenge: MfaChallenge,
         code: String,
     ): LoginStep.Success {
         cas.verifySmsCode(challenge, code)

@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.auth
 
 import com.zzupocket.app.core.AppError
+import com.zzupocket.app.domain.MfaChallenge
 import com.zzupocket.app.core.crypto.Crypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,12 +60,6 @@ class CasClient(
     private data class MfaVerifyData(val status: Int = -1, val result: String? = null)
 
     data class LoginResult(val userToken: String, val refreshToken: String)
-
-    data class MfaChallenge(
-        val state: String,
-        val gid: String,
-        val attestBaseUrl: String,
-    )
 
     /**
      * /mfa/detect 的结果。

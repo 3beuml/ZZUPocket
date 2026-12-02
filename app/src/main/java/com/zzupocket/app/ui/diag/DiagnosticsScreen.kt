@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.domain.TokenStatus
 import com.zzupocket.app.core.net.HttpClients
 import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.gms.GmsProbe
@@ -77,7 +78,7 @@ private val FULL_FMT = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
 private const val SHOW_PROBES_IN_RELEASE = false
 
 data class DiagState(
-    val status: AuthRepository.TokenStatus? = null,
+    val status: TokenStatus? = null,
     val lightRoomId: String = "",
     val acRoomId: String = "",
     val readingCount: Int = 0,
