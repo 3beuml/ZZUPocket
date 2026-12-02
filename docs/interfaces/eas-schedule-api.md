@@ -3,7 +3,7 @@
 > 来源：2026-09 的接口核查与 ZZU.Py 协议对齐打底；2026-10-25 排查 issue #7（东校区课表缺课）时
 > 用真实会话 + 学校两端页面（PC 课表 / 豫见郑大「教学管理平台」H5）逐格比对取证补充。
 > 本文与 `app/src/main/java/com/zzupocket/app/data/eas/EasClient.kt` 一一对应；
-> 研究生走另一套系统（gmsstu），见 `docs/gms-schedule-api.md`。
+> 研究生走另一套系统（gmsstu），见 `gms-schedule-api.md`（同目录）。
 > ⚠️ 所有结论随时可能被校方改版推翻；与代码冲突时以代码为准。
 
 ## 一、鉴权
@@ -152,7 +152,7 @@ PC 端课表页（`/student/for-std/course-table`）不走 micro-server，全部
 2. 同格多门课（实验常与理论同时段）：周网格按实际重叠节次显示「课程冲突（甲…/乙…）」占位。
    点块后在原课程详情顶部查看所有冲突课程，可按周选择显示其中一门或恢复占位；
    选择保存在本地显示覆盖表，刷新不覆盖；首页时间轴复用同一份逐周选择，未处理时合并提示冲突。
-   详见 [冲突课表显示](../schedule-conflicts.md)。
+   详见 [冲突课表显示](../design/schedule-conflicts.md)。
 3. 教室名自带楼栋前缀且可能**无分隔符**（如 `物理馆X101`）→ `tidyPlace` 前缀去重失效，
    楼名显示两遍（issue #6）——已修复（前缀剥离，仅非数字结尾楼名）。
 4. `state`（未完成/已结束）的语义未使用；改版时先看 logcat `ScheduleRaw`。
