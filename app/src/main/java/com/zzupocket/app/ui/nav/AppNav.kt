@@ -93,7 +93,10 @@ enum class Destination(
 ) {
     TODAY(AppRoutes.TODAY, "首页", Icons.Filled.Today, Icons.Outlined.Today),
     SCHEDULE(AppRoutes.SCHEDULE, "课表", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
-    FOCUS(AppRoutes.FOCUS, "专注", Icons.Filled.Timer, Icons.Outlined.Timer),
+    // 模块名已从「专注」改成「学习记录」：番茄钟那套配置删掉之后，这一格记的是
+    // "什么时候、在哪儿、学了多久"，叫"专注"会让人以为还是番茄钟。底栏只有两个字的位置，
+    // 用「记录」。
+    FOCUS(AppRoutes.FOCUS, "记录", Icons.Filled.Timer, Icons.Outlined.Timer),
     CAMPUS(AppRoutes.CAMPUS, "更多", Icons.Filled.Apps, Icons.Outlined.Apps),
 }
 

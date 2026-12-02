@@ -1,4 +1,4 @@
-package com.zzupocket.app.ui.focus
+﻿package com.zzupocket.app.ui.focus
 
 import android.Manifest
 import android.content.Intent
@@ -323,7 +323,7 @@ fun FocusScreen(
             // 首日冷启动引导（空态）：一句话讲清"坐下就能开始"
             if (ui.timer.idle && ui.todayRecords.isEmpty()) {
                 Text(
-                    text = "坐下就能开始：点「开始专注」直接计时（不限时），科目和地点随时可改。",
+                    text = "坐下就能开始：点「开始记录」直接计时（不限时），科目和地点随时可改。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -746,7 +746,7 @@ private fun TimerDial(ui: FocusUiState) {
             if (ui.timer.snapshot.focusRound > 0 && !ui.timer.endless) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "长休息前已专注 ${ui.timer.snapshot.focusRound % LONG_BREAK_EVERY}" +
+                    text = "长休息前已记录 ${ui.timer.snapshot.focusRound % LONG_BREAK_EVERY}" +
                         "/$LONG_BREAK_EVERY 个",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -770,7 +770,7 @@ private fun Controls(
     // 「开始专注」；第二个分支只是防御性兜底，正常永远走不到。
     // 休息中走的是「继续学习」→ resumeFromBreak()，不经过空闲态。
     val label = when {
-        idle && ui.timer.phase == Phase.FOCUS -> "开始专注"
+        idle && ui.timer.phase == Phase.FOCUS -> "开始记录"
         idle -> "开始${ui.timer.phase.label}"
         inBreak -> "继续学习"
         ui.timer.paused -> "继续"
@@ -1252,7 +1252,7 @@ private fun TagSection(
         }
         if (!chipsEnabled) {
             Text(
-                text = "休息中不能换科目，点「继续学习」回到专注后可选。",
+                text = "休息中不能换科目，点「继续学习」回到学习状态后可选。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1342,7 +1342,7 @@ private fun TagManageDialog(
             title = { Text("删除标签「${tag.name}」？") },
             text = {
                 Text(
-                    text = "以后不再出现在选择列表里。已经记下的专注记录不受影响，" +
+                    text = "以后不再出现在选择列表里。已经记下的学习记录不受影响，" +
                         "那些记录里还会显示这个名字。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -1721,7 +1721,7 @@ private fun ManualRecordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("补录专注") },
+        title = { Text("补录学习") },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -1766,7 +1766,7 @@ private fun ManualRecordDialog(
                     )
                 }
                 Text(
-                    text = "会记成一条已完成的专注。标签用当前选中的那个。",
+                    text = "会记成一条已完成的学习。科目用当前选中的那个。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

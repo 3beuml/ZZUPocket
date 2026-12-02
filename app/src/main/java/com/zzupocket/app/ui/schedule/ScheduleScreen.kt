@@ -1667,7 +1667,9 @@ private fun CourseFocusSection(course: Course, onStartFocus: () -> Unit) {
         DetailRow("每周课时", FocusStats.humanDuration(plannedMinutes * 60))
     }
     DetailRow(
-        "番茄钟累计",
+        // 「番茄钟累计」→「学习时长」：番茄钟那套配置已经删了，这里统计的是
+        // 这门课累计记下的学习时长（含课内和课后），叫番茄钟已经不准确
+        "学习时长",
         if (focusedSeconds > 0) FocusStats.humanDuration(focusedSeconds) else "还没有记录",
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1684,7 +1686,7 @@ private fun CourseFocusSection(course: Course, onStartFocus: () -> Unit) {
         }) {
             Icon(Icons.Filled.PlayArrow, contentDescription = null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("开始专注（标签：${course.nameZh}）")
+            Text("开始记录（科目：${course.nameZh}）")
         }
     }
 }

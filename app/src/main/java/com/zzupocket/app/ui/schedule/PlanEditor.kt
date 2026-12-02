@@ -342,7 +342,7 @@ fun PlanEditDialog(
                     TextButton(onClick = { onStartFocus(initial) }) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("开始专注（标签用「${initial.name}」）")
+                        Text("开始记录（科目用「${initial.name}」）")
                     }
                 }
             }

@@ -196,7 +196,7 @@ object TodayTimeline {
      * 的事（A2）。抽成纯函数是为了能钉住"不再回到番茄口径"的回归。
      */
     fun focusSummaryText(seconds: Int): String? =
-        if (seconds <= 0) null else "今日专注 ${FocusStats.humanDuration(seconds)}"
+        if (seconds <= 0) null else "今日学习 ${FocusStats.humanDuration(seconds)}"
 
     /** "08:00" / "8:00" → 480；解析不了返回 null */
     fun minuteOfDay(text: String?): Int? {

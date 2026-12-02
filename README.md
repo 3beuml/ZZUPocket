@@ -21,7 +21,8 @@
   课程总览、自定义课表背景图（含模糊与浓淡调节）、格子内容与密度可调
 - **今天**：一条时间轴看"我这一天长什么样"——上课、已完成的专注；冲突提示沿用课表按周显示选择；外加宿舍电量、校园卡余额与今日消费
 - **课程提醒**：上课前若干分钟弹一条通知（默认 15 分钟、可在表盘或输入框精确设定 1–60 分钟）；只在本机课表缓存上算，不联网、无常驻服务。入口在「更多 → 学习空间 → 课程提醒」
-- **专注（番茄钟）**：计时引擎 + 前台服务 + 常驻通知，标签管理，周 / 月 / 年统计与热力图
+- **学习记录**：正计时记录学习时长 + 前台服务 + 常驻通知；科目与地点可中途切换，
+  记录可补录、编辑、拆分、合并、撤销、导出 CSV；周 / 月 / 年统计与热力图
 - **教室占用**：按楼筛选，每间教室哪几节有课（数据来自教务系统）
 
 **生活**
@@ -242,12 +243,12 @@ app/src/main/java/com/zzupocket/app/
 │   ├── ecard/       一卡通（电费、校园卡流水）
 │   ├── lib/         图书馆（WebView 会话与探测）
 │   ├── db/          Room 实体与 DAO
-│   ├── prefs/       DataStore（界面偏好、专注偏好、登录冷却）+ 加密令牌
+│   ├── prefs/       DataStore（界面偏好、学习记录偏好、登录冷却）+ 加密令牌
 │   ├── room/        宿舍楼房间表（assets/rooms.json）
 │   ├── repo/        Repository：把接口与本地库缝在一起
 │   └── work/        定时采样电量（WorkManager）
-├── domain/          纯数据模型与统计口径（课表、用电、专注、校园卡、周次对齐）
-├── focus/           番茄钟引擎、通知、前台服务
+├── domain/          纯数据模型与统计口径（课表、用电、学习记录、校园卡、周次对齐）
+├── focus/           学习记录计时引擎、通知、前台服务
 ├── reminder/        课程提醒：下一节课计算、通知、AlarmManager 幕后唤醒与重排
 └── ui/              Compose 界面：today / schedule / focus / campus / library /
                      widget（桌面小组件）/ login / about / diag / theme / nav
@@ -264,8 +265,8 @@ tools/               开发脚本（如按真机几何生成小组件预览图�
 | 语言 / UI | Kotlin 2.0 + Jetpack Compose + Material 3（含 Material You 动态取色与 8 套预设配色） |
 | 依赖注入 | **手写**（`core/AppGraph.kt`）—— 依赖不多，P1 最大的风险是接口协议而不是 DI |
 | 网络 | OkHttp + kotlinx.serialization（**不用 Retrofit**：接口少，且 CAS 登录的 POST 参数走 query string，裸 OkHttp 更直接） |
-| 本地存储 | Room（课表 / 专注 / 电量采样 / 流水）、DataStore（偏好）、EncryptedSharedPreferences + Tink（令牌） |
-| 后台 | WorkManager（每 4 小时采样一次电量）+ 前台服务（番茄钟）+ AlarmManager（小组件在上下课时刻刷新） |
+| 本地存储 | Room（课表 / 学习记录 / 电量采样 / 流水）、DataStore（偏好）、EncryptedSharedPreferences + Tink（令牌） |
+| 后台 | WorkManager（每 4 小时采样一次电量）+ 前台服务（学习记录计时）+ AlarmManager（小组件在上下课时刻刷新） |
 | 桌面小组件 | AppWidgetProvider + RemoteViews + XML（**不用 Glance**，理由见 `docs/design/UI与登录设计.md` §2.6） |
 | 后端 | **没有**。不经过任何自建中转服务器，账号凭据与数据只在设备和学校系统之间流动 |
 
