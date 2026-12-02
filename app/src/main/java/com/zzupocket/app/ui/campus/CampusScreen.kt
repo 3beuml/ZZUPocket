@@ -22,7 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.SettingsInputAntenna
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.EventSeat
@@ -31,6 +31,9 @@ import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.SettingsInputAntenna
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -42,6 +45,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,6 +70,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.AppVersion
+import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UpdatePhase
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.components.DescriptionText
@@ -87,10 +94,14 @@ fun CampusScreen(
     onOpenCard: () -> Unit = {},
     onOpenRooms: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    /** 「更多」里的固定入口：资讯雷达 / 学习记录。底栏第三格怎么选都不影响它们。 */
+    onOpenNews: () -> Unit = {},
+    onOpenFocus: () -> Unit = {},
+    onOpenClassReminder: () -> Unit = {},
+    onOpenAiProvider: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenWidgetSettings: () -> Unit = {},
-    onOpenClassReminder: () -> Unit = {},
 ) {
     var loggedIn by remember { mutableStateOf(AppGraph.authRepository.isLoggedIn()) }
     // 从登录页返回时重新读一次：这一页没有自己的 ViewModel，否则会一直显示"登录 / 切换账号"
@@ -141,6 +152,12 @@ fun CampusScreen(
                     "学校统一身份验证的状态与手动处理",
                     onOpenGateway,
                 )
+                Entry(
+                    Icons.Filled.AutoAwesome,
+                    "AI 提供商",
+                    "资讯摘要 · DeepSeek 或兼容接口",
+                    onOpenAiProvider,
+                )
             }
 
             GroupTitle("学习空间")
@@ -156,6 +173,20 @@ fun CampusScreen(
                         "上课前弹一条通知（默认关）"
                     },
                     onOpenClassReminder,
+                )
+                // 这两个入口不随底栏设置消失：底栏第三格选「隐藏」时，它们就是唯二的
+                // 固定门。从「更多」进入是普通压栈，返回回到这里，不改变底栏选中态。
+                Entry(
+                    Icons.Filled.Radar,
+                    "资讯雷达",
+                    "五个公开栏目 · 关注主题与离线快照",
+                    onOpenNews,
+                )
+                Entry(
+                    Icons.Filled.Timer,
+                    "学习记录",
+                    "学习时长与统计",
+                    onOpenFocus,
                 )
             }
 
@@ -190,23 +221,36 @@ fun CampusScreen(
                     },
                 )
                 ListItem(
-                    headlineContent = { Text("底栏显示「记录」") },
-                    // 学习记录页只有底栏这一个入口：关掉之后就真的进不去了。说明必须写出来，
-                    // 否则用户会以为是"藏起来了"，找不到别的地方进。
+                    headlineContent = { Text("底栏第三格") },
                     supportingContent = if (prefs.showDescriptions) {
-                        { DescriptionText("关闭后底栏不再显示「记录」，学习记录页也没有别的入口") }
+                        {
+                            DescriptionText(
+                                "记录 / 资讯雷达 / 不显示；两者的入口在「更多」里始终保留",
+                            )
+                        }
                     } else {
                         null
                     },
-                    trailingContent = {
-                        Switch(
-                            checked = prefs.showFocusInDock,
-                            onCheckedChange = {
-                                scope.launch { AppGraph.uiPrefsStore.setShowFocusInDock(it) }
-                            },
-                        )
-                    },
                 )
+                SingleChoiceSegmentedButtonRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                ) {
+                    DockThirdSlot.entries.forEachIndexed { index, slot ->
+                        SegmentedButton(
+                            selected = prefs.dockThirdSlot == slot,
+                            onClick = {
+                                scope.launch { AppGraph.uiPrefsStore.setDockThirdSlot(slot) }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = DockThirdSlot.entries.size,
+                            ),
+                            label = { Text(dockThirdSlotLabel(slot)) },
+                        )
+                    }
+                }
             }
 
             GroupTitle("小组件")
@@ -250,6 +294,13 @@ fun CampusScreen(
             },
         )
     }
+}
+
+/** 分段按钮的短标签：与底栏 tab 文案对齐（记录 / 资讯雷达），第三项是隐藏 */
+private fun dockThirdSlotLabel(slot: DockThirdSlot): String = when (slot) {
+    DockThirdSlot.FOCUS -> "记录"
+    DockThirdSlot.NEWS -> "资讯雷达"
+    DockThirdSlot.NONE -> "隐藏"
 }
 
 @Composable
