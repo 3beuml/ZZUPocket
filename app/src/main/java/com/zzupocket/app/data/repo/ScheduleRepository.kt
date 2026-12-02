@@ -890,13 +890,16 @@ class ScheduleRepository(
     }
 
     companion object {
-        const val SOURCE_EAS = "eas"
-        const val SOURCE_CUSTOM = "custom"
+        /** 本科教务来源名；约定本体在 domain（见 `ScheduleSources.kt`），这里保留转发避免调用点大改 */
+        const val SOURCE_EAS = com.zzupocket.app.domain.SOURCE_EAS
+
+        /** 自定义日程来源名（与 domain.SOURCE_PLAN 同一个值） */
+        const val SOURCE_CUSTOM = com.zzupocket.app.domain.SOURCE_PLAN
 
         /** 显示覆盖的类型：课程名（整门课）/ 教室（单时段）/ 冲突显示选择 */
-        const val KIND_NAME = "name"
-        const val KIND_ROOM = "room"
-        const val KIND_CONFLICT = "conflict"
+        const val KIND_NAME = com.zzupocket.app.domain.KIND_NAME
+        const val KIND_ROOM = com.zzupocket.app.domain.KIND_ROOM
+        const val KIND_CONFLICT = com.zzupocket.app.domain.KIND_CONFLICT
 
         internal fun readConflictDisplayChoices(rows: List<DisplayOverrideEntity>): List<ConflictDisplayChoice> =
             rows.filter { it.kind == KIND_CONFLICT }.mapNotNull { row ->
@@ -985,7 +988,7 @@ class ScheduleRepository(
          * 纯启发式——只用于面板标注与补全跳过判定；分批管线落库的都是
          * "完整才落库"的结果。
          */
-        const val SNAPSHOT_COMPLETE_MIN_ROOMS = 100
+        const val SNAPSHOT_COMPLETE_MIN_ROOMS = com.zzupocket.app.domain.ROOM_SNAPSHOT_COMPLETE_MIN_ROOMS
 
         private const val TAG_GRID = "ScheduleGrid"
 

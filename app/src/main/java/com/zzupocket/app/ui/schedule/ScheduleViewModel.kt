@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.ui.schedule
+package com.zzupocket.app.ui.schedule
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,14 +10,15 @@ import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.gms.GmsScheduleMapper
-import com.zzupocket.app.data.gms.GmsScheduleSource
-import com.zzupocket.app.data.gms.GmsWeekAlign
-import com.zzupocket.app.data.gms.GradLesson
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
+import com.zzupocket.app.data.gms.GmsWeekAlign
+import com.zzupocket.app.domain.GradLesson
 import com.zzupocket.app.domain.ScheduleBlock
+import com.zzupocket.app.domain.SOURCE_GMS
+import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.conflictDisplayKey
 import com.zzupocket.app.domain.isNestablePlan
 import com.zzupocket.app.domain.scheduleBlocks
@@ -192,7 +193,7 @@ data class ConflictDetails(
 ) {
     val weeks: List<Int> get() = matchingBlocks.map { it.weekIndex }.distinct().sorted()
     val editable: Boolean
-        get() = block.sessions.none { it.source == GmsScheduleSource.SOURCE } || !block.scopeKey.isNullOrBlank()
+        get() = block.sessions.none { it.source == SOURCE_GMS } || !block.scopeKey.isNullOrBlank()
 }
 
 class ScheduleViewModel : ViewModel() {
@@ -247,7 +248,7 @@ class ScheduleViewModel : ViewModel() {
             val hasSession = runCatching { AppGraph.gmsScheduleSource.hasSession() }.getOrDefault(false)
             val hasCache = runCatching {
                 repo.cachedSessionCount(
-                    com.zzupocket.app.data.gms.GmsScheduleSource.SOURCE,
+                    SOURCE_GMS,
                     com.zzupocket.app.data.gms.GmsScheduleMapper.GRAD_SEMESTER_ID,
                 ) > 0
             }.getOrDefault(false)
@@ -347,7 +348,7 @@ class ScheduleViewModel : ViewModel() {
         val courses = runCatching { repo.courses(GmsScheduleMapper.GRAD_SEMESTER_ID) }
             .getOrDefault(emptyList())
         val choices = repo.conflictDisplayChoices(GmsScheduleMapper.GRAD_SEMESTER_ID)
-        val scope = repo.timetableScope(GmsScheduleSource.SOURCE, GmsScheduleMapper.GRAD_SEMESTER_ID)
+        val scope = repo.timetableScope(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
         val periods = _state.value.periods.ifEmpty { GmsScheduleMapper.defaultPeriods() }
         val start = settings.weekOneStart
         val week = start?.let { WeekMath.weekIndexAt(it, today) }
@@ -399,10 +400,10 @@ class ScheduleViewModel : ViewModel() {
         gmsJob = viewModelScope.launch {
             // ① 有缓存就先渲染（秒开、断网也能看），再决定要不要联网
             val cached = runCatching {
-                repo.cachedSessions(GmsScheduleSource.SOURCE, GmsScheduleMapper.GRAD_SEMESTER_ID)
+                repo.cachedSessions(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
             }.getOrDefault(emptyList())
             val fetchedAt = runCatching {
-                repo.lastFetchedAt(GmsScheduleSource.SOURCE, GmsScheduleMapper.GRAD_SEMESTER_ID)
+                repo.lastFetchedAt(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
             }.getOrNull()
             if (cached.isNotEmpty()) {
                 publishGmsFromCache(cached, fetchedAt)
@@ -512,7 +513,7 @@ class ScheduleViewModel : ViewModel() {
                 // 顺手落库（0.31.8 只写不读：读路径等周次验证通过后再接，所以对界面零影响）
                 runCatching {
                     repo.saveTimetable(
-                        source = com.zzupocket.app.data.gms.GmsScheduleSource.SOURCE,
+                        source = SOURCE_GMS,
                         semesterId = GmsScheduleMapper.GRAD_SEMESTER_ID,
                         sessions = sessions,
                         courses = courses,
@@ -558,7 +559,7 @@ cacheNoticeNeedsLogin = expired,
                 // 记一次失败原因：将来要能说清是会话过期还是教务不可用
                 runCatching {
                     repo.markSyncError(
-                        com.zzupocket.app.data.gms.GmsScheduleSource.SOURCE,
+                        SOURCE_GMS,
                         GmsScheduleMapper.GRAD_SEMESTER_ID,
                         msg,
                     )
@@ -1053,7 +1054,7 @@ cacheNoticeNeedsLogin = expired,
 
     /** 点课程块：自定义日程开编辑框，教务课程开详情 */
     fun onSessionClick(session: Session) {
-        if (session.source == ScheduleRepository.SOURCE_CUSTOM) {
+        if (session.source == SOURCE_PLAN) {
             openPlanEditor(_state.value.plans.firstOrNull { it.code == session.courseCode })
         } else {
             val pool = if (session.semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID) {
@@ -1116,7 +1117,7 @@ cacheNoticeNeedsLogin = expired,
      * 撞在一起就找不到删除入口，冲突也没法通过删掉它来解决。
      */
     fun editPlanFromSession(session: Session) {
-        if (session.source != ScheduleRepository.SOURCE_CUSTOM) return
+        if (session.source != SOURCE_PLAN) return
         // ⚠️ 必须在这里就确认找到了那条日程：`plans` 为空（缓存刚被清、学期还没同步完）
         // 时若把 null 传下去，打开的是**新建**框——用户以为在编辑，保存后多出一条重复日程。
         // 宁可不打开，也不能给一个会写错的框。
@@ -1141,11 +1142,11 @@ cacheNoticeNeedsLogin = expired,
 
     private fun courseForSession(session: Session): Course {
         val s = _state.value
-        val pool = if (session.source == GmsScheduleSource.SOURCE) s.gmsCourses else s.courses
-        if (session.source != ScheduleRepository.SOURCE_CUSTOM) {
+        val pool = if (session.source == SOURCE_GMS) s.gmsCourses else s.courses
+        if (session.source != SOURCE_PLAN) {
             pool.firstOrNull { it.semesterId == session.semesterId && it.code == session.courseCode }?.let { return it }
         }
-        val all = if (session.source == GmsScheduleSource.SOURCE) s.gmsSessions else s.allSessions
+        val all = if (session.source == SOURCE_GMS) s.gmsSessions else s.allSessions
         val rows = all.filter { it.semesterId == session.semesterId && it.source == session.source && it.courseCode == session.courseCode }
         return Course(
             key = "${session.semesterId}:${session.courseCode}", semesterId = session.semesterId,
@@ -1155,7 +1156,7 @@ cacheNoticeNeedsLogin = expired,
     }
 
     private fun conflictDetails(block: ScheduleBlock, state: ScheduleUiState): ConflictDetails {
-        val all = if (block.sessions.first().source == GmsScheduleSource.SOURCE) state.gmsSessions else state.allSessions
+        val all = if (block.sessions.first().source == SOURCE_GMS) state.gmsSessions else state.allSessions
         val matching = scheduleBlocks(all, state.conflictChoices, scopeKey = block.scopeKey)
             .filter { it.isConflict && it.conflictKey == block.conflictKey }
         return ConflictDetails(
@@ -1515,13 +1516,13 @@ cacheNoticeNeedsLogin = expired,
         } else if (_state.value.gradMode) {
             // 研究生：缓存路径也要重新读一遍覆盖
             val cached = runCatching {
-                repo.cachedSessions(GmsScheduleSource.SOURCE, GmsScheduleMapper.GRAD_SEMESTER_ID)
+                repo.cachedSessions(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
             }.getOrDefault(emptyList())
             if (cached.isNotEmpty()) {
                 publishGmsFromCache(
                     cached,
                     runCatching {
-                        repo.lastFetchedAt(GmsScheduleSource.SOURCE, GmsScheduleMapper.GRAD_SEMESTER_ID)
+                        repo.lastFetchedAt(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
                     }.getOrNull(),
                 )
             }

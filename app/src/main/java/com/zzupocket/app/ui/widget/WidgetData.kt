@@ -9,6 +9,8 @@ import com.zzupocket.app.domain.CardStats
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.LocalTime
+import com.zzupocket.app.domain.ACCOUNT_TYPE_LIGHT
+import com.zzupocket.app.domain.ACCOUNT_TYPE_AC
 
 /**
  * 小组件一次刷新要用到的全部课表数据。
@@ -281,9 +283,9 @@ object WidgetData {
                 .getOrNull().orEmpty()
 
         val light = if (lightRoom.isBlank()) null
-        else runCatching { repo.latest(ElectricityRepository.ACCOUNT_TYPE_LIGHT, lightRoom) }.getOrNull()
+        else runCatching { repo.latest(ACCOUNT_TYPE_LIGHT, lightRoom) }.getOrNull()
         val ac = if (acRoom.isBlank()) null
-        else runCatching { repo.latest(ElectricityRepository.ACCOUNT_TYPE_AC, acRoom) }.getOrNull()
+        else runCatching { repo.latest(ACCOUNT_TYPE_AC, acRoom) }.getOrNull()
 
         // 「可用约 N 天」的窗口与算法都在 EnergyStats 里（DAYS_LEFT_WINDOW_DAYS / recentDailyAverage），
         // App 电费页用的是同一个 —— 两处各写一份窗口正是"组件说 28 天、App 说 15.9 天"的来源。
@@ -292,13 +294,13 @@ object WidgetData {
         )
         val lightAvg = if (lightRoom.isBlank()) 0.0 else runCatching {
             EnergyStats.recentDailyAverage(
-                repo.readingsSince(ElectricityRepository.ACCOUNT_TYPE_LIGHT, lightRoom, since)
+                repo.readingsSince(ACCOUNT_TYPE_LIGHT, lightRoom, since)
                     .map { EnergySample(it.ts, it.kwh) },
             )
         }.getOrDefault(0.0)
         val acAvg = if (acRoom.isBlank()) 0.0 else runCatching {
             EnergyStats.recentDailyAverage(
-                repo.readingsSince(ElectricityRepository.ACCOUNT_TYPE_AC, acRoom, since)
+                repo.readingsSince(ACCOUNT_TYPE_AC, acRoom, since)
                     .map { EnergySample(it.ts, it.kwh) },
             )
         }.getOrDefault(0.0)

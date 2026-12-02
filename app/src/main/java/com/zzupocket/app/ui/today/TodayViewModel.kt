@@ -19,6 +19,8 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.zzupocket.app.domain.ACCOUNT_TYPE_LIGHT
+import com.zzupocket.app.domain.ACCOUNT_TYPE_AC
 
 /** 单个表计的界面状态 */
 data class MeterUi(
@@ -81,8 +83,8 @@ class TodayViewModel : ViewModel() {
 
     private suspend fun loadFromDb() {
         val (lightRoom, acRoom) = rooms()
-        val light = repo.latest(ElectricityRepository.ACCOUNT_TYPE_LIGHT, lightRoom)
-        val ac = repo.latest(ElectricityRepository.ACCOUNT_TYPE_AC, acRoom)
+        val light = repo.latest(ACCOUNT_TYPE_LIGHT, lightRoom)
+        val ac = repo.latest(ACCOUNT_TYPE_AC, acRoom)
         _state.update {
             it.copy(
                 loggedIn = auth.isLoggedIn(),
@@ -109,9 +111,9 @@ class TodayViewModel : ViewModel() {
         }
         val today = LocalDate.now()
         val since = EnergyStats.dayStart(today.minusDays(TREND_DAYS - 1L))
-        val lightSamples = repo.readingsSince(ElectricityRepository.ACCOUNT_TYPE_LIGHT, lightRoom, since)
+        val lightSamples = repo.readingsSince(ACCOUNT_TYPE_LIGHT, lightRoom, since)
             .map { EnergySample(it.ts, it.kwh) }
-        val acSamples = repo.readingsSince(ElectricityRepository.ACCOUNT_TYPE_AC, acRoom, since)
+        val acSamples = repo.readingsSince(ACCOUNT_TYPE_AC, acRoom, since)
             .map { EnergySample(it.ts, it.kwh) }
         val daily = EnergyStats.mergeDaily(lightSamples, acSamples)
         val bars = (TREND_DAYS - 1 downTo 0).map { back ->

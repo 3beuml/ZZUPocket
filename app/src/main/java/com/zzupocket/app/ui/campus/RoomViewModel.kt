@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.zzupocket.app.domain.ROOM_PAGE_SIZE
+import com.zzupocket.app.domain.ROOM_PAGE_SIZE_LARGE
+import com.zzupocket.app.domain.ROOM_SNAPSHOT_COMPLETE_MIN_ROOMS
 
 data class RoomUiState(
     val loading: Boolean = false,
@@ -438,9 +441,9 @@ class RoomViewModel : ViewModel() {
         // 选定了楼栋时把每页提到 100 间：一栋楼通常 15–60 间，一次基本就够，
         // 免得筛完节次还要手动划好几页
         val pageSize = if (s.selectedBuildings.isEmpty()) {
-            RoomRepository.PAGE_SIZE
+            ROOM_PAGE_SIZE
         } else {
-            RoomRepository.PAGE_SIZE_LARGE
+            ROOM_PAGE_SIZE_LARGE
         }
         val result = repo.roomsPage(
             date = s.date,
@@ -707,7 +710,7 @@ class RoomViewModel : ViewModel() {
                 loadedRooms = filtered.size,
                 fromCache = true,
                 notice = if (filtered.isEmpty()) {
-                    if (allRooms.size < ScheduleRepository.SNAPSHOT_COMPLETE_MIN_ROOMS) {
+                    if (allRooms.size < ROOM_SNAPSHOT_COMPLETE_MIN_ROOMS) {
                         // 残缺快照（旧版分页残留）缺楼很常见：照实说，别让人以为"没有排课信息"
                         "本地快照不完整（仅 ${allRooms.size} 间，可能缺所选楼栋）· 联网后自动重试"
                     } else {

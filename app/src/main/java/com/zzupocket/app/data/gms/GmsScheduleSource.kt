@@ -145,8 +145,8 @@ class GmsScheduleSource(
          */
         const val COOKIE_URL = "https://" + HOST + "/stu/"
 
-        /** 落库时用这个来源名（与本科的 `"eas"` 区分，课表页按它标注来源） */
-        const val SOURCE = "gms"
+        /** 落库时用这个来源名（与本科的 `"eas"` 区分，课表页按它标注来源）；约定本体在 domain */
+        const val SOURCE = com.zzupocket.app.domain.SOURCE_GMS
 
         /** 「第7节」→ 7 */
         private val PERIOD_RE = Regex("第\\s*(\\d{1,2})\\s*节")
@@ -156,16 +156,5 @@ class GmsScheduleSource(
     }
 }
 
-/**
- * 研究生课表的**扁平展示单元**（本周视图用）。
- *
- * 为什么单独建一个模型：研究生系统那边的原始 DTO 把星期放在"天槽下标"里、节次塞在
- * `ZS` 文本里（见 `GmsScheduleSource.currentWeek()`），直接给 UI 会很难读。
- */
-data class GradLesson(
-    /** 1..7 = 周一..周日 */
-    val weekday: Int,
-    /** 第几节（1 起） */
-    val period: Int,
-    val courseName: String,
-)
+/** 扁平展示单元：模型本体在 `domain/GradLesson.kt`（ui 直接渲染它），这里保留旧包名转发 */
+typealias GradLesson = com.zzupocket.app.domain.GradLesson

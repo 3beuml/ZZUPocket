@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.gms
 
 import com.zzupocket.app.domain.Course
+import com.zzupocket.app.domain.GradLesson
 import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.Semester
 import com.zzupocket.app.domain.Session
@@ -14,8 +15,8 @@ import java.time.LocalDate
  */
 object GmsScheduleMapper {
 
-    /** 合成学期 ID：负值，避免与数据库里的本科教务学期冲突 */
-    const val GRAD_SEMESTER_ID = -10_001
+    /** 合成学期 ID：负值，避免与数据库里的本科教务学期冲突（约定本体在 domain） */
+    const val GRAD_SEMESTER_ID = com.zzupocket.app.domain.GRAD_SEMESTER_ID
 
     /**
      * 研究生系统页面只给「第N节」，不提供时刻；这里用学校官方《作息时间表》兜底

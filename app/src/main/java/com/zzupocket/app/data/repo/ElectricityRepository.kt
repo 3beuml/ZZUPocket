@@ -187,10 +187,10 @@ class ElectricityRepository(
         /** 未设置房间时的空值（见类顶部说明：故意不预置任何房间号） */
         const val NO_ROOM: String = ""
 
-        /** 照明 / 寝室电费 */
-        const val ACCOUNT_TYPE_LIGHT = "light"
+        /** 照明 / 寝室电费（约定本体在 domain，见 `EnergyAccounts.kt`） */
+        const val ACCOUNT_TYPE_LIGHT = com.zzupocket.app.domain.ACCOUNT_TYPE_LIGHT
 
         /** 空调电费（同一接口，只是 room 不同） */
-        const val ACCOUNT_TYPE_AC = "ac"
+        const val ACCOUNT_TYPE_AC = com.zzupocket.app.domain.ACCOUNT_TYPE_AC
     }
 }

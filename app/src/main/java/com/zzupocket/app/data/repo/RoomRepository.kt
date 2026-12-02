@@ -143,10 +143,11 @@ class RoomRepository(
         /** 字典是慢变数据：7 天内不联网刷新 */
         const val DICT_TTL_SECONDS = 7L * 24 * 60 * 60
 
-        const val PAGE_SIZE = 30
+        /** 未筛选楼栋时的每页教室数；约定本体在 domain（见 `RoomPaging.kt`） */
+        const val PAGE_SIZE = com.zzupocket.app.domain.ROOM_PAGE_SIZE
 
-        /** 选定了楼栋时用大页：一栋楼通常 15–60 间，一次拿完省得手动续页 */
-        const val PAGE_SIZE_LARGE = 100
+        /** 已选定楼栋时的每页教室数（一栋楼通常 15–60 间，一页基本够） */
+        const val PAGE_SIZE_LARGE = com.zzupocket.app.domain.ROOM_PAGE_SIZE_LARGE
 
         /** 占用数据的有效期：8 分钟 */
         const val CACHE_TTL_MS = 8 * 60 * 1000L

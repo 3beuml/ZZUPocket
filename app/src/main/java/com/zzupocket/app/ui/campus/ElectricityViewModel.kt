@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.zzupocket.app.domain.ACCOUNT_TYPE_LIGHT
+import com.zzupocket.app.domain.ACCOUNT_TYPE_AC
 
 /** 一行"按日明细" */
 data class UsageDayRow(
@@ -447,8 +449,8 @@ class ElectricityViewModel : ViewModel() {
             val since = EnergyStats.dayStart(
                 LocalDate.now().minusDays(WINDOW_DAYS.toLong()),
             )
-            val light = repo.readingsSince(ElectricityRepository.ACCOUNT_TYPE_LIGHT, lightRoom, since)
-            val ac = repo.readingsSince(ElectricityRepository.ACCOUNT_TYPE_AC, acRoom, since)
+            val light = repo.readingsSince(ACCOUNT_TYPE_LIGHT, lightRoom, since)
+            val ac = repo.readingsSince(ACCOUNT_TYPE_AC, acRoom, since)
 
             val lightSamples = light.map { EnergySample(it.ts, it.kwh) }
             val acSamples = ac.map { EnergySample(it.ts, it.kwh) }
@@ -458,8 +460,8 @@ class ElectricityViewModel : ViewModel() {
 
             val today = LocalDate.now()
             val avg = EnergyStats.averageDaily(daily)
-            val lightKwh = repo.latest(ElectricityRepository.ACCOUNT_TYPE_LIGHT, lightRoom)?.kwh
-            val acKwh = repo.latest(ElectricityRepository.ACCOUNT_TYPE_AC, acRoom)?.kwh
+            val lightKwh = repo.latest(ACCOUNT_TYPE_LIGHT, lightRoom)?.kwh
+            val acKwh = repo.latest(ACCOUNT_TYPE_AC, acRoom)?.kwh
 
             // 「还能用几天」必须按**表计各自**的日均算（照明余额 ÷ 照明日均），
             // 而且窗口由 EnergyStats 统一 —— 这样桌面小组件上的「可用约 N 天」与这里

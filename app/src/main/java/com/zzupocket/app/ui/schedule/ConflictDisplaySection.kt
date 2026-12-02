@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.data.prefs.UiPrefs
-import com.zzupocket.app.data.repo.ScheduleRepository
+import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.Session
 import com.zzupocket.app.domain.conflictDisplayKey
 
@@ -160,7 +160,7 @@ internal fun ConflictDisplaySection(
         Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(session.courseName, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                if (session.source == ScheduleRepository.SOURCE_CUSTOM && onEditPlan != null) {
+                if (session.source == SOURCE_PLAN && onEditPlan != null) {
                     TextButton(onClick = { onEditPlan(session) }, enabled = !saving) { Text("编辑日程") }
                 }
                 TextButton(onClick = { onCourseClick(session) }, enabled = !saving) { Text("查看详情") }

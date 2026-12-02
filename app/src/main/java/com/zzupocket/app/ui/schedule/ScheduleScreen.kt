@@ -100,15 +100,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
-import com.zzupocket.app.data.gms.GmsScheduleSource
 import com.zzupocket.app.data.prefs.BlockBorder
 import com.zzupocket.app.data.prefs.CourseColorMode
 import com.zzupocket.app.data.prefs.CourseTextMode
 import com.zzupocket.app.data.prefs.GridDensity
 import com.zzupocket.app.data.prefs.UiPrefs
-import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
+import com.zzupocket.app.domain.SOURCE_GMS
+import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.NestedDisplayMode
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.scheduleBlocks
@@ -967,7 +967,7 @@ private fun CourseBlock(
         placeholder -> MaterialTheme.colorScheme.errorContainer
         // 普通自定义日程用用户自己挑的颜色，不受"课程配色"设置影响 ——
         // 挑完就得一直是他挑的那个色，不能被"单色模式"改掉
-        session.source == ScheduleRepository.SOURCE_CUSTOM ->
+        session.source == SOURCE_PLAN ->
             planBlockColor(session.color, dark)
         prefs.colorMode == CourseColorMode.SINGLE -> MaterialTheme.colorScheme.secondaryContainer
         else -> courseColor(session.courseCode, dark)
@@ -1045,7 +1045,7 @@ private fun CourseBlock(
                     // 本科格子按作者的设计只放地点（教师名长、格子小，详情页能看到）。
                     // 研究生课表用户要求看到主讲老师；单节课的块太矮，只在跨节次（span >= 2）时加，
                     // 避免把课名挤掉。
-                    if (session.source == GmsScheduleSource.SOURCE && span >= 2) {
+                    if (session.source == SOURCE_GMS && span >= 2) {
                         session.teacherName?.takeIf { it.isNotBlank() }
                             ?.let { add(SlotText.Kind.TEACHER to it) }
                     }
@@ -1372,7 +1372,7 @@ private fun NoSemesterBlock(
     loggedIn: Boolean,
     loading: Boolean,
     gradMode: Boolean,
-    gmsLessons: List<com.zzupocket.app.data.gms.GradLesson>,
+    gmsLessons: List<com.zzupocket.app.domain.GradLesson>,
     gmsBusy: Boolean,
     gmsError: String?,
     gmsDialogOpen: Boolean,
