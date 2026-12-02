@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/3beuml/ZZUPocket?style=flat&label=release)](../../releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#构建)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-546-brightgreen?style=flat)](#参与贡献)
+[![Tests](https://img.shields.io/badge/unit%20tests-546-brightgreen?style=flat)](#构建)
 
 > ⚠️ 本项目是非官方项目。
 > 接口来自公开网页的协议整理与社区项目经验，**随时可能失效或被学校调整**；
@@ -55,7 +55,7 @@
 
 ## 下载安装
 
-到 [Releases](../../releases) 下载最新的 `ZZUPocket-0.37.0.apk`，在手机上安装即可
+到 [Releases](../../releases) 下载最新的 `ZZUPocket-<版本号>.apk`（当前为 `0.37.0`），在手机上安装即可
 （Android 12 / API 31 及以上）。
 
 - 装在手机上会走系统的"未知来源应用"授权；Flyme / MIUI 这类系统还需要在
@@ -133,6 +133,19 @@ tools/               开发脚本（如按真机几何生成小组件预览图�
 | 后台 | WorkManager（每 4 小时采样一次电量）+ 前台服务（学习记录计时）+ AlarmManager（小组件在上下课时刻刷新） |
 | 桌面小组件 | AppWidgetProvider + RemoteViews + XML（**不用 Glance**，理由见 `docs/design/UI与登录设计.md` §2.6） |
 | 后端 | **没有**。不经过任何自建中转服务器，账号凭据与数据只在设备和学校系统之间流动 |
+
+
+## 构建
+
+需要 JDK 17。用 Gradle Wrapper 构建（无需预装 Gradle）：
+
+```bash
+./gradlew :app:assembleDebug    # 构建调试 APK
+./gradlew :app:testDebugUnitTest # 跑单元测试
+./gradlew :app:lintDebug        # 跑 Lint
+```
+
+产出在 `app/build/outputs/apk/`。CI（`.github/workflows/ci.yml`）在 push 到 `main` 时自动跑单测 + Lint。
 
 
 ## 隐私与边界
