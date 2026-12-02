@@ -2,6 +2,7 @@ package com.zzupocket.app.data.lib
 
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.core.LibRecordParse
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -91,7 +92,7 @@ class LibClientTest {
     fun `日期字段按候选顺序取、值形态各解`() {
         // create_time 的标准形态
         val standard = buildJsonObject { put("create_time", "2026-10-28 20:01:02") }
-        assertEquals(LocalDate.of(2026, 10, 28), LibClient.firstReservationDay(standard))
+        assertEquals(LocalDate.of(2026, 10, 28), LibRecordParse.firstReservationDay(standard))
 
         // 毫秒时间戳（浮起来按本地时区换算 —— 这里直接用界外的日期锚点算）
         val tsMillis = buildJsonObject { put("create_time", "1794321600000") }
@@ -99,24 +100,24 @@ class LibClientTest {
             java.time.Instant.ofEpochMilli(1794321600000L),
             java.time.ZoneId.systemDefault(),
         )
-        assertEquals(msDay, LibClient.firstReservationDay(tsMillis))
+        assertEquals(msDay, LibRecordParse.firstReservationDay(tsMillis))
 
         // 秒时间戳
         val tsSec = buildJsonObject { put("create_time", "1794321600") }
-        assertEquals(msDay, LibClient.firstReservationDay(tsSec))
+        assertEquals(msDay, LibRecordParse.firstReservationDay(tsSec))
 
         // beginTime 兜底
         val alt = buildJsonObject { put("beginTime", "2026-10-01 08:30") }
-        assertEquals(LocalDate.of(2026, 10, 1), LibClient.firstReservationDay(alt))
+        assertEquals(LocalDate.of(2026, 10, 1), LibRecordParse.firstReservationDay(alt))
 
         // ISO 字符串形态
         val iso = buildJsonObject { put("create_time", "2026-10-15T09:05:00") }
-        assertEquals(LocalDate.of(2026, 10, 15), LibClient.firstReservationDay(iso))
+        assertEquals(LocalDate.of(2026, 10, 15), LibRecordParse.firstReservationDay(iso))
 
         // 嘉候选全部为空 → null
-        assertNull(LibClient.firstReservationDay(buildJsonObject { put("nothing", "x") }))
-        assertNull(LibClient.firstReservationDay(buildJsonObject { put("create_time", "") }))
-        assertNull(LibClient.firstReservationDay(buildJsonObject { put("create_time", "不是日期") }))
+        assertNull(LibRecordParse.firstReservationDay(buildJsonObject { put("nothing", "x") }))
+        assertNull(LibRecordParse.firstReservationDay(buildJsonObject { put("create_time", "") }))
+        assertNull(LibRecordParse.firstReservationDay(buildJsonObject { put("create_time", "不是日期") }))
     }
 
     @Test
@@ -125,20 +126,20 @@ class LibClientTest {
             put("beginTime", "2026-10-28 20:30")
             put("endTime", "2026-10-28 23:00")
         }
-        assertEquals("2026-10-28 20:30 ~ 2026-10-28 23:00", LibClient.rangeText(raw))
+        assertEquals("2026-10-28 20:30 ~ 2026-10-28 23:00", LibRecordParse.rangeText(raw))
 
         // 下划线字段名也要认（空间记录是 begin_time/end_time）
         val raw2 = buildJsonObject {
             put("begin_time", "2026-10-28 20:30")
             put("end_time", "2026-10-28 23:00")
         }
-        assertEquals("2026-10-28 20:30 ~ 2026-10-28 23:00", LibClient.rangeText(raw2))
+        assertEquals("2026-10-28 20:30 ~ 2026-10-28 23:00", LibRecordParse.rangeText(raw2))
 
         // 只有一端时直接给那段
         val onlyBegin = buildJsonObject { put("beginTime", "2026-10-28 20:30") }
-        assertEquals("2026-10-28 20:30", LibClient.rangeText(onlyBegin))
+        assertEquals("2026-10-28 20:30", LibRecordParse.rangeText(onlyBegin))
 
-        assertNull(LibClient.rangeText(buildJsonObject {}))
+        assertNull(LibRecordParse.rangeText(buildJsonObject {}))
     }
 
     @Test

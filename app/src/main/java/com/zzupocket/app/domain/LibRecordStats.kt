@@ -1,6 +1,6 @@
 package com.zzupocket.app.domain
 
-import com.zzupocket.app.data.lib.LibClient
+import com.zzupocket.app.core.LibRecordParse
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonObject
 
@@ -40,9 +40,9 @@ data class LibRecord(
                 title = listOf(venue, seat.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
                 kind = kindLabel,
                 statusName = text(raw, "status_name").orEmpty(),
-                range = LibClient.rangeText(raw),
+                range = LibRecordParse.rangeText(raw),
                 signInTime = text(raw, "signInTime")?.takeIf { it.isNotBlank() },
-                day = LibClient.firstReservationDay(raw),
+                day = LibRecordParse.firstReservationDay(raw),
                 raw = raw,
             )
         }
@@ -55,9 +55,9 @@ data class LibRecord(
                 title = listOf(venue, topic).filter { it.isNotBlank() }.joinToString(" · "),
                 kind = kindLabel,
                 statusName = text(raw, "status_name").orEmpty(),
-                range = LibClient.rangeText(raw),
+                range = LibRecordParse.rangeText(raw),
                 signInTime = null,
-                day = LibClient.firstReservationDay(raw),
+                day = LibRecordParse.firstReservationDay(raw),
                 raw = raw,
             )
         }

@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.lib
 
 import android.util.Log
+import com.zzupocket.app.core.LibRecordParse
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -152,7 +153,7 @@ class LibRecordsProbe(
             }
             sb.appendLine("  $k = $shape")
         }
-        val day = LibClient.firstReservationDay(first)
+        val day = LibRecordParse.firstReservationDay(first)
         sb.appendLine("热力图日期字段解析 → ${day ?: "没解析出（需要人工对字段）"}")
     }
 

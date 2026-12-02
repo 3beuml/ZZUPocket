@@ -1,6 +1,7 @@
 package com.zzupocket.app.ui.widget
 
 import com.zzupocket.app.core.ScheduleText
+import com.zzupocket.app.core.WidgetStyleDefaults
 import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.Session
 import java.time.LocalDate
@@ -178,11 +179,11 @@ data class WidgetNextClassPlan(
  */
 object WidgetSchedule {
 
-    /** 行样式偏好值（UiPrefs.widgetRowMode 存的就是这四个串） */
-    const val ROW_MODE_AUTO = "auto"
-    const val ROW_MODE_STACKED = "stacked"
-    const val ROW_MODE_COMPACT = "compact"
-    const val ROW_MODE_MINI = "mini"
+    /** 行样式偏好值（UiPrefs.widgetRowMode 存的就是这四个串）；常量统一放 core/WidgetStyleDefaults */
+    const val ROW_MODE_AUTO = WidgetStyleDefaults.ROW_MODE_AUTO
+    const val ROW_MODE_STACKED = WidgetStyleDefaults.ROW_MODE_STACKED
+    const val ROW_MODE_COMPACT = WidgetStyleDefaults.ROW_MODE_COMPACT
+    const val ROW_MODE_MINI = WidgetStyleDefaults.ROW_MODE_MINI
 
 
     /** 480 → "08:00" */
@@ -790,13 +791,13 @@ object WidgetSchedule {
     /** 撑高的上限（相对自然高）：只温和撑，防"巨大空框里飘一行字"（2×2 五轮起公开共用） */
     const val MAX_STRETCH_DP = 12
     /** 字号档"自动"标记（UiPrefs.widgetFontTier）：按组件高度从大字档逐级回退 */
-    const val COMPACT_TIER_AUTO = "auto"
+    const val COMPACT_TIER_AUTO = WidgetStyleDefaults.COMPACT_TIER_AUTO
 
     /** 表头样式：经典（「今天 · 第 4 周」，不带周几） */
-    const val HEADER_CLASSIC = "classic"
+    const val HEADER_CLASSIC = WidgetStyleDefaults.HEADER_CLASSIC
 
     /** 表头样式：紧凑（「今日 | 第 4 周 周日」，右侧带周几） */
-    const val HEADER_COMPACT = "compact"
+    const val HEADER_COMPACT = WidgetStyleDefaults.HEADER_COMPACT
 
     /**
      * 除课程行以外的固定开销（2026-11-01 从 66 收到 58，随卡片内边距 14→10 联动）：
