@@ -1,6 +1,7 @@
 package com.zzupocket.app.ui.campus
 
-import com.zzupocket.app.data.ecard.EcardClient
+import com.zzupocket.app.domain.LocationNode
+import com.zzupocket.app.domain.LocationScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,7 +20,7 @@ class OnlinePickerLogicTest {
         currentType: String,
         nextType: String?,
         leaf: Boolean = false,
-        scope: EcardClient.LocationScope = EcardClient.LocationScope(),
+        scope: LocationScope = LocationScope(),
         steps: List<LocationStep> = emptyList(),
     ) = OnlinePickerUi(
         currentType = currentType,
@@ -29,7 +30,7 @@ class OnlinePickerLogicTest {
         steps = steps,
     )
 
-    private val yida = EcardClient.LocationNode(id = "106", name = "亿达学生公寓")
+    private val yida = LocationNode(id = "106", name = "亿达学生公寓")
 
     /** 区域层 → 选亿达：要问 building，且 area 要填成 106（不是再问一遍 area） */
     @Test
@@ -48,10 +49,10 @@ class OnlinePickerLogicTest {
         val atBuilding = ui(
             currentType = "building",
             nextType = "level",
-            scope = EcardClient.LocationScope(area = "106"),
+            scope = LocationScope(area = "106"),
             steps = listOf(LocationStep("area", "106", "亿达学生公寓")),
         )
-        val request = atBuilding.descend(EcardClient.LocationNode(id = "3", name = "3号楼"))
+        val request = atBuilding.descend(LocationNode(id = "3", name = "3号楼"))
         assertEquals("level", request!!.requestType)
         assertEquals("106", request.scope.area)
         assertEquals("3", request.scope.building)
@@ -62,7 +63,7 @@ class OnlinePickerLogicTest {
     @Test
     fun `房间层不再往下走`() {
         val atRoom = ui(currentType = "room", nextType = null, leaf = true)
-        assertNull(atRoom.descend(EcardClient.LocationNode(id = "106-3--215-305", name = "305房间")))
+        assertNull(atRoom.descend(LocationNode(id = "106-3--215-305", name = "305房间")))
     }
 
     /** 服务端没给 nextLocationType 时不动（宁可停在原地，也不要瞎问一层） */

@@ -5,13 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.prefs.UiPrefs
-import com.zzupocket.app.data.ecard.EcardClient
 import com.zzupocket.app.data.repo.ElectricityRepository
-import com.zzupocket.app.data.room.RoomCatalogData
-import com.zzupocket.app.data.room.isSingleMeterRoom
 import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergySample
 import com.zzupocket.app.domain.EnergyStats
+import com.zzupocket.app.domain.LocationNode
+import com.zzupocket.app.domain.LocationScope
+import com.zzupocket.app.domain.RoomCatalogData
+import com.zzupocket.app.domain.isSingleMeterRoom
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +59,7 @@ data class LocationStep(val type: String, val id: String, val name: String)
 /** 在线房间树的一次查询：问哪一层 + 已经选中的祖先 */
 data class OnlineRequest(
     val requestType: String,
-    val scope: EcardClient.LocationScope,
+    val scope: LocationScope,
     val steps: List<LocationStep>,
 )
 
@@ -73,13 +74,13 @@ data class OnlinePickerUi(
     val loading: Boolean = false,
     val error: String? = null,
     /** 刚展示的这一层用的查询范围（往下走时在它基础上填 id） */
-    val scope: EcardClient.LocationScope = EcardClient.LocationScope(),
+    val scope: LocationScope = LocationScope(),
     val steps: List<LocationStep> = emptyList(),
     /** 服务端刚返回的这一层（area / building / level / room …）—— 也是要填进 scope 的字段名 */
     val currentType: String = "",
     /** **下一层要问什么**（服务端给的 nextLocationType）；[leaf] 时为 null */
     val nextType: String? = null,
-    val nodes: List<EcardClient.LocationNode> = emptyList(),
+    val nodes: List<LocationNode> = emptyList(),
     val leaf: Boolean = false,
     /** 走过的查询，用于「返回上一层」重新取一次 */
     val backStack: List<OnlineRequest> = emptyList(),
@@ -92,7 +93,7 @@ data class OnlinePickerUi(
      * 要**问**的是服务端说的下一层（`nextType`，例如 building）。
      * 返回 null 表示这一层已经是房间（应该选中它），或者服务端没给下一层。
      */
-    fun descend(node: EcardClient.LocationNode): OnlineRequest? {
+    fun descend(node: LocationNode): OnlineRequest? {
         val next = nextType ?: return null
         if (leaf) return null
         val fieldType = currentType.ifBlank { ROOT_LEVEL }
@@ -290,13 +291,13 @@ class ElectricityViewModel : ViewModel() {
     /** 打开在线房间树：从最外层（area）开始问 */
     fun openOnlinePicker() {
         loadOnlineLevel(
-            OnlineRequest(OnlinePickerUi.ROOT_LEVEL, EcardClient.LocationScope(), emptyList()),
+            OnlineRequest(OnlinePickerUi.ROOT_LEVEL, LocationScope(), emptyList()),
             backStack = emptyList(),
         )
     }
 
     /** 选一个节点：叶子就是房间（直接落盘），否则带着它继续往下问一层 */
-    fun onlineChoose(node: EcardClient.LocationNode) {
+    fun onlineChoose(node: LocationNode) {
         val ui = _state.value.online ?: return
         if (ui.leaf) {
             viewModelScope.launch { applyOnlineRoom(node, ui) }
@@ -362,7 +363,7 @@ class ElectricityViewModel : ViewModel() {
     }
 
     /** 选中一个房间节点：id 就是完整房间 ID，按面包屑里的层级名决定填哪一路 */
-    private suspend fun applyOnlineRoom(node: EcardClient.LocationNode, ui: OnlinePickerUi) {
+    private suspend fun applyOnlineRoom(node: LocationNode, ui: OnlinePickerUi) {
         val roomId = node.id
         // 层级名（"照明房间"/"空调用电"…）在面包屑里，用它判断这是哪一路表计。
         // ⚠️ 但**不是所有区域都按表计分层**：亿达学生公寓、洛阳校区是按楼层分的（2层/3层…），

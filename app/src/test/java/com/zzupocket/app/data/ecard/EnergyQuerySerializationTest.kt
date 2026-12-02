@@ -1,6 +1,8 @@
 package com.zzupocket.app.data.ecard
 
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.domain.EcardLocation
+import com.zzupocket.app.domain.LocationScope
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -93,7 +95,7 @@ class EnergyQuerySerializationTest {
     /** 层级名 → 字段名（上游 zzupy 的 get_room_dict 就是这么拼的） */
     @Test
     fun `选中一层时把 id 填进对应字段`() {
-        val scope = EcardClient.LocationScope()
+        val scope = LocationScope()
             .with("area", "106")
             .with("building", "3")
             .with("level", "215")
@@ -172,7 +174,7 @@ class EnergyQuerySerializationTest {
     fun `绑定房间的显示名去掉层级名，空调房间按 levelName 识别`() {
         // 例子统一用**柳园20号楼 101**（`99-16--31-101` / `99-16--32-8101`）——
         // 公开仓库里不要拿真实寝室当样例（那等于把作者的房间号写进去）
-        val light = EcardClient.EcardLocation(
+        val light = EcardLocation(
             area = "99",
             areaName = "主校区",
             building = "16",

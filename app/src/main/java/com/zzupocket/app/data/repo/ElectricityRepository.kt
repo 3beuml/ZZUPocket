@@ -6,6 +6,9 @@ import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.AppSettingsEntity
 import com.zzupocket.app.data.db.EnergyReadingEntity
 import com.zzupocket.app.data.ecard.EcardClient
+import com.zzupocket.app.domain.EcardLocation
+import com.zzupocket.app.domain.LocationLevel
+import com.zzupocket.app.domain.LocationScope
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -123,7 +126,7 @@ class ElectricityRepository(
      * ⚠️ 服务端只返回**一个**房间（实测是"照明房间"那一路）。两套表计的宿舍，另一路仍然要用户
      * 自己设 —— 不要拿它去猜另一个，那是错的概率更大。
      */
-    suspend fun boundRoom(): EcardClient.EcardLocation {
+    suspend fun boundRoom(): EcardLocation {
         val token = auth.requireEcardAccessToken()
         return try {
             ecard.fetchBoundLocation(token)
@@ -144,8 +147,8 @@ class ElectricityRepository(
      */
     suspend fun locationLevel(
         locationType: String,
-        scope: EcardClient.LocationScope = EcardClient.LocationScope(),
-    ): EcardClient.LocationLevel {
+        scope: LocationScope = LocationScope(),
+    ): LocationLevel {
         val token = auth.requireEcardAccessToken()
         return try {
             ecard.fetchLocationLevel(token, locationType, scope)

@@ -28,7 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.zzupocket.app.data.ecard.EcardClient
+import com.zzupocket.app.domain.LocationNode
 
 /** 层级名 → 界面上的说法 */
 private fun levelTitle(type: String): String = when (type.lowercase()) {
@@ -65,7 +65,7 @@ private val LIST_HEIGHT = 360.dp
 @Composable
 fun OnlineRoomDialog(
     ui: OnlinePickerUi,
-    onPick: (EcardClient.LocationNode) -> Unit,
+    onPick: (LocationNode) -> Unit,
     onBack: () -> Unit,
     onDismiss: () -> Unit,
 ) {
