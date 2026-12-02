@@ -11,7 +11,8 @@
 | 文档 | 内容 |
 | --- | --- |
 | [接口现状核查](interfaces/接口现状核查.md) | CAS / 教务 EAS / 一卡通 / 图书馆 / 电费各系统的接口清单与实测响应；**接口契约的主要来源**，最大的一份 |
-| [本科课表接口](interfaces/eas-schedule-api.md) | 教务 course-table 的数据形状、lessonType 枚举、「含实验」开关（issue #7 根因）、教学周权威接口、学校客户端数据面；与 [gms-schedule-api](../gms-schedule-api.md)（研究生）并列 |
+| [本科课表接口](interfaces/eas-schedule-api.md) | 教务 course-table 的数据形状、lessonType 枚举、「含实验」开关（issue #7 根因）、教学周权威接口、学校客户端数据面；与 [gms-schedule-api](interfaces/gms-schedule-api.md)（研究生）并列 |
+| [研究生课表接口](interfaces/gms-schedule-api.md) | 研究生教务（gmsstu）的课表接口与数据形状，与本科 eas-schedule-api 并列 |
 | [鉴权与登录契约](interfaces/鉴权与登录契约.md) | 每个系统怎么登录、令牌是什么形态、会话怎么保存 |
 | [接口实测坑](interfaces/接口实测坑.md) | 实测踩到的坑：金额单位、必填字段、看起来存在其实不存在的接口…… |
 | [图书馆 WebView 灰屏](interfaces/图书馆WebView灰屏.md) | 内嵌学校网页"整片灰底"的成因、排查过程与有效修法 |
@@ -24,10 +25,16 @@
 | [可行性与开发方案](design/可行性与开发方案.md) | 最早那版可行性分析：能做什么、要对什么接口、**哪些方案后来被否掉了**（例如"WebView 复用 cookie"） |
 | [Android 接入设计](design/Android接入设计.md) | 网络层、会话隔离、数据流与模块划分 |
 | [UI 与登录设计](design/UI与登录设计.md) | 页面结构、登录流程与状态呈现 |
-| [冲突课表显示](schedule-conflicts.md) | 冲突占位、原详情顶部的冲突信息、按周选择显示与本地保存 |
+| [冲突课表显示](design/schedule-conflicts.md) | 冲突占位、原详情顶部的冲突信息、按周选择显示与本地保存 |
 | [功能与工具清单](design/功能与工具清单.md) | 每个功能用到哪些接口、哪些纯本地数据 |
 | [学习记录重构](design/学习记录重构.md) | 番茄钟 → 学习时间记录器：22 条决策（含被否决方案）、v11 迁移、静音提醒、分批实施与验收；**改专注/统计相关代码前先读** |
-| [开发流程与阶段计划](开发流程与阶段计划.md) | 阶段划分（P1…P6）与每阶段的验收口径 |
+
+## process/ — 流程与规范（怎么干活、怎么发版）
+
+| 文档 | 内容 |
+| --- | --- |
+| [开发流程与阶段计划](process/开发流程与阶段计划.md) | 阶段划分（P1…P6）与每阶段的验收口径 |
+| [发版规范](process/发版规范.md) | 版本号规则、发版五步流程、rc 规则、CHANGELOG 格式；**每次发版前先读** |
 
 ## 不在本仓库里的东西（以及为什么）
 
