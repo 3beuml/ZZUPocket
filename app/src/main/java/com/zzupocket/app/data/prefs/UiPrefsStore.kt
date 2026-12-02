@@ -55,6 +55,35 @@ enum class DarkMode { SYSTEM, LIGHT, DARK }
 enum class DarkContrast { STANDARD, MEDIUM, HIGH }
 
 /**
+ * 底栏第三格放什么。
+ *
+ * 记录与资讯雷达都是完整功能，但不必都占底栏：默认保留记录（和 0.36.x 一致），
+ * 想看资讯的可以换成资讯雷达，或者都不要（底栏收成三格）。两者不被选中时仍然能
+ * 从「更多」进入，所以 [NONE] 不会把任何功能藏死。
+ */
+enum class DockThirdSlot {
+    FOCUS,
+    NEWS,
+    NONE,
+}
+
+/**
+ * 底栏第三格的偏好解析（纯函数，单测直接覆盖）。
+ *
+ * 旧版本只有一个布尔键 `show_focus_in_dock`：
+ * - `false` → 用户明确关掉了记录格 → 映射为 [DockThirdSlot.NONE]；
+ * - `true` 或键不存在 → 老用户的默认形态 → 映射为 [DockThirdSlot.FOCUS]。
+ *
+ * 只在新键缺失时读旧键，从不主动删除或改写它：用户装回旧版本时行为不变。
+ */
+internal fun resolveDockThirdSlot(stored: String?, legacyShowFocusInDock: Boolean?): DockThirdSlot {
+    stored?.let { raw ->
+        runCatching { DockThirdSlot.valueOf(raw) }.getOrNull()?.let { return it }
+    }
+    return if (legacyShowFocusInDock == false) DockThirdSlot.NONE else DockThirdSlot.FOCUS
+}
+
+/**
  * 全应用配色预设。
  *
  * [DYNAMIC] = 跟随系统壁纸的动态取色（最接近原生 Android 的默认观感）；
@@ -122,8 +151,8 @@ data class UiPrefs(
      * 这类补充信息。空态、错误、数值、状态不属于描述，任何情况下都不受它影响。
      */
     val showDescriptions: Boolean = true,
-    /** dock 上是否保留「专注」这一格 */
-    val showFocusInDock: Boolean = true,
+    /** 底栏第三格：记录 / 资讯雷达 / 不显示（见 [DockThirdSlot]） */
+    val dockThirdSlot: DockThirdSlot = DockThirdSlot.FOCUS,
     /**
      * 课程提醒：是否在上课前推送通知（默认关 —— 主动开启时才申请通知权限，不打扰新用户）。
      * 只弹普通通知，不响铃/不振屏之外的额外打扰；走系统闹钟做按需唤醒，无常驻服务。
@@ -267,7 +296,11 @@ class UiPrefsStore(context: Context) {
             darkTinted = p[KEY_DARK_TINTED] ?: false,
             // 老用户的 DataStore 里没有这个键 → 默认 true，不需要迁移
             showDescriptions = p[KEY_SHOW_DESCRIPTIONS] ?: true,
-            showFocusInDock = p[KEY_SHOW_FOCUS_IN_DOCK] ?: true,
+            // 三态偏好；没有新键时只读兼容旧的 show_focus_in_dock（不清旧键）
+            dockThirdSlot = resolveDockThirdSlot(
+                stored = p[KEY_DOCK_THIRD_SLOT],
+                legacyShowFocusInDock = p[KEY_SHOW_FOCUS_IN_DOCK],
+            ),
             classReminderEnabled = p[KEY_CLASS_REMINDER_ENABLED] ?: false,
             classReminderLeadMinutes = p[KEY_CLASS_REMINDER_LEAD]?.takeIf { it in 1..60 } ?: 15,
             classReminderLateMinutes = p[KEY_CLASS_REMINDER_LATE]?.takeIf { it in 0..60 } ?: 5,
@@ -371,7 +404,8 @@ class UiPrefsStore(context: Context) {
     /** 「更多 → 界面 → 显示描述」；写入后 AppNav 根部的 CompositionLocal 立刻全树重组 */
     suspend fun setShowDescriptions(v: Boolean) = store.edit { p -> p[KEY_SHOW_DESCRIPTIONS] = v }
 
-    suspend fun setShowFocusInDock(v: Boolean) = store.edit { p -> p[KEY_SHOW_FOCUS_IN_DOCK] = v }
+    /** 「更多 → 界面 → 底栏第三格」；写入后底栏立刻增/减一格 */
+    suspend fun setDockThirdSlot(v: DockThirdSlot) = store.edit { p -> p[KEY_DOCK_THIRD_SLOT] = v.name }
 
     suspend fun setClassReminderEnabled(v: Boolean) = store.edit { p -> p[KEY_CLASS_REMINDER_ENABLED] = v }
 
@@ -528,6 +562,14 @@ class UiPrefsStore(context: Context) {
         val KEY_WIDGET_FONT_TIER = stringPreferencesKey("widget_font_tier")
         val KEY_WIDGET_HEADER_STYLE = stringPreferencesKey("widget_header_style")
         val KEY_SHOW_DESCRIPTIONS = booleanPreferencesKey("show_descriptions")
+
+        /** 底栏第三格三态（DockThirdSlot.name） */
+        val KEY_DOCK_THIRD_SLOT = stringPreferencesKey("dock_third_slot")
+
+        /**
+         * 0.36.x 的旧布尔键：**只读**，用于映射到 [DockThirdSlot]。
+         * 不清除、不写回 —— 用户退回旧版本时偏好仍然有效。
+         */
         val KEY_SHOW_FOCUS_IN_DOCK = booleanPreferencesKey("show_focus_in_dock")
         val KEY_CLASS_REMINDER_ENABLED = booleanPreferencesKey("class_reminder_enabled")
         val KEY_CLASS_REMINDER_LEAD = intPreferencesKey("class_reminder_lead_minutes")
