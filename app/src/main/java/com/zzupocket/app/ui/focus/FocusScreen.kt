@@ -89,7 +89,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.data.db.FocusTagEntity
-import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
 import com.zzupocket.app.domain.FocusRecord
@@ -104,12 +103,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-
-/**
- * 长休息节奏：A1 之后不再是用户设置，固定为每 4 段专注进一次长休息。
- * 提示文案与引擎里的 LONG_BREAK_EVERY 是同一个值，改的时候两边一起改。
- */
-private const val LONG_BREAK_EVERY = 4
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FocusScreen(
@@ -257,17 +250,15 @@ fun FocusScreen(
             }
 
             if (!ui.timer.idle) {
-                // 点开始才出现（D19）；先以默认（不限+停住）开跑，中途可调（分叉 C）
+                // 点开始才出现（D19）；先以默认（不限）开跑，中途可调（分叉 C）
                 DurationOptionsRow(
                     endless = ui.timer.endless,
                     plannedMinutes = if (ui.timer.endless) null else ui.timer.snapshot.plannedSeconds / 60,
                     onPick = vm::setDuration,
                 )
-                AfterEndOptionsRow(
-                    enabled = !ui.timer.endless && !ui.timer.snapshot.endNotified,
-                    current = ui.timer.snapshot.afterEnd,
-                    onPick = vm::setAfterEnd,
-                )
+                // A1b：删掉了「到点后：停住/进休息」这一行。休息段只由"进休息"产生，
+                // 那条路径随阶段机一起删了，所以这里没有可选项——到点行为固定为"停住"
+                // （只提示一次、计时继续走），这正是记录器需要的语义。
                 if (!ui.timer.endless) {
                     EndAlertRow(
                         current = ui.timer.snapshot.endAlertSound,
@@ -742,16 +733,7 @@ private fun TimerDial(ui: FocusUiState) {
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            // 长休息节奏（A1 后固定为每 4 段）——不再是用户设置，但仍要提示"还差几次"
-            if (ui.timer.snapshot.focusRound > 0 && !ui.timer.endless) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "长休息前已记录 ${ui.timer.snapshot.focusRound % LONG_BREAK_EVERY}" +
-                        "/$LONG_BREAK_EVERY 个",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }        }
+        }
     }
 }
 
@@ -765,14 +747,11 @@ private fun Controls(
     onChangeSubject: () -> Unit = {},
 ) {
     val idle = ui.timer.idle
-    val inBreak = !idle && ui.timer.phase.isBreak
-    // 空闲态相位恒为 FOCUS（引擎钉住，见 PomodoroEngine.goIdle），所以文案恒为
-    // 「开始专注」；第二个分支只是防御性兜底，正常永远走不到。
-    // 休息中走的是「继续学习」→ resumeFromBreak()，不经过空闲态。
+    // A1b 之后休息段不可达（阶段机已删），inBreak 恒为 false，相关分支一并清掉。
+    // 老数据里若有休息段，只可能在"今天的记录"里被看到，不会出现在正在计时的那一段。
+    val inBreak = false
     val label = when {
-        idle && ui.timer.phase == Phase.FOCUS -> "开始记录"
-        idle -> "开始${ui.timer.phase.label}"
-        inBreak -> "继续学习"
+        idle -> "开始记录"
         ui.timer.paused -> "继续"
         else -> "暂停"
     }
@@ -786,7 +765,6 @@ private fun Controls(
                         onBeforeStart()
                         vm.start()
                     }
-                    inBreak -> vm.resumeFromBreak()
                     ui.timer.paused -> vm.resume()
                     else -> vm.pause()
                 }
@@ -794,24 +772,14 @@ private fun Controls(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) {
             Icon(
-                if (ui.timer.running && !inBreak) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (ui.timer.running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = null,
             )
             Spacer(Modifier.width(8.dp))
             Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
         }
 
-        if (inBreak) {
-            // 休息中：不提供暂停/跳过/加时（4.7），只有结束
-            OutlinedButton(
-                onClick = vm::stop,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Filled.Stop, contentDescription = null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("结束休息", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        } else if (!idle) {
+        if (!idle) {
             // 空闲态没有可用操作，不渲染这一行（批次 5 验收：按钮不竖排）
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -927,38 +895,6 @@ private fun DurationOptionsRow(
     }
 }
 
-/** 到点后选项（D2）：停住/进休息；不限时长时整组置灰锁定 */
-@Composable
-private fun AfterEndOptionsRow(
-    enabled: Boolean,
-    current: AfterEnd,
-    onPick: (AfterEnd) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = "到点后",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            AfterEnd.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = current == option,
-                    enabled = enabled,
-                    onClick = { onPick(option) },
-                    shape = SegmentedButtonDefaults.itemShape(index, AfterEnd.entries.size),
-                ) { Text(option.label, style = MaterialTheme.typography.labelSmall) }
-            }
-        }
-        if (!enabled) {
-            Text(
-                text = "不限时长没有「到点」，此选项不可用（D2）。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
 
 /**
  * 到点轻震（D11）。A1 之前它挂在「计时设置」对话框里，那个对话框随番茄设置一起删了；

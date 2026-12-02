@@ -1,4 +1,4 @@
-package com.zzupocket.app.focus
+﻿package com.zzupocket.app.focus
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -74,7 +74,6 @@ class PomodoroNotifications(private val context: Context) {
         snapshot: TimerSnapshot,
         remainingSeconds: Int,
         elapsedSeconds: Int,
-        longBreakEvery: Int,
         running: Boolean,
     ): Notification {
         val phase = snapshot.phase
@@ -84,17 +83,13 @@ class PomodoroNotifications(private val context: Context) {
             snapshot.placeKind.isNotBlank() -> "学习中 · ${snapshot.placeKind}"
             else -> "学习中"
         }
-        val round = snapshot.focusRound
-        val pizza = if (phase == Phase.FOCUS && longBreakEvery > 0) {
-            "  ${round % longBreakEvery}/$longBreakEvery"
-        } else {
-            ""
-        }
+        // A1b：删掉了「N/4 轮次」这个后缀。它是番茄循环的产物（focusRound），
+        // 阶段机拆掉后不再有轮次概念，常驻通知只显示时长。
         val text = when {
-            !running -> "已用 ${PomodoroClock.formatElapsed(elapsedSeconds)}$pizza"
-            snapshot.endless -> "自由计时$pizza"
-            snapshot.endNotified -> "已到点 · 继续计时中$pizza"
-            else -> "计划 ${snapshot.plannedSeconds / 60} 分钟$pizza"
+            !running -> "已用 ${PomodoroClock.formatElapsed(elapsedSeconds)}"
+            snapshot.endless -> "自由计时"
+            snapshot.endNotified -> "已到点 · 继续计时中"
+            else -> "计划 ${snapshot.plannedSeconds / 60} 分钟"
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_TIMER)
@@ -118,22 +113,16 @@ class PomodoroNotifications(private val context: Context) {
                     setShowWhen(false)
                 }
             }
-        if (phase.isBreak) {
-            // 休息中（4.7）：不提供暂停/跳过，只有继续学习与结束
-            builder
-                .addAction(0, "继续学习", serviceIntent(PomodoroService.ACTION_BREAK_DONE, 4))
-                .addAction(0, "结束", serviceIntent(PomodoroService.ACTION_STOP, 3))
-        } else {
-            // D22：三个按钮 = 暂停/继续、结束、换科目（换科目拉起计时页展开选择器，4.7）
-            builder
-                .addAction(
-                    0,
-                    if (running) "暂停" else "继续",
-                    serviceIntent(if (running) PomodoroService.ACTION_PAUSE else PomodoroService.ACTION_RESUME, 1),
-                )
-                .addAction(0, "换科目", serviceIntent(PomodoroService.ACTION_CHANGE_SUBJECT, 2))
-                .addAction(0, "结束", serviceIntent(PomodoroService.ACTION_STOP, 3))
-        }
+        // A1b：休息段不可达，所以「继续学习」那条分支删掉了。
+        // D22：三个按钮 = 暂停/继续、结束、换科目（换科目拉起计时页展开选择器，4.7）
+        builder
+            .addAction(
+                0,
+                if (running) "暂停" else "继续",
+                serviceIntent(if (running) PomodoroService.ACTION_PAUSE else PomodoroService.ACTION_RESUME, 1),
+            )
+            .addAction(0, "换科目", serviceIntent(PomodoroService.ACTION_CHANGE_SUBJECT, 2))
+            .addAction(0, "结束", serviceIntent(PomodoroService.ACTION_STOP, 3))
         return builder.build()
     }
 
@@ -164,13 +153,8 @@ class PomodoroNotifications(private val context: Context) {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
 
-        if (next != null) {
-            builder.addAction(
-                0,
-                "开始${next.label}",
-                serviceIntent(PomodoroService.ACTION_NEXT, 4),
-            )
-        }
+        // A1b：删掉了「开始短休息/开始长休息」通知按钮。next 现在恒为 null
+        // （不再有阶段流转），这个分支本来也进不去了。
         notifySafely(NOTIF_ID_ALARM, builder.build())
     }
 

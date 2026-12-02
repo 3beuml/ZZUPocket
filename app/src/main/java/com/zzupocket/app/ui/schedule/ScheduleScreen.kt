@@ -543,7 +543,7 @@ private fun startFocusFor(
     placeDetail: String = "",
 ) {
     AppGraph.pomodoroEngine.start(
-        phase = Phase.FOCUS,
+        // A1b：start() 不再有 phase 参数（新段恒为 FOCUS）
         tagId = null,
         tagName = name,
         contextRef = contextRef,
