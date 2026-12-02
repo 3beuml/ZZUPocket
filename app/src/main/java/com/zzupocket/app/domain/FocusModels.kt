@@ -17,25 +17,9 @@ enum class Phase(val dbValue: String, val label: String) {
     }
 }
 
-/** 休息的软上限（分钟）：到点只让界面变色一次，不响不震、不自动结束（D5） */
-const val SHORT_BREAK_SOFT_CAP_MINUTES = 5
-const val LONG_BREAK_SOFT_CAP_MINUTES = 20
-
 /** 地点大类默认清单与顺序（D10；用户可在选择器里自定义增删，待定项 2 已确认） */
 val DEFAULT_PLACE_KINDS = listOf("图书馆", "空教室", "教室", "宿舍", "自习室", "其他")
 
-/** 休息段的计划时长 = 软上限（到点只变色，不自动结束） */
-fun softCapMinutes(phase: Phase): Int =
-    if (phase == Phase.LONG_BREAK) LONG_BREAK_SOFT_CAP_MINUTES else SHORT_BREAK_SOFT_CAP_MINUTES
-
-/** 到点后怎么办（D2）：与"时长"互相独立的第二个维度 */
-enum class AfterEnd(val label: String) {
-    /** 停住等我：到点只提示一次，计时继续走，记录不封口 */
-    HOLD("停住"),
-    /** 进休息：到点封口本段，按轮次自动进休息（番茄的循环，D3） */
-    BREAK("进休息"),
-    ;
-}
 
 /**
  * 计时器快照 —— **唯一的状态源**，同时用于界面和通知。
@@ -55,8 +39,6 @@ data class TimerSnapshot(
     val endless: Boolean = false,
     /** 到点/软上限的提示只触发一次；随快照落盘，进程被杀恢复后不重复打扰 */
     val endNotified: Boolean = false,
-    /** 到点后怎么办：停住（默认）/ 进休息（D2） */
-    val afterEnd: AfterEnd = AfterEnd.HOLD,
     /** 本次提醒（D11）：到点响一声；只进快照不进 DB、不进统计（5.5） */
     val endAlertSound: Boolean = false,
     /** 地点大类标签（D10）：空 = 未记录 */
@@ -71,9 +53,6 @@ data class TimerSnapshot(
     val tagName: String = "",
     /** 数据库里那条"进行中"记录的 id；0 = 还没落库 */
     val sessionId: Long = 0L,
-    /** 本轮已完成的专注段数，用来决定第几段之后进长休息 */
-    val focusRound: Int = 0,
-    /** 关联对象（课表里的一节课 / 自定义日程），空串 = 自由专注 */
     val contextRef: String = "",
 ) {
     val idle: Boolean get() = startedAt == 0L
@@ -85,22 +64,17 @@ data class TimerSnapshot(
 /**
  * 空闲态（什么都没在跑）的快照：**相位恒为 [Phase.FOCUS]**。
  *
- * 学习记录里「休息」只由「到点后 = 进休息」自动衔接产生（见 [PomodoroFlow] 与
- * `PomodoroEngine.onPhaseComplete`），**从不占空闲态**——空闲永远意味着"下一段
- * 从专注开始"，所以主按钮恒为「开始专注」，点下去必然开一段专注。
+ * A1b 之后休息段彻底不可达（阶段机已删），空闲态唯一可能的值就是"下一段是新的
+ * 学习记录"——所以这个函数连 phase 参数都不收，相位在这里钉死。
  *
- * 旧实现把 [PomodoroFlow.afterFinish] 的 `next` 相位写进空闲快照：结束一次
- * 专注后空闲态变成 SHORT_BREAK，主按钮跟着写成「开始短休息」，点下去又把
- * 这个 break 相位传回 `engine.start(phase = …)`，开出一段不计入任何统计的
- * 垃圾休息记录（B1）。这里**刻意不接受 phase 参数**：调用方结构上就没有
- * 再传错的机会，而不是靠界面文案兜底。
+ * 历史背景（B1）：旧实现把 `afterFinish().next`（结束专注后是 break）写进空闲快照，
+ * 主按钮变成「开始短休息」，点下去真开出一段不计入统计的垃圾休息记录。
+ * 把相位钉在唯一可能值上，而不是在界面文案或调用点逐个打补丁。
  *
- * @param plannedSeconds 下一段专注的计划时长（空闲时按钮/圆盘按它显示）
- * @param round 已完成的专注段数，决定长休息节奏；回空闲**不清零**
+ * @param plannedSeconds 下一段的计划时长（0 = 正计时，不限时）
  */
 fun idleTimerSnapshot(
     plannedSeconds: Int,
-    round: Int = 0,
     tagId: Long? = null,
     tagName: String = "",
     contextRef: String = "",
@@ -111,7 +85,6 @@ fun idleTimerSnapshot(
     plannedSeconds = plannedSeconds,
     tagId = tagId,
     tagName = tagName,
-    focusRound = round,
     contextRef = contextRef,
 )
 
@@ -164,35 +137,4 @@ object PomodoroClock {
         return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
     }
 }
-
-/** 完成一段之后该去哪一段，以及轮次怎么变 */
-data class PhasePlan(val next: Phase, val nextRound: Int)
-
-/**
- * 段落流转。`round` 的语义是"距离上一次长休息已经完成几个番茄"，
- * 长休息走完清零 —— 这样长休息的节奏不会因为中途关掉 App 而乱掉。
- */
-object PomodoroFlow {
-
-    fun afterFinish(finished: Phase, round: Int, longBreakEvery: Int): PhasePlan = when (finished) {
-        Phase.FOCUS -> {
-            val r = round + 1
-            if (longBreakEvery > 0 && r >= longBreakEvery) {
-                PhasePlan(Phase.LONG_BREAK, r)
-            } else {
-                PhasePlan(Phase.SHORT_BREAK, r)
-            }
-        }
-
-        Phase.LONG_BREAK -> PhasePlan(Phase.FOCUS, 0)
-        Phase.SHORT_BREAK -> PhasePlan(Phase.FOCUS, round)
-    }
-}
-
-/** 一段结束时发出去的事件（界面拿它弹提示 / 响一下） */
-data class PhaseEvent(
-    val finished: Phase,
-    val completed: Boolean,
-    val next: Phase?,
-)
 

@@ -1,4 +1,4 @@
-package com.zzupocket.app.focus
+﻿package com.zzupocket.app.focus
 
 import android.app.Service
 import android.content.Intent
@@ -44,10 +44,9 @@ class PomodoroService : Service() {
         when (intent?.action) {
             ACTION_PAUSE -> engine.pause()
             ACTION_RESUME -> engine.resume()
-            ACTION_SKIP -> engine.skip()
             ACTION_STOP -> engine.stop()
-            ACTION_NEXT -> engine.startNext()
-            ACTION_BREAK_DONE -> engine.resumeFromBreak()
+            // A1b：ACTION_SKIP / ACTION_NEXT / ACTION_BREAK_DONE 已随阶段机删除。
+            // 它们都以"下一段可能是休息"为前提，休息段不再可能产生后语义消失。
             ACTION_CHANGE_SUBJECT -> {
                 // 拉起计时页并展开科目选择（4.7）；选择器在 App 内做
                 SubjectPickerBus.requestOpen()
@@ -74,7 +73,6 @@ class PomodoroService : Service() {
                 snapshot = snapshot.snapshot,
                 remainingSeconds = snapshot.remainingSeconds,
                 elapsedSeconds = snapshot.elapsedSeconds,
-                longBreakEvery = engine.longBreakEvery(),
                 running = snapshot.running,
             )
             val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -105,11 +103,11 @@ class PomodoroService : Service() {
                     // 秒数变化**不触发通知重写**——只在运行状态/阶段/段落/到点标记变了才更新；
                     // 暂停时已用时长冻结，指纹含秒数（同样只在变化时更新）。
                     val fingerprint = if (ui.running) {
-                        "run|${ui.phase}|${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|${ui.snapshot.focusRound}|" +
+                        "run|${ui.phase}|${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|" +
                             "${ui.snapshot.endless}|${ui.snapshot.endNotified}|${ui.snapshot.placeKind}"
                     } else {
                         "pause|${ui.elapsedSeconds}|${ui.phase}|" +
-                            "${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|${ui.snapshot.focusRound}|" +
+                            "${ui.snapshot.tagName}|${ui.snapshot.plannedSeconds}|" +
                             "${ui.snapshot.endless}|${ui.snapshot.endNotified}|${ui.snapshot.placeKind}"
                     }
                     if (fingerprint == lastRendered) return@collect
@@ -119,7 +117,6 @@ class PomodoroService : Service() {
                         snapshot = ui.snapshot,
                         remainingSeconds = ui.remainingSeconds,
                         elapsedSeconds = ui.elapsedSeconds,
-                        longBreakEvery = engine.longBreakEvery(),
                         running = ui.running,
                     )
                     if (!foregroundStarted) {
@@ -167,10 +164,10 @@ class PomodoroService : Service() {
         const val ACTION_SYNC = "com.zzupocket.app.focus.SYNC"
         const val ACTION_PAUSE = "com.zzupocket.app.focus.PAUSE"
         const val ACTION_RESUME = "com.zzupocket.app.focus.RESUME"
-        const val ACTION_SKIP = "com.zzupocket.app.focus.SKIP"
         const val ACTION_STOP = "com.zzupocket.app.focus.STOP"
-        const val ACTION_NEXT = "com.zzupocket.app.focus.NEXT"
-        const val ACTION_BREAK_DONE = "com.zzupocket.app.focus.BREAK_DONE"
         const val ACTION_CHANGE_SUBJECT = "com.zzupocket.app.focus.CHANGE_SUBJECT"
+        // A1b：ACTION_SKIP / ACTION_NEXT / ACTION_BREAK_DONE 三个常量已删。
+        // 旧版本发出去的通知里可能还挂着这些 action，但通知会随 App 更新重建，
+        // 且 onStartCommand 对未知 action 是 no-op，不会崩。
     }
 }

@@ -1,4 +1,4 @@
-package com.zzupocket.app.ui.focus
+﻿package com.zzupocket.app.ui.focus
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,7 +8,6 @@ import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.repo.FocusRepository
-import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
@@ -130,7 +129,6 @@ class FocusViewModel : ViewModel() {
             tagName.value = name
             val tag = repo.ensureTag(name)
             engine.start(
-                phase = Phase.FOCUS,
                 tagId = tag?.id,
                 tagName = tag?.name ?: name,
                 placeKind = record.placeKind,
@@ -141,13 +139,10 @@ class FocusViewModel : ViewModel() {
 
     fun start() {
         val name = tagName.value.trim()
-        // 空闲态快照的相位**恒为 FOCUS**（引擎负责钉住，见 PomodoroEngine.goIdle），
-        // 所以这里读出来的必然是"开始一段专注"；休息只由"到点后 = 进休息"自动衔接。
-        val phase = state.value.timer.phase
+        // A1b 之后新段恒为 FOCUS（引擎的 beginPhase 钉死），这里不再需要读相位
         viewModelScope.launch {
             val tag = if (name.isEmpty()) null else repo.ensureTag(name)
             engine.start(
-                phase = phase,
                 tagId = tag?.id,
                 tagName = tag?.name ?: name,
             )
@@ -156,10 +151,10 @@ class FocusViewModel : ViewModel() {
 
     fun pause() = engine.pause()
     fun resume() = engine.resume()
-    fun skip() = engine.skip()
     fun stop() = engine.stop()
     fun extend(minutes: Int) = engine.extend(minutes)
-    fun startNext() = engine.startNext()
+    // A1b：skip() / startNext() 随阶段机一起删——它们的语义是"跳过这一段、
+    // 开始下一段"，而下一段只可能是休息，休息路径已经不存在了。
 
     // ── 标签 ────────────────────────────────────────────────────────────
 
@@ -192,11 +187,8 @@ class FocusViewModel : ViewModel() {
     /** 计时中调本次时长：null = 不限（记录模式） */
     fun setDuration(minutes: Int?) = engine.setDuration(minutes)
 
-    /** 计时中改"到点后"（已到点不回溯，见引擎） */
-    fun setAfterEnd(afterEnd: AfterEnd) = engine.setAfterEnd(afterEnd)
-
-    /** 休息中点「继续学习」：封口休息段，无缝开新专注（D5） */
-    fun resumeFromBreak() = engine.resumeFromBreak()
+    // A1b：setAfterEnd / resumeFromBreak 随阶段机一起删。到点行为固定为「停住」
+    // （只提示一次、计时继续走），休息段不再可产生。
 
     /**
      * 换科目（D8）：显式动作，选中即当秒分段；课名没有标签时顺手补建。

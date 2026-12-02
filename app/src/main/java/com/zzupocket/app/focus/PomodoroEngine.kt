@@ -1,4 +1,4 @@
-package com.zzupocket.app.focus
+﻿package com.zzupocket.app.focus
 
 import android.content.Context
 import android.content.Intent
@@ -6,14 +6,10 @@ import androidx.core.content.ContextCompat
 import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.repo.FocusRepository
-import com.zzupocket.app.domain.AfterEnd
 import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.Phase
-import com.zzupocket.app.domain.PhaseEvent
-import com.zzupocket.app.domain.softCapMinutes
 import com.zzupocket.app.domain.PomodoroClock
-import com.zzupocket.app.domain.PomodoroFlow
 import com.zzupocket.app.domain.TimerSnapshot
 import com.zzupocket.app.domain.idleTimerSnapshot
 import kotlinx.coroutines.CoroutineScope
@@ -21,11 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -73,9 +66,6 @@ class PomodoroEngine(
     private val _state = MutableStateFlow(TimerUi())
     val state: StateFlow<TimerUi> = _state.asStateFlow()
 
-    private val _events = MutableSharedFlow<PhaseEvent>(extraBufferCapacity = 8)
-    val events: SharedFlow<PhaseEvent> = _events.asSharedFlow()
-
     @Volatile
     private var cachedPrefs: FocusPrefs = FocusPrefs()
 
@@ -87,16 +77,6 @@ class PomodoroEngine(
             prefs.flow.collect { cachedPrefs = it }
         }
     }
-
-    /**
-     * 给前台服务用（非挂起，通知里要显示轮次）。
-     *
-     * A1 删掉了「长休间隔」这个用户设置（它是番茄循环的配置项），但阶段机本身
-     * 还留着——到点进休息（`AfterEnd.BREAK`）仍是可达路径。所以这里返回原默认值
-     * 4，作为**固定的内部节奏**，不再可配。等 A1b 把阶段机整体删掉时，这个方法和
-     * `PomodoroFlow` 一起消失。
-     */
-    fun longBreakEvery(): Int = LONG_BREAK_EVERY
 
     fun prefsSnapshot(): FocusPrefs = cachedPrefs
 
@@ -120,14 +100,14 @@ class PomodoroEngine(
         repo.closeUnfinished(nowMs, exceptId = snapshot.sessionId)
 
         if (snapshot.idle) {
-            _state.value = idleUi(round = 0, tagId = null, tagName = "", contextRef = "")
+            _state.value = idleUi(tagId = null, tagName = "", contextRef = "")
             prefs.clearSnapshot()
             return
         }
 
         if (snapshot.sessionId > 0 && !repo.exists(snapshot.sessionId)) {
             // 记录已经不存在了（比如用户清理过数据），干净地收场
-            _state.value = idleUi(snapshot.focusRound, snapshot.tagId, snapshot.tagName, snapshot.contextRef)
+            _state.value = idleUi(snapshot.tagId, snapshot.tagName, snapshot.contextRef)
             prefs.clearSnapshot()
             return
         }
@@ -147,41 +127,32 @@ class PomodoroEngine(
     // ── 外部操作 ────────────────────────────────────────────────────────
 
     /**
-     * 开始一段计时。[durationMinutes] 为 null = 不限（记录模式，永不到点）；
-     * [afterEnd] 决定到点后停住继续走还是封口进休息（D2）。默认不限 + 停住。
+     * 开始一段学习记录。[durationMinutes] 为 null = 不限（正计时，默认）；
+     * 给了分钟数就是"到点提示一次、仍继续走"（写卷子定时那种用法）。
+     *
+     * A1b 之后没有 `phase` / `afterEnd` 参数：新段永远是 FOCUS，
+     * 到点行为固定为停住。调用方（课表、日程、通知）不受影响——它们本来就没传这两个。
      */
     fun start(
-        phase: Phase = Phase.FOCUS,
         tagId: Long? = null,
         tagName: String = "",
         contextRef: String = "",
         durationMinutes: Int? = null,
-        afterEnd: AfterEnd = AfterEnd.HOLD,
         placeKind: String = "",
         placeDetail: String = "",
     ) {
         if (!_state.value.idle) return
         scope.launch {
             beginPhase(
-                phase = phase,
                 tagId = tagId,
                 tagName = tagName,
                 contextRef = contextRef,
-                round = _state.value.snapshot.focusRound,
                 plannedSeconds = durationMinutes?.coerceAtLeast(1)?.times(60) ?: 0,
                 endless = durationMinutes == null,
-                afterEnd = afterEnd,
                 placeKind = placeKind,
                 placeDetail = placeDetail,
             )
         }
-    }
-
-    /** 从"刚刚结束一段"的提示里直接开始下一段 */
-    fun startNext() {
-        if (!_state.value.idle) return
-        val s = _state.value.snapshot
-        start(phase = s.phase, tagId = s.tagId, tagName = s.tagName, contextRef = s.contextRef)
     }
 
     fun pause() {
@@ -211,33 +182,15 @@ class PomodoroEngine(
         startTicker()
     }
 
-    /** 跳过当前这一段：记录成"没走完"，直接开始下一段 */
-    fun skip() {
-        val s = _state.value.snapshot
-        if (s.idle) return
-        scope.launch {
-            val nowMs = now()
-            repo.finishSession(
-                id = s.sessionId,
-                endedAt = nowMs,
-                actualSeconds = PomodoroClock.elapsedSeconds(s, nowMs),
-                completed = false,
-            )
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
-            beginPhase(
-                plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound,
-                plannedSeconds = if (plan.next.isBreak) softCapMinutes(plan.next) else 0,
-                endless = !plan.next.isBreak,
-            )
-        }
-    }
+    // A1b：skip() / startNext() / resumeFromBreak() 已删除。
+    // 它们都以"下一段可能是休息"为前提（skip 跳到下一段、startNext 从提示里续、
+    // resumeFromBreak 从休息回到专注）。阶段机拆掉后，休息段没有任何入口，
+    // 这三个方法的语义随之消失。
 
     /**
      * 放弃当前这一段：记录成中断，回到空闲。
      *
-     * 回空闲时**不传 next 相位**（见 [goIdle]）：结束什么段都好，下一段永远是
-     * 专注。`afterFinish` 仍要算——它给出的 [PhasePlan.nextRound] 决定长休息
-     * 节奏，只是 next 相位不再有机会污染空闲快照。
+     * 回空闲时**不传相位**（见 [goIdle]）：空闲永远意味着"下一段是新的学习记录"。
      */
     fun stop() {
         val s = _state.value.snapshot
@@ -246,9 +199,7 @@ class PomodoroEngine(
             val nowMs = now()
             val actual = PomodoroClock.elapsedSeconds(s, nowMs)
             repo.finishSession(s.sessionId, nowMs, actual, completed = false)
-            _events.tryEmit(PhaseEvent(s.phase, completed = false, next = null))
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
-            goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
+            goIdle(s.tagId, s.tagName, s.contextRef)
         }
     }
 
@@ -275,35 +226,8 @@ class PomodoroEngine(
         scope.launch { prefs.saveSnapshot(updated) }
     }
 
-    /** 计时中改"到点后"；已到点的不回溯（继续走，不打断当前记录） */
-    fun setAfterEnd(afterEnd: AfterEnd) {
-        val s = _state.value.snapshot
-        if (s.idle || PomodoroClock.isFinished(s, now())) return
-        val updated = s.copy(afterEnd = afterEnd)
-        applySnapshot(updated)
-        scope.launch { prefs.saveSnapshot(updated) }
-    }
-
-    /** 休息中点「继续学习」：封口休息段，无缝开新的一段专注（默认不限+停住，D5/4.7） */
-    fun resumeFromBreak() {
-        val s = _state.value.snapshot
-        if (s.idle || !s.phase.isBreak) return
-        scope.launch {
-            val nowMs = now()
-            repo.finishSession(
-                id = s.sessionId,
-                endedAt = nowMs,
-                actualSeconds = PomodoroClock.elapsedSeconds(s, nowMs),
-                completed = false,
-                pausedTotalMs = s.pausedTotalMs,
-            )
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
-            beginPhase(
-                Phase.FOCUS, s.tagId, s.tagName, s.contextRef, plan.nextRound,
-                plannedSeconds = 0, endless = true, afterEnd = AfterEnd.HOLD,
-            )
-        }
-    }
+    // A1b：setAfterEnd / resumeFromBreak 已删除。到点行为固定为「停住」
+    // （只提示一次、计时继续走、记录不封口）；休息段不再可产生，也就没有"从休息回来"。
 
     /**
      * 换科目（D8/4.2）：显式动作——旧段当秒封口、新段无缝接上，计时不停。
@@ -312,7 +236,7 @@ class PomodoroEngine(
      */
     fun changeSubject(tagId: Long?, tagName: String) {
         val s = _state.value.snapshot
-        if (s.idle || s.phase.isBreak) return // 休息中不换科目（4.7）
+        if (s.idle) return
         scope.launch {
             val boundary = FocusSegments.splitMidSession(
                 startedAt = s.startedAt,
@@ -329,14 +253,11 @@ class PomodoroEngine(
                 pausedTotalMs = s.pausedTotalMs,
             )
             beginPhase(
-                phase = Phase.FOCUS,
                 tagId = tagId,
                 tagName = tagName,
                 contextRef = "", // 换科目后清空课表关联（4.7）
-                round = s.focusRound,
                 plannedSeconds = remaining,
                 endless = s.endless,
-                afterEnd = s.afterEnd,
                 cancelDoneNotification = false, // 计时不中断，也不动常驻通知
                 startedAtOverride = boundary.newStartedAt,
                 pausedAtOverride = boundary.newPausedAt,
@@ -367,8 +288,7 @@ class PomodoroEngine(
         if (s.idle) return
         scope.launch {
             repo.deleteSession(s.sessionId)
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
-            goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
+            goIdle(s.tagId, s.tagName, s.contextRef)
         }
     }
 
@@ -385,8 +305,7 @@ class PomodoroEngine(
                 completed = false,
                 pausedTotalMs = s.pausedTotalMs,
             )
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
-            goIdle(plan.nextRound, s.tagId, s.tagName, s.contextRef)
+            goIdle(s.tagId, s.tagName, s.contextRef)
         }
     }
 
@@ -404,15 +323,16 @@ class PomodoroEngine(
 
     // ── 内部 ────────────────────────────────────────────────────────────
 
+    /**
+     * 开一段新记录。A1b 之后相位恒为 FOCUS、到点行为恒为「停住」，
+     * 所以这里没有 phase / round / afterEnd 参数——结构上不可能再开出休息段。
+     */
     private suspend fun beginPhase(
-        phase: Phase,
         tagId: Long?,
         tagName: String,
         contextRef: String,
-        round: Int,
-        plannedSeconds: Int = softCapMinutes(phase),
+        plannedSeconds: Int = 0,
         endless: Boolean = plannedSeconds <= 0,
-        afterEnd: AfterEnd = AfterEnd.HOLD,
         placeKind: String = "",
         placeDetail: String = "",
         cancelDoneNotification: Boolean = true,
@@ -431,7 +351,7 @@ class PomodoroEngine(
         val resolvedTagId = tagId ?: tagName.takeIf { it.isNotBlank() }
             ?.let { repo.ensureTag(it)?.id }
         val sessionId = repo.startSession(
-            phase = phase,
+            phase = Phase.FOCUS,
             tagId = resolvedTagId,
             tagName = tagName,
             plannedSeconds = planned,
@@ -440,24 +360,22 @@ class PomodoroEngine(
         )
         val inheritedPaused = pausedAtOverride > 0L
         val snapshot = TimerSnapshot(
-            phase = phase,
+            phase = Phase.FOCUS,
             running = !inheritedPaused,
             startedAt = startedAt,
             plannedSeconds = planned,
             endless = endless,
-            afterEnd = afterEnd,
             pausedAt = pausedAtOverride,
             placeKind = effectivePlaceKind,
             placeDetail = effectivePlaceDetail,
             tagId = resolvedTagId,
             tagName = tagName,
             sessionId = sessionId,
-            focusRound = round,
             contextRef = contextRef,
         )
         applySnapshot(snapshot)
         prefs.saveSnapshot(snapshot)
-        if (phase == Phase.FOCUS && tagName.isNotBlank()) {
+        if (tagName.isNotBlank()) {
             prefs.rememberTag(resolvedTagId, tagName)
         }
         if (effectivePlaceKind.isNotBlank()) {
@@ -486,24 +404,21 @@ class PomodoroEngine(
     /**
      * 空闲态快照。
      *
-     * 相位**恒为 FOCUS**：休息只在「到点后 = 进休息」时由引擎自动衔接
-     * （[onPhaseComplete] → `beginPhase`），从不进入空闲态。所以这里刻意
-     * 不收 `next` 参数——旧实现把 `afterFinish().next`（结束专注后是 break）
-     * 写进空闲快照，导致主按钮变成「开始短休息」、点下去真开一段休息（B1）。
-     * 把相位钉在唯一可能值上，而不是在 UI 文案或调用点逐个打补丁。
+     * 相位**恒为 FOCUS**：A1b 之后连"到点进休息"都不存在了，休息段没有任何入口，
+     * 所以空闲态唯一可能的值就是"下一段是新的学习记录"。这里连 `round` 参数都不收，
+     * 相位由 [idleTimerSnapshot] 钉死——旧实现把 `afterFinish().next` 写进空闲快照，
+     * 导致主按钮变成「开始短休息」、点下去真开一段休息（B1）。
      */
     private fun idleUi(
-        round: Int,
         tagId: Long?,
         tagName: String,
         contextRef: String,
     ): TimerUi {
-        // 空闲态下一段永远是专注（不限时），按钮/圆盘按 0 显示"不限"
+        // 空闲态下一段是正计时（不限时），按钮/圆盘按 0 显示"不限"
         val planned = 0
         return TimerUi(
             snapshot = idleTimerSnapshot(
                 plannedSeconds = planned,
-                round = round,
                 tagId = tagId,
                 tagName = tagName,
                 contextRef = contextRef,
@@ -514,14 +429,13 @@ class PomodoroEngine(
         )
     }
 
-    /** 回到空闲：[round] 保留（长休息节奏不因中途结束而错乱），相位见 [idleUi] */
+    /** 回到空闲：相位恒为 FOCUS（见 [idleUi]），下一段永远是新的学习记录 */
     private suspend fun goIdle(
-        round: Int,
         tagId: Long?,
         tagName: String,
         contextRef: String,
     ) {
-        _state.value = idleUi(round, tagId, tagName, contextRef)
+        _state.value = idleUi(tagId, tagName, contextRef)
         prefs.clearSnapshot()
         ticker?.cancel()
         ticker = null
@@ -548,43 +462,22 @@ class PomodoroEngine(
     /**
      * 到点（[TimerSnapshot.endNotified] 保证只触发一次）。
      *
-     * - **停住**（D2）：只提示一次，计时**继续走**，记录不封口；
-     * - **进休息**：按计划时长封口本段（走了 25 分钟就是 25 分钟，中途进程被杀过也不多算），
-     *   按轮次自动进休息——休息是另一段正计时，计划时长 = 软上限（到点只变色一次）。
+     * A1b 之后只有一种行为：**停住**——只提示一次，计时**继续走**，记录不封口。
+     * 「到点封口并自动进休息」那条分支随阶段机一起删掉了；想结束就由用户点结束按钮，
+     * 想接着写就把时长再调长（[extend]）。
      */
     private suspend fun onPhaseComplete() {
         val s = _state.value.snapshot
         if (s.idle || s.endNotified) return
-        val nowMs = now()
 
-        if (s.afterEnd == AfterEnd.BREAK) {
-            repo.finishSession(s.sessionId, nowMs, s.plannedSeconds, completed = true)
-            if (cachedPrefs.vibrateOnDone) {
-                notifier.vibrateOnce()
-            }
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, LONG_BREAK_EVERY)
-            // 休息已自动开始，完成通知不再挂"开始下一段"的按钮
-            _events.tryEmit(PhaseEvent(s.phase, completed = true, next = null))
-            notifier.notifyPhaseDone(s.phase, null, s.tagName, sound = s.endAlertSound)
-            beginPhase(
-                plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound,
-                plannedSeconds = softCapMinutes(plan.next),
-                endless = false,
-                afterEnd = AfterEnd.HOLD,
-                cancelDoneNotification = false,
-            )
-        } else {
-            val updated = s.copy(endNotified = true)
-            applySnapshot(updated)
-            prefs.saveSnapshot(updated)
-            // 休息段到点只变色（D5：不响不震），不轻震
-            if (!s.phase.isBreak && cachedPrefs.vibrateOnDone) {
-                notifier.vibrateOnce()
-            }
-            if (s.endAlertSound) {
-                notifier.notifyEndPinged(s.tagName)
-            }
-            _events.tryEmit(PhaseEvent(s.phase, completed = true, next = null))
+        val updated = s.copy(endNotified = true)
+        applySnapshot(updated)
+        prefs.saveSnapshot(updated)
+        if (!s.phase.isBreak && cachedPrefs.vibrateOnDone) {
+            notifier.vibrateOnce()
+        }
+        if (s.endAlertSound) {
+            notifier.notifyEndPinged(s.tagName)
         }
     }
 
@@ -602,10 +495,5 @@ class PomodoroEngine(
         const val TICK_MS = 500L
         const val FORGOT_STOP_THRESHOLD_MS = 6 * 60 * 60 * 1000L
 
-        /**
-         * 长休息节奏：A1 之后不再是用户设置，固定为"每 4 段专注进一次长休息"。
-         * 这是番茄工作法的原版节奏，也是本项目一直以来的默认值。
-         */
-        const val LONG_BREAK_EVERY = 4
     }
 }

@@ -1,4 +1,4 @@
-package com.zzupocket.app.domain
+﻿package com.zzupocket.app.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,55 +105,22 @@ class PomodoroClockTest {
     }
 }
 
-class PomodoroFlowTest {
-
-    @Test
-    fun `专注之后的短休息`() {
-        val plan = PomodoroFlow.afterFinish(Phase.FOCUS, round = 0, longBreakEvery = 4)
-        assertEquals(Phase.SHORT_BREAK, plan.next)
-        assertEquals(1, plan.nextRound)
-    }
-
-    @Test
-    fun `第四个番茄之后是长休息`() {
-        val plan = PomodoroFlow.afterFinish(Phase.FOCUS, round = 3, longBreakEvery = 4)
-        assertEquals(Phase.LONG_BREAK, plan.next)
-        assertEquals(4, plan.nextRound)
-    }
-
-    @Test
-    fun `长休息走完轮次清零`() {
-        val plan = PomodoroFlow.afterFinish(Phase.LONG_BREAK, round = 4, longBreakEvery = 4)
-        assertEquals(Phase.FOCUS, plan.next)
-        assertEquals(0, plan.nextRound)
-    }
-
-    @Test
-    fun `短休息不改变轮次`() {
-        val plan = PomodoroFlow.afterFinish(Phase.SHORT_BREAK, round = 2, longBreakEvery = 4)
-        assertEquals(Phase.FOCUS, plan.next)
-        assertEquals(2, plan.nextRound)
-    }
-
-    @Test
-    fun `长休间隔为 0 时不会除零`() {
-        val plan = PomodoroFlow.afterFinish(Phase.FOCUS, round = 99, longBreakEvery = 0)
-        assertEquals(Phase.SHORT_BREAK, plan.next)
-    }
-}
 
 /**
- * 空闲态相位的回归测试（B1）。
+ * 空闲态低层不变量的回归测试（B1 + A1b）。
  *
- * 症状：结束一次专注后主按钮变成「开始短休息」，点下去真开出一段不计入统计的休息。
- * 根因：回空闲时把 `afterFinish().next`（结束专注后是 break）写进了空闲快照。
- * 这里钉住"空闲相位恒为 FOCUS"，无论刚刚结束的是什么段。
+ * 历史：B1 是"结束一次专注后主按钮变成「开始短休息」，点下去真开出一段不计入
+ * 统计的休息"。根因是回空闲时把 `afterFinish().next`（break）写进了空闲快照。
+ *
+ * A1b 之后更进一步：阶段机整个删了，休息段**没有任何入口**，所以空闲快照
+ * 连 phase/round 参数都不收——相位在 `idleTimerSnapshot` 里硬编码成 FOCUS。
+ * 这些断言守住"结构上开不出休息段"这个不变量。
  */
 class IdleSnapshotTest {
 
     @Test
     fun `空闲快照的相位恒为 FOCUS`() {
-        val idle = idleTimerSnapshot(plannedSeconds = 25 * 60, round = 3, tagName = "高数")
+        val idle = idleTimerSnapshot(plannedSeconds = 25 * 60, tagName = "高数")
         assertEquals(Phase.FOCUS, idle.phase)
         assertTrue(idle.idle)
         assertFalse(idle.running)
@@ -161,28 +128,24 @@ class IdleSnapshotTest {
     }
 
     @Test
-    fun `结束专注后回空闲不会带上休息相位`() {
-        // 结束一段专注：afterFinish 说下一段是短休息，但空闲态不该跟着它走
-        val plan = PomodoroFlow.afterFinish(Phase.FOCUS, round = 0, longBreakEvery = 4)
-        assertEquals(Phase.SHORT_BREAK, plan.next)
-        val idle = idleTimerSnapshot(plannedSeconds = 25 * 60, round = plan.nextRound)
-        assertEquals(Phase.FOCUS, idle.phase)
-        // 轮次要保留：长休息节奏不因回空闲而错乱
-        assertEquals(1, idle.focusRound)
-    }
-
-    @Test
-    fun `结束长休息后回空闲仍是 FOCUS`() {
-        val idle = idleTimerSnapshot(plannedSeconds = 25 * 60, round = 0)
-        assertEquals(Phase.FOCUS, idle.phase)
-    }
-
-    @Test
-    fun `空闲快照落回空闲态时带出的相位可直接开一段专注`() {
-        // FocusViewModel.start() 直接把 timer.phase 传给 engine.start(phase = …)：
-        // 空闲相位问题在这里就有后果，所以断言它必须是 FOCUS。
+    fun `空闲快照不可能带休息相位`() {
+        // 无论传什么（包括空参数），相位都只能是 FOCUS —— 函数签名里根本没有 phase
         val idle = idleTimerSnapshot(plannedSeconds = 0)
         assertEquals(Phase.FOCUS, idle.phase)
         assertFalse(idle.phase.isBreak)
+    }
+
+    @Test
+    fun `空闲快照保留科目与关联对象`() {
+        val idle = idleTimerSnapshot(
+            plannedSeconds = 0,
+            tagId = 7L,
+            tagName = "高数",
+            contextRef = "course:194:511020",
+        )
+        assertEquals(7L, idle.tagId)
+        assertEquals("高数", idle.tagName)
+        assertEquals("course:194:511020", idle.contextRef)
+        assertEquals(Phase.FOCUS, idle.phase)
     }
 }
