@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/3beuml/ZZUPocket?style=flat&label=release)](../../releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#构建)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-452-brightgreen?style=flat)](#参与贡献)
+[![Tests](https://img.shields.io/badge/unit%20tests-546-brightgreen?style=flat)](#参与贡献)
 
 > ⚠️ 本项目是非官方项目。
 > 接口来自公开网页的协议整理与社区项目经验，**随时可能失效或被学校调整**；
@@ -41,6 +41,14 @@
 
 
 ## 更新记录
+
+**0.37.0（2026-12-02）**
+
+- **「专注」改名为「学习记录」**：去掉番茄钟的预设时长、短休/长休等概念，改为纯正计时；「到点轻震」移到计时区
+- **统计次数修正**：首页与统计页的「N 次」改按「一次学习」计算（换科目相邻段算一次），不再数走完的番茄
+- **通知权限加固**（Android 13+）：课程提醒、计时、到点提醒发通知前先检查权限，避免个别设备抛异常
+- **课内安排**（issue #26）：课表已上课的节次可排自己的事，反色计数角标 + 叠层页签展示
+- 单测 452 → 546，无 Room 迁移，覆盖安装数据保留
 
 **0.36.7（2026-11-27）**
 
@@ -191,7 +199,7 @@
 
 ## 下载安装
 
-到 [Releases](../../releases) 下载最新的 `ZZUPocket-0.36.7.apk`，在手机上安装即可
+到 [Releases](../../releases) 下载最新的 `ZZUPocket-0.37.0.apk`，在手机上安装即可
 （Android 12 / API 31 及以上）。
 
 - 装在手机上会走系统的"未知来源应用"授权；Flyme / MIUI 这类系统还需要在
