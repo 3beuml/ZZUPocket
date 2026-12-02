@@ -4,6 +4,14 @@ import android.util.Log
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.data.auth.NoxGatewayClient
+import com.zzupocket.app.domain.Building
+import com.zzupocket.app.domain.Campus
+import com.zzupocket.app.domain.Classroom
+import com.zzupocket.app.domain.ClassroomOccupancy
+import com.zzupocket.app.domain.ClassroomPage
+import com.zzupocket.app.domain.PageInfo
+import com.zzupocket.app.domain.RoomQueryBody
+import com.zzupocket.app.domain.RoomType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -298,93 +306,10 @@ class EasClient(
     //    服务端说 CampusAssoc 没有可用构造函数）→ 校区过滤靠传该校区下的楼栋 id
     //  · 返回里每间教室自带 roomOccupationInfoVms（当天的占用时间段，HHmm 整数）
 
-    @Serializable
-    data class CampusDto(
-        val id: Long = 0,
-        val nameZh: String = "",
-        val code: String = "",
-    )
-
-    @Serializable
-    data class BuildingDto(
-        val id: Long = 0,
-        val nameZh: String = "",
-        val code: String = "",
-        val campusAssoc: Long = 0,
-    )
-
-    @Serializable
-    data class RoomTypeDto(
-        val id: Long = 0,
-        val nameZh: String = "",
-        val code: String = "",
-    )
-
-    /** 一间教室当天的占用记录 */
-    @Serializable
-    data class OccupancyDto(
-        val id: Long = 0,
-        val activityId: Long = 0,
-        val roomName: String = "",
-        val date: String? = null,
-        /** HHmm 整数，和节次表同一套格式（800 = 08:00） */
-        val startTime: Int = 0,
-        val endTime: Int = 0,
-        val startTimeString: String? = null,
-        val endTimeString: String? = null,
-        /** Lesson / RoomBorrow / Exam / RoomOccupy … */
-        val activityType: String? = null,
-        /** 例："课程：流行病学(523057-001, 公共卫生学院)" —— 默认不显示 */
-        val activityName: String? = null,
-        val teacherName: String? = null,
-    )
-
-    @Serializable
-    data class ClassroomDto(
-        val id: Long = 0,
-        val nameZh: String = "",
-        val code: String = "",
-        val buildingId: Long = 0,
-        val campusNameZh: String? = null,
-        /** ⚠️ 实测不可靠（北1_101 给的是 0），所以排序按教室号，不用它 */
-        val floor: Int = 0,
-        val virtual: Boolean = false,
-        val enabled: Boolean = true,
-        val seatsForLesson: Int = 0,
-        val roomOccupationInfoVms: List<OccupancyDto> = emptyList(),
-    )
-
-    @Serializable
-    data class PageInfoDto(
-        val currentPage: Int = 1,
-        val rowsInPage: Int = 0,
-        val rowsPerPage: Int = 30,
-        val totalRows: Int = 0,
-        val totalPages: Int = 1,
-    )
-
-    @Serializable
-    data class ClassroomPageDto(
-        val data: List<ClassroomDto> = emptyList(),
-        @kotlinx.serialization.SerialName("_page_") val page: PageInfoDto? = null,
-    )
-
-    @Serializable
-    data class RoomQueryBody(
-        val currentPage: Int,
-        val pageSize: Int,
-        val buildingIds: List<Long>,
-        val roomTypeIds: List<Long> = emptyList(),
-        val floors: List<Int> = emptyList(),
-        val minSeat: String = "",
-        val maxSeat: String = "",
-        val date: String,
-    )
-
-    suspend fun fetchCampuses(userToken: String): List<CampusDto> =
+    suspend fun fetchCampuses(userToken: String): List<Campus> =
         getData("$MICRO/room/place/campus", userToken, "校区列表")
 
-    suspend fun fetchRoomTypes(userToken: String): List<RoomTypeDto> =
+    suspend fun fetchRoomTypes(userToken: String): List<RoomType> =
         getData("$MICRO/room/place/roomTypes", userToken, "教室类型")
 
     /** 楼层只是 1..20 的数字数组 */
@@ -392,7 +317,7 @@ class EasClient(
         getData("$MICRO/room/place/floors", userToken, "楼层")
 
     /** 楼栋；[campusAssoc] 传校区 id */
-    suspend fun fetchBuildings(userToken: String, campusAssoc: Long?): List<BuildingDto> =
+    suspend fun fetchBuildings(userToken: String, campusAssoc: Long?): List<Building> =
         getData("$MICRO/room/place/building?campusAssoc=${campusAssoc ?: ""}", userToken, "楼栋列表")
 
     /**
@@ -440,7 +365,7 @@ class EasClient(
         userToken: String,
         body: RoomQueryBody,
         retriedAfterGatewayAuth: Boolean = false,
-    ): ClassroomPageDto = withContext(Dispatchers.IO) {
+    ): ClassroomPage = withContext(Dispatchers.IO) {
         val payload = json.encodeToString(RoomQueryBody.serializer(), body)
         val request = Request.Builder()
             .url("$MICRO/room/place/rooms".toHttpUrl())
@@ -467,7 +392,7 @@ class EasClient(
                 throw AppError.Server(it.code, "教室查询失败（HTTP ${it.code}）：${serverMessageOf(text)}")
             }
             val env = try {
-                json.decodeFromString<Envelope<ClassroomPageDto>>(text)
+                json.decodeFromString<Envelope<ClassroomPage>>(text)
             } catch (e: Exception) {
                 throw AppError.Parse("教室查询响应无法解析（顶层字段：${EasDiagnostics.topKeys(json, text)}）", e)
             }
@@ -489,7 +414,7 @@ class EasClient(
      * 用这条日志就能判断：如果这里能出现 ScheduleChange，我们就有路子在 App 里把它显示出来。
      * **只记类型与条数，不记课程名/教师姓名。**
      */
-    private fun logOccupancyTypes(page: ClassroomPageDto) {
+    private fun logOccupancyTypes(page: ClassroomPage) {
         runCatching {
             val rooms = page.data
             val rows = rooms.flatMap { it.roomOccupationInfoVms }

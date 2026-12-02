@@ -75,7 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.zzupocket.app.data.eas.EasClient
+import com.zzupocket.app.domain.Building
+import com.zzupocket.app.domain.Campus
 import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.RoomRow
 import com.zzupocket.app.ui.components.DescriptionText
@@ -636,9 +637,9 @@ private fun LoadingRow() {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FilterSheet(
-    campuses: List<EasClient.CampusDto>,
+    campuses: List<Campus>,
     campusId: Long?,
-    buildings: List<EasClient.BuildingDto>,
+    buildings: List<Building>,
     selected: Set<Long>,
     localSnapshots: List<com.zzupocket.app.data.db.RoomSnapshotSummary>,
     savingDay: java.time.LocalDate?,

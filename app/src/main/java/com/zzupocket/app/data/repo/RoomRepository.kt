@@ -4,6 +4,10 @@ import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.KvCacheEntity
 import com.zzupocket.app.data.eas.EasClient
+import com.zzupocket.app.domain.Building
+import com.zzupocket.app.domain.Campus
+import com.zzupocket.app.domain.ClassroomPage
+import com.zzupocket.app.domain.RoomQueryBody
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
@@ -26,14 +30,14 @@ class RoomRepository(
     private val db: AppDatabase,
 ) {
 
-    private var campusesCache: List<EasClient.CampusDto>? = null
-    private val buildingsCache = HashMap<Long, List<EasClient.BuildingDto>>()
-    private val pageCache = HashMap<String, Pair<Long, EasClient.ClassroomPageDto>>()
+    private var campusesCache: List<Campus>? = null
+    private val buildingsCache = HashMap<Long, List<Building>>()
+    private val pageCache = HashMap<String, Pair<Long, ClassroomPage>>()
 
-    suspend fun campuses(force: Boolean = false): List<EasClient.CampusDto> {
+    suspend fun campuses(force: Boolean = false): List<Campus> {
         if (!force) campusesCache?.let { return it }
         // 盘里有没过期的就直接用（字典是慢变数据，不值得每次进页都赌网络）
-        if (!force) persistedDict<List<EasClient.CampusDto>>(KEY_CAMPUSES, requireFresh = true)
+        if (!force) persistedDict<List<Campus>>(KEY_CAMPUSES, requireFresh = true)
             ?.takeIf { it.isNotEmpty() }?.let {
                 campusesCache = it
                 return it
@@ -42,7 +46,7 @@ class RoomRepository(
             eas.fetchCampuses(auth.requireCasToken())
         } catch (e: Exception) {
             // 网络失败：盘里就算过期也当降级兜底——总好过筛选弹窗空空如也
-            persistedDict<List<EasClient.CampusDto>>(KEY_CAMPUSES, requireFresh = false)
+            persistedDict<List<Campus>>(KEY_CAMPUSES, requireFresh = false)
                 ?.takeIf { it.isNotEmpty() }?.also { campusesCache = it }
                 ?: throw e
         }
@@ -53,9 +57,9 @@ class RoomRepository(
         return list
     }
 
-    suspend fun buildings(campusId: Long, force: Boolean = false): List<EasClient.BuildingDto> {
+    suspend fun buildings(campusId: Long, force: Boolean = false): List<Building> {
         if (!force) buildingsCache[campusId]?.let { return it }
-        if (!force) persistedDict<List<EasClient.BuildingDto>>(keyBuildings(campusId), requireFresh = true)
+        if (!force) persistedDict<List<Building>>(keyBuildings(campusId), requireFresh = true)
             ?.takeIf { it.isNotEmpty() }?.let {
                 buildingsCache[campusId] = it
                 return it
@@ -63,7 +67,7 @@ class RoomRepository(
         val list = try {
             eas.fetchBuildings(auth.requireCasToken(), campusId)
         } catch (e: Exception) {
-            persistedDict<List<EasClient.BuildingDto>>(keyBuildings(campusId), requireFresh = false)
+            persistedDict<List<Building>>(keyBuildings(campusId), requireFresh = false)
                 ?.takeIf { it.isNotEmpty() }?.also { buildingsCache[campusId] = it }
                 ?: throw e
         }
@@ -109,7 +113,7 @@ class RoomRepository(
         page: Int,
         pageSize: Int = PAGE_SIZE,
         force: Boolean = false,
-    ): EasClient.ClassroomPageDto {
+    ): ClassroomPage {
         val key = "$date|${buildingIds.sorted().joinToString(",")}|$page|$pageSize"
         if (!force) {
             pageCache[key]?.let { (at, cached) ->
@@ -118,7 +122,7 @@ class RoomRepository(
         }
         val result = eas.fetchRooms(
             userToken = auth.requireCasToken(),
-            body = EasClient.RoomQueryBody(
+            body = RoomQueryBody(
                 currentPage = page,
                 pageSize = pageSize,
                 buildingIds = buildingIds,

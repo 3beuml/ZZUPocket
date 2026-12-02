@@ -2,9 +2,10 @@ package com.zzupocket.app.ui.campus
 
 import android.util.Log
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.data.repo.RoomCacheRow
 import com.zzupocket.app.data.repo.RoomRepository
+import com.zzupocket.app.domain.Building
+import com.zzupocket.app.domain.ClassroomPage
 import com.zzupocket.app.domain.RoomDayResult
 import com.zzupocket.app.domain.RoomNames
 import com.zzupocket.app.domain.RoomOccupation
@@ -17,8 +18,8 @@ import kotlinx.coroutines.sync.withLock
 
 /** 接口一页教室 → 快照行（UI 落库与全量分批管线共用，口径才不会分叉） */
 internal fun roomRowsToCacheRows(
-    result: EasClient.ClassroomPageDto,
-    buildings: List<EasClient.BuildingDto>,
+    result: ClassroomPage,
+    buildings: List<Building>,
 ): List<RoomCacheRow> {
     val buildingNames = buildings.associate { it.id to it.nameZh }
     return result.data.filterNot { it.virtual }.map { room ->
@@ -70,7 +71,7 @@ internal object RoomPrefetch {
      * 对齐——分批落库后中断也保得住核心批，完整性不再依赖"一轮跑完"）。
      * 串行逐日；连续 [shouldContinuePrefetch] 天不完整就停（多半断网了）。
      */
-    fun start(campusId: Long, buildings: List<EasClient.BuildingDto>) {
+    fun start(campusId: Long, buildings: List<Building>) {
         if (running) return
         if (buildings.isEmpty()) return
         running = true
@@ -107,7 +108,7 @@ internal object RoomPrefetch {
      */
     internal suspend fun fetchAndSaveDay(
         campusId: Long,
-        buildings: List<EasClient.BuildingDto>,
+        buildings: List<Building>,
         date: LocalDate,
     ): RoomDayResult = pipelineMutex.withLock {
         val scheduleRepo = AppGraph.scheduleRepository
@@ -160,7 +161,7 @@ internal object RoomPrefetch {
     private suspend fun fetchAllPages(
         batch: List<Long>,
         date: LocalDate,
-        buildings: List<EasClient.BuildingDto>,
+        buildings: List<Building>,
     ): List<RoomCacheRow> {
         val all = mutableListOf<RoomCacheRow>()
         var page = 1

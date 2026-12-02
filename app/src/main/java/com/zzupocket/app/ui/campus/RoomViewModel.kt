@@ -5,9 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
-import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.data.repo.RoomRepository
 import com.zzupocket.app.data.repo.ScheduleRepository
+import com.zzupocket.app.domain.Building
+import com.zzupocket.app.domain.Campus
 import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.RoomBuildingOrder
 import com.zzupocket.app.domain.RoomNames
@@ -25,10 +26,10 @@ data class RoomUiState(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
-    val campuses: List<EasClient.CampusDto> = emptyList(),
+    val campuses: List<Campus> = emptyList(),
     val campusId: Long? = null,
     /** 当前校区的楼栋，**已按展示顺序排好**（北1–5、南1–5 置顶） */
-    val buildings: List<EasClient.BuildingDto> = emptyList(),
+    val buildings: List<Building> = emptyList(),
     /** 选中的楼栋；空 = 全部 */
     val selectedBuildings: Set<Long> = emptySet(),
     val date: LocalDate = LocalDate.now(),
@@ -269,7 +270,7 @@ class RoomViewModel : ViewModel() {
         val derived = allRooms
             .filter { it.buildingName.isNotBlank() }
             .distinctBy { it.buildingId }
-            .map { EasClient.BuildingDto(id = it.buildingId, nameZh = it.buildingName) }
+            .map { Building(id = it.buildingId, nameZh = it.buildingName) }
         if (derived.isEmpty()) return
         _state.update { it.copy(buildings = derived) }
     }
@@ -386,7 +387,7 @@ class RoomViewModel : ViewModel() {
                 campuses = s.campuses.ifEmpty {
                     listOfNotNull(
                         snapCampusId?.let { id ->
-                            EasClient.CampusDto(id = id, nameZh = snapCampusName)
+                            Campus(id = id, nameZh = snapCampusName)
                         },
                     )
                 },
@@ -403,8 +404,8 @@ class RoomViewModel : ViewModel() {
     }
 
     private fun orderedBuildings(
-        list: List<EasClient.BuildingDto>,
-    ): List<EasClient.BuildingDto> = RoomBuildingOrder.sorted(list) { it.nameZh.ifBlank { it.code } }
+        list: List<Building>,
+    ): List<Building> = RoomBuildingOrder.sorted(list) { it.nameZh.ifBlank { it.code } }
 
     /** 拉教室（[reset] = 从第一页开始） */
     private suspend fun fetch(reset: Boolean) {
