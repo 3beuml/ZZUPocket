@@ -33,6 +33,9 @@ jobs:
       - name: 修复 gradlew 可执行位
         run: chmod +x gradlew
 
+      - name: 分层依赖护栏
+        run: bash tools/check-architecture.sh
+
       - name: 单元测试
         env:
           TZ: Asia/Shanghai
