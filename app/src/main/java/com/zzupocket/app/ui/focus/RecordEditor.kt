@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.zzupocket.app.data.db.FocusSessionEntity
 import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
@@ -36,8 +35,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** 撤销载荷：被删/被并段的整行快照，点撤销原样写回（D15） */
-data class RecordUndo(val rows: List<FocusSessionEntity>, val message: String)
+/** 撤销载荷：被删/被并段的快照（领域模型，不再泄漏 Room 实体），点撤销原样写回（D15） */
+data class RecordUndo(val rows: List<FocusRecord>, val message: String)
 
 /**
  * 找 id 的可合并相邻段：时间排序后的前/后一条，且墙钟间隙 ≤ 2 分钟（D7 折叠同口径）。

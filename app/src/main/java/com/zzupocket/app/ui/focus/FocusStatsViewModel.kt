@@ -3,9 +3,9 @@ package com.zzupocket.app.ui.focus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
+import com.zzupocket.app.domain.FocusTag
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -25,7 +25,7 @@ class FocusStatsViewModel : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** 标签表当前名：B4 口径按 tagId 聚合后，用它把显示名映射成最新名字 */
-    val tags: StateFlow<List<FocusTagEntity>> = AppGraph.focusRepository
+    val tags: StateFlow<List<FocusTag>> = AppGraph.focusRepository
         .observeTags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }

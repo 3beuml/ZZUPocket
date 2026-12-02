@@ -3,8 +3,6 @@
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.db.FocusSessionEntity
-import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.data.prefs.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.repo.FocusRepository
@@ -12,6 +10,7 @@ import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.FocusSummary
+import com.zzupocket.app.domain.FocusTag
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.focus.PomodoroEngine
 import com.zzupocket.app.focus.TimerUi
@@ -31,7 +30,7 @@ import kotlinx.coroutines.launch
 data class FocusUiState(
     val timer: TimerUi = TimerUi(),
     val prefs: FocusPrefs = FocusPrefs(),
-    val tags: List<FocusTagEntity> = emptyList(),
+    val tags: List<FocusTag> = emptyList(),
     /** 本次要用的标签名；空串 = 未分类 */
     val tagName: String = "",
     val summary: FocusSummary = FocusSummary(),
@@ -285,23 +284,23 @@ class FocusViewModel : ViewModel() {
 
     fun mergeRecords(keepId: Long, absorbId: Long) {
         viewModelScope.launch {
-            val keepSnap = repo.entityById(keepId) ?: return@launch
-            val absorbSnap = repo.entityById(absorbId) ?: return@launch
-            repo.mergeSessions(keepId, absorbId)
+            val keepSnap = repo.recordById(keepId) ?: return@launch
+            val absorbSnap = repo.recordById(absorbId) ?: return@launch
+            repo.mergeRecords(keepId, absorbId)
             _undo.tryEmit(RecordUndo(listOf(keepSnap, absorbSnap), "已合并两段"))
         }
     }
 
     fun deleteRecordWithUndo(id: Long) {
         viewModelScope.launch {
-            val snap = repo.entityById(id) ?: return@launch
+            val snap = repo.recordById(id) ?: return@launch
             repo.deleteSession(id)
             _undo.tryEmit(RecordUndo(listOf(snap), "已删除一条记录"))
         }
     }
 
-    fun restoreSessions(rows: List<FocusSessionEntity>) = viewModelScope.launch {
-        repo.restoreSessions(rows)
+    fun restoreSessions(rows: List<FocusRecord>) = viewModelScope.launch {
+        repo.restoreRecords(rows)
     }
 
     fun forgotKeep() = engine.resolveForgotStopKeep()

@@ -28,6 +28,13 @@ data class FocusRecord(
     val plannedSeconds: Int = 0,
     /** 累计暂停毫秒（记录详情"含暂停 X 分"/CSV 用；旧行为 0） */
     val pausedTotalMs: Long = 0L,
+    /**
+     * 这一天里是第几个完成的专注段（第 1 个 = 1，仅 FOCUS 有意义）。
+     *
+     * 由仓储在落库时算好；读侧目前不消费它，但撤销恢复要原样写回，
+     * 所以它是领域模型的一部分（而不是只留在 Room 实体里）。
+     */
+    val sequenceInDay: Int = 0,
 )
 
 /**

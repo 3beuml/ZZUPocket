@@ -88,13 +88,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
 import com.zzupocket.app.domain.FocusStats
+import com.zzupocket.app.domain.FocusTag
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PomodoroClock
 import java.time.Instant
@@ -1210,14 +1210,14 @@ private fun TagSection(
 /** 标签管理：改名 / 删除。删除是归档 —— 历史记录里的标签名照旧显示 */
 @Composable
 private fun TagManageDialog(
-    tags: List<FocusTagEntity>,
+    tags: List<FocusTag>,
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var editingId by remember { mutableStateOf<Long?>(null) }
     var editingText by remember { mutableStateOf("") }
-    var pendingDelete by remember { mutableStateOf<FocusTagEntity?>(null) }
+    var pendingDelete by remember { mutableStateOf<FocusTag?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

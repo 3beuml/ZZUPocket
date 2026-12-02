@@ -6,12 +6,18 @@ import com.zzupocket.app.data.db.FocusTagEntity
 import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
+import com.zzupocket.app.domain.FocusTag
 import com.zzupocket.app.domain.Phase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-/** 数据库实体 → 统计/界面用的领域模型 */
-fun FocusSessionEntity.toRecord(): FocusRecord = FocusRecord(
+/**
+ * 数据库实体 → 统计/界面用的领域模型。
+ *
+ * **internal**：Room 实体是 data 层实现细节，映射函数不对外暴露
+ * （`public fun` 暴露 `internal` 类型会编译报错，也不该暴露）。
+ */
+internal fun FocusSessionEntity.toRecord(): FocusRecord = FocusRecord(
     id = id,
     tagId = tagId,
     tagName = tagName,
@@ -27,6 +33,35 @@ fun FocusSessionEntity.toRecord(): FocusRecord = FocusRecord(
     placeDetail = placeDetail,
     plannedSeconds = plannedSeconds,
     pausedTotalMs = pausedTotalMs,
+    sequenceInDay = sequenceInDay,
+)
+
+/** 领域模型 → 数据库实体（撤销恢复要整行原样写回，见 [FocusRepository.restoreRecords]）。 */
+internal fun FocusRecord.toEntity(): FocusSessionEntity = FocusSessionEntity(
+    id = id,
+    tagId = tagId,
+    tagName = tagName,
+    phase = phase.dbValue,
+    startedAt = startedAt,
+    endedAt = endedAt,
+    plannedSeconds = plannedSeconds,
+    actualSeconds = actualSeconds,
+    completed = completed,
+    sequenceInDay = sequenceInDay,
+    note = note,
+    contextRef = contextRef,
+    placeKind = placeKind,
+    placeDetail = placeDetail,
+    isBackfilled = isBackfilled,
+    pausedTotalMs = pausedTotalMs,
+)
+
+/** 标签实体 → 领域模型。排序/创建时刻是存储书签，不进领域模型。 */
+internal fun FocusTagEntity.toTag(): FocusTag = FocusTag(
+    id = id,
+    name = name,
+    colorArgb = colorArgb,
+    archived = archived,
 )
 
 /**
@@ -40,9 +75,10 @@ class FocusRepository(private val db: AppDatabase) {
 
     // ── 标签 ────────────────────────────────────────────────────────────
 
-    fun observeTags(): Flow<List<FocusTagEntity>> = tagDao.observeAll()
+    fun observeTags(): Flow<List<FocusTag>> =
+        tagDao.observeAll().map { list -> list.map { it.toTag() } }
 
-    suspend fun tags(): List<FocusTagEntity> = tagDao.active()
+    suspend fun tags(): List<FocusTag> = tagDao.active().map { it.toTag() }
 
     /**
      * 第一次用时写进四个默认标签：听课 / 自习 / 背单词 / 写代码。
@@ -50,25 +86,25 @@ class FocusRepository(private val db: AppDatabase) {
      * 只在**一张标签都没有过**的时候种一次 —— 用户全删光之后不该被重新塞回来。
      * 种下去之后它们就是普通标签，能改名也能删。
      */
-    suspend fun ensureDefaultTags(): List<FocusTagEntity> {
-        if (tagDao.count() > 0) return tagDao.active()
+    suspend fun ensureDefaultTags(): List<FocusTag> {
+        if (tagDao.count() > 0) return tags()
         val now = System.currentTimeMillis()
         DEFAULT_TAGS.forEachIndexed { index, name ->
             tagDao.insert(FocusTagEntity(name = name, sortOrder = index + 1, createdAt = now))
         }
-        return tagDao.active()
+        return tags()
     }
 
     /**
      * 按名字找标签，没有就建一个。
      * 前后空格、大小写都归一化 —— 免得"高数"和"高数 "变成两个标签。
      */
-    suspend fun ensureTag(name: String, colorArgb: Int = 0): FocusTagEntity? {
+    suspend fun ensureTag(name: String, colorArgb: Int = 0): FocusTag? {
         val clean = name.trim()
         if (clean.isEmpty()) return null
         tagDao.byName(clean)?.let { existing ->
             if (existing.archived) tagDao.update(existing.copy(archived = false))
-            return existing.copy(archived = false)
+            return existing.copy(archived = false).toTag()
         }
         val id = tagDao.insert(
             FocusTagEntity(
@@ -78,7 +114,7 @@ class FocusRepository(private val db: AppDatabase) {
                 createdAt = System.currentTimeMillis(),
             ),
         )
-        return tagDao.active().firstOrNull { it.id == id }
+        return tagDao.active().firstOrNull { it.id == id }?.toTag()
     }
 
     suspend fun renameTag(id: Long, newName: String) {
@@ -171,7 +207,7 @@ class FocusRepository(private val db: AppDatabase) {
         sessionDao.update(row.copy(note = note))
     }
 
-    suspend fun entityById(id: Long): FocusSessionEntity? = sessionDao.byId(id)
+    suspend fun recordById(id: Long): FocusRecord? = sessionDao.byId(id)?.toRecord()
 
     /** 编辑起止（D15）：actual 按新跨度重算（扣已存暂停毫秒），保持"跨度 − 实际 ≈ 暂停" */
     suspend fun updateRecordTimes(id: Long, startedAt: Long, endedAt: Long) {
@@ -206,9 +242,9 @@ class FocusRepository(private val db: AppDatabase) {
 
     /**
      * 拆分（D15）：在 atMs 切成两段（占比摊派由 [FocusSegments.splitAt] 保证守恒）。
-     * 返回两行最终实体——撤销快照由调用方在调用前用 [entityById] 另存。
+     * 返回两段的**领域模型**——撤销快照由调用方在调用前用 [recordById] 另存。
      */
-    suspend fun splitRecord(id: Long, atMs: Long): Pair<FocusSessionEntity, FocusSessionEntity>? {
+    suspend fun splitRecord(id: Long, atMs: Long): Pair<FocusRecord, FocusRecord>? {
         val row = sessionDao.byId(id) ?: return null
         val (first, second) = FocusSegments.splitAt(row.toRecord(), atMs) ?: return null
         val firstRow = row.copy(endedAt = first.endedAt, actualSeconds = first.actualSeconds)
@@ -221,14 +257,14 @@ class FocusRepository(private val db: AppDatabase) {
         )
         sessionDao.update(firstRow)
         val newId = sessionDao.insert(secondRow)
-        return firstRow.copy(id = row.id) to secondRow.copy(id = newId)
+        return firstRow.copy(id = row.id).toRecord() to secondRow.copy(id = newId).toRecord()
     }
 
     /**
      * 合并相邻两段（D15/拍板 #7）：字段取前段，actual = 两段之和 + gap，paused = 两者和。
-     * 相邻性校验由调用方负责；返回被并段实体（撤销快照的一部分）。
+     * 相邻性校验由调用方负责；返回被并段的**领域模型**（撤销快照的一部分）。
      */
-    suspend fun mergeSessions(keepId: Long, absorbId: Long): FocusSessionEntity? {
+    suspend fun mergeRecords(keepId: Long, absorbId: Long): FocusRecord? {
         val keep = sessionDao.byId(keepId) ?: return null
         val absorb = sessionDao.byId(absorbId) ?: return null
         val gapSeconds = ((absorb.startedAt - keep.endedAt).coerceAtLeast(0L) / 1000L).toInt()
@@ -241,11 +277,11 @@ class FocusRepository(private val db: AppDatabase) {
             ),
         )
         sessionDao.delete(absorb.id)
-        return absorb
+        return absorb.toRecord()
     }
 
     /** 撤销恢复（D15）：整行快照原样写回（含原 id，REPLACE 覆盖） */
-    suspend fun restoreSessions(rows: List<FocusSessionEntity>) = sessionDao.insertAll(rows)
+    suspend fun restoreRecords(rows: List<FocusRecord>) = sessionDao.insertAll(rows.map { it.toEntity() })
 
     suspend fun deleteSession(id: Long) = sessionDao.delete(id)
 
