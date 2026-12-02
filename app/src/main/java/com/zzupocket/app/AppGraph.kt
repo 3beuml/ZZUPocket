@@ -228,4 +228,17 @@ object AppGraph {
     val roomRepository: RoomRepository by lazy {
         RoomRepository(easClient, authRepository, db)
     }
+
+    /**
+     * 检测更新的进程内状态中心（「更多」页入口、更新弹窗、dock 角标共用）。
+     *
+     * 放在组装根上，ui 就能 `AppGraph.updateCenter` 取到它，不必 import `data.update`
+     * ——那条链路上 ui 只消费它的 `StateFlow` 与两个方法。
+     */
+    val updateCenter: com.zzupocket.app.data.update.UpdateCenter by lazy {
+        com.zzupocket.app.data.update.UpdateCenter
+    }
+
+    /** 本机 versionName（红点判定/弹窗展示都要）；ui 通过组装根取，不必 import data.update */
+    fun localVersionName(): String = com.zzupocket.app.data.update.AppUpdate.localVersion(appContext)
 }

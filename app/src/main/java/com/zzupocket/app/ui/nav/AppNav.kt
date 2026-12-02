@@ -57,9 +57,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.AppVersion
 import com.zzupocket.app.data.prefs.UiPrefs
-import com.zzupocket.app.data.update.AppUpdate
-import com.zzupocket.app.data.update.UpdateCenter
 import com.zzupocket.app.ui.about.AboutScreen
 import com.zzupocket.app.ui.settings.WidgetSettingsScreen
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
@@ -206,11 +205,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     }
 
     // 「更多」图标的更新红点：开屏静默查一次（MainActivity），更多页手动查也共享同一份状态。
-    // 判定口径在 AppUpdate.shouldShowDot：屏蔽只认具体版本，之后出的新版仍会提醒。
-    val currentVersion = remember { AppUpdate.localVersion(context) }
-    val remoteRelease by UpdateCenter.release.collectAsState(initial = null)
-    val mutedVersion by UpdateCenter.mutedVersion.collectAsState(initial = null)
-    val hasUpdate = AppUpdate.shouldShowDot(currentVersion, remoteRelease?.version, mutedVersion)
+    // 判定口径在 core.AppVersion.shouldShowDot：屏蔽只认具体版本，之后出的新版仍会提醒。
+    val currentVersion = remember { AppGraph.localVersionName() }
+    val remoteRelease by AppGraph.updateCenter.release.collectAsState(initial = null)
+    val mutedVersion by AppGraph.updateCenter.mutedVersion.collectAsState(initial = null)
+    val hasUpdate = AppVersion.shouldShowDot(currentVersion, remoteRelease?.version, mutedVersion)
 
     // 「显示描述」下发到整棵 Compose 树（含各页面自己的 AlertDialog）：
     // 开关一拨 → prefs 发新值 → 这里重组 → 所有 DescriptionText 立刻随之出现/消失。

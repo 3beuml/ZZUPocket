@@ -63,12 +63,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.AppVersion
+import com.zzupocket.app.domain.UpdatePhase
 import com.zzupocket.app.data.prefs.UiPrefs
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.LocalShowDescriptions
-import com.zzupocket.app.data.update.AppRelease
-import com.zzupocket.app.data.update.AppUpdate
-import com.zzupocket.app.data.update.UpdateCenter
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
 import kotlinx.coroutines.launch
 
@@ -99,15 +98,15 @@ fun CampusScreen(
         loggedIn = AppGraph.authRepository.isLoggedIn()
     }
 
-    // ── 检测更新：状态存放在 data.update.UpdateCenter（开屏已静默查过一次）──
+    // ── 检测更新：状态存放在 AppGraph.updateCenter（开屏已静默查过一次）──
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 「显示描述」是全局偏好：改一下 AppNav 根部的 CompositionLocal 就会全树重组
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
-    val currentVersion = remember { AppUpdate.localVersion(context) }
-    val remoteRelease by UpdateCenter.release.collectAsState(initial = null)
-    val mutedVersion by UpdateCenter.mutedVersion.collectAsState(initial = null)
-    val showDot = AppUpdate.shouldShowDot(currentVersion, remoteRelease?.version, mutedVersion)
+    val currentVersion = remember { AppGraph.localVersionName() }
+    val remoteRelease by AppGraph.updateCenter.release.collectAsState(initial = null)
+    val mutedVersion by AppGraph.updateCenter.mutedVersion.collectAsState(initial = null)
+    val showDot = AppVersion.shouldShowDot(currentVersion, remoteRelease?.version, mutedVersion)
     var showUpdateDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -247,7 +246,7 @@ fun CampusScreen(
             current = currentVersion,
             onDismiss = { showUpdateDialog = false },
             onMute = { version ->
-                scope.launch { UpdateCenter.setUpdateMutedVersion(version) }
+                scope.launch { AppGraph.updateCenter.setUpdateMutedVersion(version) }
             },
         )
     }
@@ -345,11 +344,11 @@ private fun UpdateCheckDialog(
     onMute: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val release by UpdateCenter.release.collectAsState(initial = null)
-    val phase by UpdateCenter.phase.collectAsState(initial = UpdateCenter.Phase.Idle)
+    val release by AppGraph.updateCenter.release.collectAsState(initial = null)
+    val phase by AppGraph.updateCenter.phase.collectAsState(initial = UpdatePhase.Idle)
 
     // 弹窗判断不受「不再提醒」影响：进来了就把当前最新版说完，红点是否还亮由入口条自己管。
-    val hasNew = AppUpdate.shouldShowDot(current, release?.version, muted = null)
+    val hasNew = AppVersion.shouldShowDot(current, release?.version, muted = null)
 
     fun open(url: String) {
         runCatching {
@@ -365,7 +364,7 @@ private fun UpdateCheckDialog(
             Text(
                 when {
                     hasNew -> "发现新版本"
-                    phase == UpdateCenter.Phase.Checking -> "正在检查更新"
+                    phase == UpdatePhase.Checking -> "正在检查更新"
                     else -> "检测更新"
                 },
             )
@@ -395,7 +394,7 @@ private fun UpdateCheckDialog(
                         Spacer(Modifier.height(120.dp))
                     }
 
-                    phase == UpdateCenter.Phase.Checking -> {
+                    phase == UpdatePhase.Checking -> {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -417,14 +416,14 @@ private fun UpdateCheckDialog(
 
                     else -> {
                         Text(
-                            text = if (phase == UpdateCenter.Phase.Done) {
+                            text = if (phase == UpdatePhase.Done) {
                                 "连不上 GitHub"
                             } else {
                                 "点「检查更新」检查一次"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        if (phase == UpdateCenter.Phase.Done) {
+                        if (phase == UpdatePhase.Done) {
                             DescriptionText("校园网可能拦截，可换移动数据再试")
                         }
                         Spacer(Modifier.height(24.dp))
@@ -439,10 +438,10 @@ private fun UpdateCheckDialog(
                 }
             } else {
                 TextButton(
-                    onClick = { UpdateCenter.checkExplicit() },
-                    enabled = phase != UpdateCenter.Phase.Checking,
+                    onClick = { AppGraph.updateCenter.checkExplicit() },
+                    enabled = phase != UpdatePhase.Checking,
                 ) {
-                    Text(if (phase == UpdateCenter.Phase.Checking) "检查中…" else "检查更新")
+                    Text(if (phase == UpdatePhase.Checking) "检查中…" else "检查更新")
                 }
             }
         },
