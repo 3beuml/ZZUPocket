@@ -21,40 +21,16 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * 番茄钟预设。
+ * 学习记录偏好。
  *
- * 经典档是番茄工作法原版；深度档给需要长时间不被打断的活（写代码、写报告）；
- * 冲刺档给刷题/模拟考这类本来就要坐很久的场景。
+ * A1 之后这里只留**记录器真正用得到**的东西：到点轻震、上次科目/地点、自定义地点、
+ * 倒计时、以及"正在跑的那一段"的快照。
+ *
+ * 被删掉的是番茄钟那套配置（预设 / 专注·短休·长休分钟 / 长休间隔 / 自动开始）：
+ * 学习记录是正计时驱动，时长由用户当次在计时区选（`softCapMinutes` 只给休息段一个
+ * 软上限），不再有"每段跑多少分钟"的全局设置，所以这些字段既没有读方、也没有语义。
  */
-enum class TimerPreset(
-    val label: String,
-    val focusMinutes: Int,
-    val shortBreakMinutes: Int,
-    val longBreakMinutes: Int,
-    val longBreakEvery: Int,
-) {
-    CLASSIC("经典 25/5", 25, 5, 15, 4),
-    DEEP("深度 50/10", 50, 10, 20, 3),
-    ENDURANCE("长跑 90/15", 90, 15, 30, 2),
-    CUSTOM("自定义", 25, 5, 15, 4),
-    ;
-
-    companion object {
-        fun of(name: String?): TimerPreset? = entries.firstOrNull { it.name == name }
-    }
-}
-
 data class FocusPrefs(
-    val preset: TimerPreset = TimerPreset.CLASSIC,
-    val focusMinutes: Int = 25,
-    val shortBreakMinutes: Int = 5,
-    val longBreakMinutes: Int = 15,
-    /** 几个番茄之后进长休息 */
-    val longBreakEvery: Int = 4,
-    /** 专注结束后自动开始休息 */
-    val autoStartBreak: Boolean = true,
-    /** 休息结束后自动开始下一个专注 */
-    val autoStartFocus: Boolean = false,
     /** 到点轻震一次：段落结束短震一下，不出声。默认关——默认完全静音（D11）。 */
     val vibrateOnDone: Boolean = false,
     /** 上一次用的标签，下次默认选中 —— 减少每次都要点一下的摩擦 */
@@ -65,17 +41,7 @@ data class FocusPrefs(
     val lastPlaceDetail: String = "",
     /** 用户自定义的地点大类（默认六类之外自己加的） */
     val customPlaceKinds: List<String> = emptyList(),
-) {
-    val focusSeconds: Int get() = focusMinutes * 60
-    val shortBreakSeconds: Int get() = shortBreakMinutes * 60
-    val longBreakSeconds: Int get() = longBreakMinutes * 60
-
-    fun plannedSeconds(phase: Phase): Int = when (phase) {
-        Phase.FOCUS -> focusSeconds
-        Phase.SHORT_BREAK -> shortBreakSeconds
-        Phase.LONG_BREAK -> longBreakSeconds
-    }
-}
+)
 
 private val Context.focusPrefsStore: DataStore<Preferences> by preferencesDataStore(name = "focus_prefs")
 
@@ -90,13 +56,6 @@ class FocusPrefsStore(context: Context, private val json: Json) {
 
     val flow: Flow<FocusPrefs> = store.data.map { p ->
         FocusPrefs(
-            preset = TimerPreset.of(p[KEY_PRESET]) ?: presetOfMinutes(p[KEY_FOCUS]),
-            focusMinutes = p[KEY_FOCUS] ?: 25,
-            shortBreakMinutes = p[KEY_SHORT] ?: 5,
-            longBreakMinutes = p[KEY_LONG] ?: 15,
-            longBreakEvery = (p[KEY_LONG_EVERY] ?: 4).coerceIn(1, 12),
-            autoStartBreak = p[KEY_AUTO_BREAK] ?: true,
-            autoStartFocus = p[KEY_AUTO_FOCUS] ?: false,
             vibrateOnDone = p[KEY_VIBRATE_DONE] ?: false,
             lastTagId = p[KEY_LAST_TAG_ID],
             lastTagName = p[KEY_LAST_TAG_NAME].orEmpty(),
@@ -113,30 +72,6 @@ class FocusPrefsStore(context: Context, private val json: Json) {
     }
 
     suspend fun current(): FocusPrefs = flow.first()
-
-    suspend fun setPreset(preset: TimerPreset) = store.edit { p ->
-        p[KEY_PRESET] = preset.name
-        if (preset != TimerPreset.CUSTOM) {
-            p[KEY_FOCUS] = preset.focusMinutes
-            p[KEY_SHORT] = preset.shortBreakMinutes
-            p[KEY_LONG] = preset.longBreakMinutes
-            p[KEY_LONG_EVERY] = preset.longBreakEvery
-        }
-    }
-
-    /** 手动改任意一项 → 预设自动变成"自定义" */
-    suspend fun setDurations(focus: Int, short: Int, long: Int, every: Int) = store.edit { p ->
-        p[KEY_PRESET] = TimerPreset.CUSTOM.name
-        p[KEY_FOCUS] = focus.coerceIn(1, 240)
-        p[KEY_SHORT] = short.coerceIn(1, 120)
-        p[KEY_LONG] = long.coerceIn(1, 180)
-        p[KEY_LONG_EVERY] = every.coerceIn(1, 12)
-    }
-
-    suspend fun setAutoStart(breakAfterFocus: Boolean, focusAfterBreak: Boolean) = store.edit { p ->
-        p[KEY_AUTO_BREAK] = breakAfterFocus
-        p[KEY_AUTO_FOCUS] = focusAfterBreak
-    }
 
     suspend fun setVibrateOnDone(enabled: Boolean) = store.edit { p ->
         p[KEY_VIBRATE_DONE] = enabled
@@ -200,19 +135,11 @@ class FocusPrefsStore(context: Context, private val json: Json) {
         p[KEY_COUNTDOWNS_ENABLED] = enabled
     }
 
-    /** 老的（或格式坏掉的）快照：focusMinutes 落在预设值上就认为是那个预设 */
-    private fun presetOfMinutes(focus: Int?): TimerPreset =
-        TimerPreset.entries.firstOrNull { it != TimerPreset.CUSTOM && it.focusMinutes == focus }
-            ?: TimerPreset.CUSTOM
-
     private companion object {
-        val KEY_PRESET = stringPreferencesKey("preset")
-        val KEY_FOCUS = intPreferencesKey("focus_minutes")
-        val KEY_SHORT = intPreferencesKey("short_minutes")
-        val KEY_LONG = intPreferencesKey("long_minutes")
-        val KEY_LONG_EVERY = intPreferencesKey("long_break_every")
-        val KEY_AUTO_BREAK = booleanPreferencesKey("auto_start_break")
-        val KEY_AUTO_FOCUS = booleanPreferencesKey("auto_start_focus")
+        // 已被 A1 删掉的番茄设置（preset / focus_minutes / short_minutes / long_minutes /
+        // long_break_every / auto_start_break / auto_start_focus）：**不做迁移**。
+        // Preferences 没有 schema，老用户存储里残留这几个 key 只是占位，不读就没有副作用；
+        // 反过来删 key 反而要写一次性迁移，不划算。
         val KEY_VIBRATE_DONE = booleanPreferencesKey("vibrate_on_done")
         val KEY_LAST_TAG_ID = longPreferencesKey("last_tag_id")
         val KEY_LAST_TAG_NAME = stringPreferencesKey("last_tag_name")
