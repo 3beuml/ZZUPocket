@@ -137,14 +137,17 @@ class LibClient(
     }
 
     companion object {
-        /** ⚠️ 校外只有 80 端口可用（443 被校园网边界拒绝），network_security_config 已放行明文 */
-        const val BASE = "http://order.lib.zzu.edu.cn"
+        /**
+         * 站点根地址。本体在 `core/LibSite.kt`（界面要在 WebView 里注入 JS / 取 cookie，
+         * 不该为此 import data），这里保留同名转发。
+         */
+        const val BASE = com.zzupocket.app.core.LIB_BASE_URL
 
         /** WebView 会话捕获后从 CookieManager 取 cookie 用的地址（站点根，PHPSESSID 落在根路径） */
-        const val COOKIE_URL = "$BASE/"
+        const val COOKIE_URL = com.zzupocket.app.core.LIB_COOKIE_URL
 
         /** WebView 里读取会话 token：登录成功后 SPA 把它放在 sessionStorage */
-        const val TOKEN_JS = "(function(){try{return String(sessionStorage.getItem('token')||'')}catch(e){return ''}})()"
+        const val TOKEN_JS = com.zzupocket.app.core.LIB_TOKEN_JS
 
         /** 与 H5 在手机 WebView 里同一形态的 UA */
         private const val USER_AGENT =

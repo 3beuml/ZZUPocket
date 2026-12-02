@@ -43,7 +43,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.repo.LibRecordRepository
+import com.zzupocket.app.domain.LibRecordsSnapshot
 import com.zzupocket.app.domain.LibRecord
 import com.zzupocket.app.domain.LibRecordStats
 import com.zzupocket.app.ui.components.GlassCard
@@ -66,7 +66,7 @@ import kotlinx.coroutines.launch
  */
 data class LibRecordsState(
     val loading: Boolean = false,
-    val snapshot: LibRecordRepository.Snapshot? = null,
+    val snapshot: LibRecordsSnapshot? = null,
     /** 本次现拉失败（snapshot 若非空则是**缓存兜底**：内容可看，但要提示"这是旧数据"） */
     val loadFailed: Boolean = false,
     /** 现拉失败的原因（缓存兜底时用于横幅文案区分"会话过期"与"网络不通"） */
@@ -80,7 +80,7 @@ data class LibRecordsState(
 
 class LibRecordsViewModel : ViewModel() {
 
-    private val repo = LibRecordRepository(AppGraph.libClient, AppGraph.db, AppGraph.json)
+    private val repo = AppGraph.libRecordRepository
 
     private val _state = MutableStateFlow(LibRecordsState())
     val state: StateFlow<LibRecordsState> = _state.asStateFlow()

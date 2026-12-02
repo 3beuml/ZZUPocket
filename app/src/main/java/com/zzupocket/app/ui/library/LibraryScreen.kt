@@ -55,7 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.lib.LibClient
+import com.zzupocket.app.core.LIB_COOKIE_URL
+import com.zzupocket.app.core.LIB_TOKEN_JS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -427,12 +428,12 @@ fun LibraryScreen(
     // 都是我们能拿、也只需要拿的东西（不碰密码）。连续两次看到同一个非空 token 才落盘，
     // 避免抓到登录被覆值途中的中间状态。
             runCatching {
-                view.evaluateJavascript(LibClient.TOKEN_JS) { result ->
+                view.evaluateJavascript(LIB_TOKEN_JS) { result ->
                     val t = result.orEmpty().trim('"')
                     if (t.length > 8 && t != lastSessionToken) {
                         if (t == pendingSessionToken && pendingSessionToken.isNotEmpty()) {
                             val cookie = runCatching {
-                                CookieManager.getInstance().getCookie(LibClient.COOKIE_URL)
+                                CookieManager.getInstance().getCookie(LIB_COOKIE_URL)
                             }.getOrNull()
                             val ok = AppGraph.libSessionSource.onWebViewLogin(t, cookie)
                             Log.i(TAG, "captured lib session token (len=${t.length}, cookie=${cookie != null}, adopted=$ok)")
