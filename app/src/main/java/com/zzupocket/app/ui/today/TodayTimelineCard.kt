@@ -72,8 +72,10 @@ data class TodayTimelineUi(
     /** 现在时刻（当天第几分钟），用来画"现在"那条线、并高亮进行中的一段 */
     val nowMin: Int = 0,
     val courseCount: Int = 0,
-    /** 今天累计专注秒数（只算 FOCUS 段） */
+    /** 今天累计学习秒数（只算 FOCUS 段） */
     val focusSeconds: Int = 0,
+    /** 今天学了几次：折叠后的"一次学习"数（A2），不是番茄数 */
+    val focusSessions: Int = 0,
     /** "下一节 14:00《…》· 40 分钟后" 这类提示 */
     val nextHint: String? = null,
     /** 今天一节课也没有、或课上完后：用同款行样式预告的明天第一节课 */
@@ -167,6 +169,7 @@ class TodayTimelineViewModel(
             nowMin = nowMin,
             courseCount = sessions.size,
             focusSeconds = records.sumOf { it.actualSeconds },
+            focusSessions = FocusStats.totals(records, FocusStats.zone()).sessions,
             nextHint = TodayTimeline.nextCourseHint(courseEntries, nowMin),
             tomorrowFirst = tomorrowFirst,
             customEntries = customEntries,
@@ -266,12 +269,11 @@ fun TodayTimelineCard(
                 )
             }
 
-            TodayTimeline.focusSummaryText(state.focusSeconds)?.let { summary ->
+            TodayTimeline.focusSummaryText(state.focusSeconds, state.focusSessions)?.let { summary ->
                 Text(
-                    // 只给时长：重构后以正计时（无终点）为主，`completed` 基本恒为 false，
-                    // 数"番茄"会几乎恒为 0（B4）。"链数"这类新口径是下一批的事（A2），
-                    // 这里只做最小修复——去掉对 completed 的依赖与"· N 个番茄"。
-                    text = summary,
+                // A2：时长 + 次数。次数是折叠后的"一次学习"数，与 completed 无关
+                // （正计时下 completed 基本恒为 false，数"番茄"会几乎恒为 0，B4）。
+                text = summary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
