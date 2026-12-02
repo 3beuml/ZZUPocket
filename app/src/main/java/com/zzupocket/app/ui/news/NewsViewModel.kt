@@ -2,7 +2,7 @@ package com.zzupocket.app.ui.news
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.ai.AiPrompts
 import com.zzupocket.app.data.ai.AiProviderConfig
 import com.zzupocket.app.data.ai.AiSummaryClient

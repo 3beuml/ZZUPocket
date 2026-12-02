@@ -2,7 +2,7 @@ package com.zzupocket.app.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.zzupocket.app.core.AppGraph
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.ai.AiEndpoint
 import com.zzupocket.app.data.ai.AiProvider
 import com.zzupocket.app.data.ai.AiProviderConfig
