@@ -44,7 +44,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.auth.NoxGatewayClient
+import com.zzupocket.app.domain.GatewayProbe
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -64,14 +64,14 @@ import kotlinx.coroutines.launch
  * 用户需要一个能自己动手的地方。
  */
 class GatewayAuthViewModel : ViewModel() {
-    private val gateway: NoxGatewayClient = AppGraph.noxGateway
+    private val gateway = AppGraph.noxGateway
 
     fun hasCredentials(): Boolean = gateway.hasStoredCredentials()
 
     fun lastAuthAt(): Long = AppGraph.tokenStore.noxAuthAt
 
     /** 探测教务是否被网关拦截（suspend：内部走 IO） */
-    suspend fun probe(): NoxGatewayClient.GatewayProbe = gateway.probeJwxt()
+    suspend fun probe(): GatewayProbe = gateway.probeJwxt()
 
     /**
      * 手动跑一次自动认证链；返回给界面的结果文案。
@@ -85,17 +85,17 @@ class GatewayAuthViewModel : ViewModel() {
             return "还没有凭据：请先点「去补录密码」在 app 里登录一次"
         }
         return when (gateway.probeJwxt()) {
-            NoxGatewayClient.GatewayProbe.OPEN ->
+            GatewayProbe.OPEN ->
                 "教务当前未被拦截（网关信任有效），无需认证"
-            NoxGatewayClient.GatewayProbe.UNREACHABLE ->
+            GatewayProbe.UNREACHABLE ->
                 "当前网络连不上教务系统（非网关问题，请先检查网络后重试）"
-            NoxGatewayClient.GatewayProbe.BLOCKED -> {
+            GatewayProbe.BLOCKED -> {
                 val ok = gateway.authNow()
                 if (!ok) {
                     "认证未成功（门户返回异常），稍后再试；详情见 logcat NoxGateway"
                 } else {
                     when (gateway.probeJwxt()) {
-                        NoxGatewayClient.GatewayProbe.OPEN -> "认证成功，已验证教务恢复可达"
+                        GatewayProbe.OPEN -> "认证成功，已验证教务恢复可达"
                         else -> "登录请求已被网关接受，但教务仍不可达（网络波动，稍后自动重试）"
                     }
                 }
@@ -116,7 +116,7 @@ fun GatewayAuthScreen(
     val scope = rememberCoroutineScope()
     var hasCredentials by remember { mutableStateOf(vm.hasCredentials()) }
     var lastAuthAt by remember { mutableStateOf(vm.lastAuthAt()) }
-    var probe by remember { mutableStateOf<NoxGatewayClient.GatewayProbe?>(null) }
+    var probe by remember { mutableStateOf<GatewayProbe?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     // 返回键防连点：popBackStack 是异步的，连点会弹两层（掉到别的 tab/空白）
@@ -177,9 +177,9 @@ fun GatewayAuthScreen(
                     "教务当前状态",
                     when (probe) {
                         null -> "点「检测」查看"
-                        NoxGatewayClient.GatewayProbe.OPEN -> "可达（未被拦截）"
-                        NoxGatewayClient.GatewayProbe.BLOCKED -> "被网关拦截（需要认证）"
-                        NoxGatewayClient.GatewayProbe.UNREACHABLE -> "网络不可达"
+                        GatewayProbe.OPEN -> "可达（未被拦截）"
+                        GatewayProbe.BLOCKED -> "被网关拦截（需要认证）"
+                        GatewayProbe.UNREACHABLE -> "网络不可达"
                     },
                 )
             }
@@ -257,7 +257,7 @@ fun GatewayAuthScreen(
         LaunchedEffect(webViewDone) {
             if (webViewDone) {
                 probe = vm.probe()
-                message = if (probe == NoxGatewayClient.GatewayProbe.OPEN) {
+                message = if (probe == GatewayProbe.OPEN) {
                     "网页认证生效：教务已恢复可达，回课表/空教室刷新即可"
                 } else {
                     "网页认证已提交，但教务仍未可达（网络波动，稍后再点「检测」）"
@@ -315,7 +315,7 @@ fun GatewayAuthScreen(
                                     }
                                 }
                             }
-                            loadUrl(NoxGatewayClient.DEFAULT_PORTAL_URL)
+                            loadUrl(AppGraph.noxGateway.defaultPortalUrl())
                         }
                     },
                 )

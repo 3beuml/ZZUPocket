@@ -241,4 +241,34 @@ object AppGraph {
 
     /** 本机 versionName（红点判定/弹窗展示都要）；ui 通过组装根取，不必 import data.update */
     fun localVersionName(): String = com.zzupocket.app.data.update.AppUpdate.localVersion(appContext)
+
+    /**
+     * 「某一天有哪些课」的唯一口径（本科 + 研究生合并）。
+     *
+     * 今日页与桌面组件都要问同一个问题，两者都在 ui 层；暴露在组装根上，
+     * 它们就不必 import `data.repo.TodayTimetable`。
+     */
+    val todayTimetable: com.zzupocket.app.data.repo.TodayTimetable
+        get() = com.zzupocket.app.data.repo.TodayTimetable
+
+    /**
+     * 研究生系统 / 图书馆的**开发期自检探针**（诊断页用）。
+     *
+     * 它们是 data 层的只读探测工具；暴露成 AppGraph 属性后，诊断页
+     * `AppGraph.gmsProbe.xxx` 即可，不必 import `data.gms.GmsProbe` 这类类型。
+     */
+    val gmsProbe: com.zzupocket.app.data.gms.GmsProbe
+        get() = com.zzupocket.app.data.gms.GmsProbe
+
+    val libProbe: com.zzupocket.app.data.lib.LibProbe
+        get() = com.zzupocket.app.data.lib.LibProbe
+
+    /**
+     * 研究生课表的 DTO→领域映射器（创建 Session/Course/Semester、默认节次、教学周反推）。
+     *
+     * 课表页是唯一消费它的地方，但它是 data 层的协议细节；放在组装根上，
+     * ui 的 ViewModel 就不必 `import data.gms.GmsScheduleMapper`。
+     */
+    val gmsScheduleMapper: com.zzupocket.app.data.gms.GmsScheduleMapper
+        get() = com.zzupocket.app.data.gms.GmsScheduleMapper
 }

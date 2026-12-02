@@ -137,14 +137,12 @@ object WidgetData {
         val nowMillis = System.currentTimeMillis()
 
         // 本科 + 研究生统一口径（研究生账号没有学期行，也照样能取到今天/明天的课）
-        val hasSchedule = com.zzupocket.app.data.repo.TodayTimetable
-            .hasAnySchedule(repo, prefsStore)
+        val hasSchedule = AppGraph.todayTimetable.hasAnySchedule(repo, prefsStore)
         val periods = repo.periods()
-        val week = com.zzupocket.app.data.repo.TodayTimetable.currentWeekAt(repo, prefsStore, today)
-        val tomorrowWeek = com.zzupocket.app.data.repo.TodayTimetable.currentWeekAt(repo, prefsStore, tomorrow)
+        val week = AppGraph.todayTimetable.currentWeekAt(repo, prefsStore, today)
+        val tomorrowWeek = AppGraph.todayTimetable.currentWeekAt(repo, prefsStore, tomorrow)
 
-        val todayCourses = com.zzupocket.app.data.repo.TodayTimetable
-            .sessionsOn(repo, prefsStore, today)
+        val todayCourses = AppGraph.todayTimetable.sessionsOn(repo, prefsStore, today)
             .mapNotNull {
                 WidgetSchedule.toCourse(
                     it,
@@ -156,8 +154,7 @@ object WidgetData {
             }
             .sortedBy { it.startMin }
 
-        val tomorrowCourses = com.zzupocket.app.data.repo.TodayTimetable
-            .sessionsOn(repo, prefsStore, tomorrow)
+        val tomorrowCourses = AppGraph.todayTimetable.sessionsOn(repo, prefsStore, tomorrow)
             .mapNotNull {
                 WidgetSchedule.toCourse(
                     it,
@@ -217,13 +214,11 @@ object WidgetData {
         val prefs = prefs()
         val today = LocalDate.now()
         val monday = today.minusDays(((today.dayOfWeek.value + 6) % 7).toLong())
-        val hasSchedule = com.zzupocket.app.data.repo.TodayTimetable
-            .hasAnySchedule(repo, prefsStore)
+        val hasSchedule = AppGraph.todayTimetable.hasAnySchedule(repo, prefsStore)
         val periods = repo.periods()
         val coursesByDay = (1..7).associateWith { day ->
             val date = monday.plusDays((day - 1).toLong())
-            com.zzupocket.app.data.repo.TodayTimetable
-                .sessionsOn(repo, prefsStore, date)
+            AppGraph.todayTimetable.sessionsOn(repo, prefsStore, date)
                 .mapNotNull {
                     WidgetSchedule.toCourse(
                         it,
@@ -238,7 +233,7 @@ object WidgetData {
         }
         return WidgetWeekBundle(
             hasSchedule = hasSchedule,
-            week = com.zzupocket.app.data.repo.TodayTimetable.currentWeekAt(repo, prefsStore, today),
+            week = AppGraph.todayTimetable.currentWeekAt(repo, prefsStore, today),
             coursesByDay = coursesByDay,
             today = today,
             showWeekendStrip = prefs.widgetWeekendStrip,

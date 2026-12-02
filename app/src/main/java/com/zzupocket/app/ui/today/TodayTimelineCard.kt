@@ -45,7 +45,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.core.ScheduleText
-import com.zzupocket.app.data.repo.TodayTimetable
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.courseKeyOf
@@ -111,8 +110,7 @@ class TodayTimelineViewModel(
 
         // 本科 + 研究生统一口径：研究生账号没有学期行，也要能看到今天的课
         val sessions = runCatching {
-            com.zzupocket.app.data.repo.TodayTimetable
-                .sessionsOn(scheduleRepo, AppGraph.uiPrefsStore, today)
+            AppGraph.todayTimetable.sessionsOn(scheduleRepo, AppGraph.uiPrefsStore, today)
         }.getOrDefault(emptyList())
         val periods = scheduleRepo.periods()
         // 课内安排的显示方式：首页跟随设置页的全局默认（单格覆盖仍优先）
@@ -132,7 +130,7 @@ class TodayTimelineViewModel(
             .mapValues { (_, list) -> list.sumOf { it.actualSeconds } }
 
         val courseEntries = TodayTimeline.courseEntries(
-            TodayTimetable.displayBlocks(scheduleRepo, sessions, nestedDefault),
+            AppGraph.todayTimetable.displayBlocks(scheduleRepo, sessions, nestedDefault),
             periods,
         )
         val customEntries = sessions
@@ -147,8 +145,8 @@ class TodayTimelineViewModel(
         // 明天第一节：今天没课或今天的课都上完时预告。两种情况都用同款行样式，
         // 不再用"明天 08:00《…》"一行字 —— 那种一行字和上面课的格式对不上，不直观
         val tomorrowEntries = runCatching {
-            val tomorrow = TodayTimetable.sessionsOn(scheduleRepo, AppGraph.uiPrefsStore, today.plusDays(1))
-            TodayTimeline.courseEntries(TodayTimetable.displayBlocks(scheduleRepo, tomorrow, nestedDefault), periods)
+            val tomorrow = AppGraph.todayTimetable.sessionsOn(scheduleRepo, AppGraph.uiPrefsStore, today.plusDays(1))
+            TodayTimeline.courseEntries(AppGraph.todayTimetable.displayBlocks(scheduleRepo, tomorrow, nestedDefault), periods)
         }.getOrDefault(emptyList())
         val tomorrowFirst = if (courseEntries.isEmpty() ||
             TodayTimeline.allCoursesFinished(courseEntries, nowMin)
@@ -160,7 +158,7 @@ class TodayTimelineViewModel(
 
         _state.value = TodayTimelineUi(
             loaded = true,
-            week = com.zzupocket.app.data.repo.TodayTimetable.currentWeekAt(scheduleRepo, AppGraph.uiPrefsStore, today),
+            week = AppGraph.todayTimetable.currentWeekAt(scheduleRepo, AppGraph.uiPrefsStore, today),
             dateText = DATE_FMT.format(today),
             // 只画**真实发生的事**：课 / 自己加的日程 / 已完成的专注。
             //

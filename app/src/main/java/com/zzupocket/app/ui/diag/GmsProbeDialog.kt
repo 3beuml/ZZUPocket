@@ -37,8 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.BuildConfig
-import com.zzupocket.app.data.gms.GmsProbe
 
 /**
  * 研究生系统探测界面：**登录器 + 记录器**。
@@ -47,7 +47,7 @@ import com.zzupocket.app.data.gms.GmsProbe
  * 让用户在**学校自己的页面**上输密码/短信码，我们只负责读它登录后自己发出的接口请求 ——
  * 密码不经过我们，令牌也不用我们保管。
  *
- * 记录原理见 [GmsProbe]：向页面注入脚本钩住 fetch / XHR，通过 console.log 回传。
+ * 记录原理见 GmsProbe：向页面注入脚本钩住 fetch / XHR，通过 console.log 回传。
  *
  * ## 两个踩过的坑（别再改回去）
  * 1. **按钮必须放顶部**。放底部时，用户一输入（键盘弹起）按钮就被顶出屏幕，点不到。
@@ -63,10 +63,10 @@ fun GmsProbeDialog(
     /** true = 当登录器用（课表页进来），false = 当自检用（诊断页进来） */
     loginMode: Boolean = false,
 ) {
-    val recorder = remember { GmsProbe.Recorder() }
+    val recorder = remember { AppGraph.gmsProbe.newRecorder() }
     val webRef = remember { mutableStateOf<WebView?>(null) }
-    // 登录模式直接从 CAS 登录页进：从 /stu 进在部分网络会无限重定向（见 GmsProbe.CAS_SERVICE_ENTRY 注释）
-    val entryUrl = if (loginMode) GmsProbe.CAS_SERVICE_ENTRY else GmsProbe.ENTRY
+    // 登录模式直接从 CAS 登录页进：从 /stu 进在部分网络会无限重定向（见 AppGraph.gmsProbe.CAS_SERVICE_ENTRY 注释）
+    val entryUrl = if (loginMode) AppGraph.gmsProbe.CAS_SERVICE_ENTRY else AppGraph.gmsProbe.ENTRY
     var shownUrl by remember { mutableStateOf(entryUrl) }
     var hitCount by remember { mutableIntStateOf(0) }
     var navCount by remember { mutableIntStateOf(0) }
@@ -100,7 +100,7 @@ fun GmsProbeDialog(
     /** 登录模式不注入探针钩子：它覆盖 fetch/XHR，登录页用不上，反而可能干扰 CAS 前端流程 */
     fun inject(view: WebView?) {
         if (loginMode) return
-        view?.evaluateJavascript(GmsProbe.JS_HOOK, null)
+        view?.evaluateJavascript(AppGraph.gmsProbe.JS_HOOK, null)
     }
 
     fun snapshotCookies(url: String) {
@@ -180,7 +180,7 @@ fun GmsProbeDialog(
                                     }
                                 } else {
                                     resetSessions()
-                                    wv?.loadUrl(com.zzupocket.app.data.gms.GmsProbe.ENTRY)
+                                    wv?.loadUrl(AppGraph.gmsProbe.ENTRY)
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -220,7 +220,7 @@ fun GmsProbeDialog(
                                 .replace("; wv", "")
                                 .replace(Regex(" Version/\\d+\\.\\d+"), "")
                             android.util.Log.i(
-                                com.zzupocket.app.data.gms.GmsProbe.TAG,
+                                AppGraph.gmsProbe.TAG,
                                 "UA=" + settings.userAgentString,
                             )
                             settings.useWideViewPort = true
@@ -306,7 +306,7 @@ fun GmsProbeDialog(
                                     val desc = error?.description?.toString().orEmpty()
                                     val url = request?.url?.toString().orEmpty()
                                     val main = request?.isForMainFrame == true
-                                    android.util.Log.w(com.zzupocket.app.data.gms.GmsProbe.TAG, "LOAD-ERR code=$code main=$main desc=$desc url=$url")
+                                    android.util.Log.w(AppGraph.gmsProbe.TAG, "LOAD-ERR code=$code main=$main desc=$desc url=$url")
                                     if (main) loadError = "加载失败 code=$code：$desc"
                                 }
 
@@ -317,7 +317,7 @@ fun GmsProbeDialog(
                                 ) {
                                     val status = response?.statusCode ?: 0
                                     val url = request?.url?.toString().orEmpty()
-                                    android.util.Log.w(com.zzupocket.app.data.gms.GmsProbe.TAG, "HTTP-ERR $status url=$url")
+                                    android.util.Log.w(AppGraph.gmsProbe.TAG, "HTTP-ERR $status url=$url")
                                 }
                             }
 

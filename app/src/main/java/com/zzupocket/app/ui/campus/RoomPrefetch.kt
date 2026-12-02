@@ -2,8 +2,8 @@ package com.zzupocket.app.ui.campus
 
 import android.util.Log
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.repo.RoomCacheRow
-import com.zzupocket.app.data.repo.RoomRepository
+import com.zzupocket.app.domain.ROOM_PAGE_SIZE_LARGE
+import com.zzupocket.app.domain.RoomCacheRow
 import com.zzupocket.app.domain.Building
 import com.zzupocket.app.domain.ClassroomPage
 import com.zzupocket.app.domain.RoomDayResult
@@ -170,7 +170,7 @@ internal object RoomPrefetch {
                 date = date,
                 buildingIds = batch,
                 page = page,
-                pageSize = RoomRepository.PAGE_SIZE_LARGE,
+                pageSize = ROOM_PAGE_SIZE_LARGE,
             )
             all += roomRowsToCacheRows(result, buildings)
             val totalPages = result.page?.totalPages ?: 1

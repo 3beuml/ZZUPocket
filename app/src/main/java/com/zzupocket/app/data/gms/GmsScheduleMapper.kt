@@ -158,4 +158,13 @@ object GmsScheduleMapper {
         out += start..prev
         return out
     }
+
+    /**
+     * 「当前第几周 + 是否唯一解」—— 课表页只需要结论，不必认识 GmsWeekAlign.Guess。
+     * 转发到 [GmsWeekAlign]（算法本体仍在那边），这样 ui 只经 mapper 一个门面。
+     */
+    fun currentWeekGuess(
+        termEntries: List<GmsClient.WeekEntry>,
+        currentWeekEntries: List<GradLesson>,
+    ): Pair<Int?, Boolean> = GmsWeekAlign.currentWeekGuess(termEntries, currentWeekEntries)
 }

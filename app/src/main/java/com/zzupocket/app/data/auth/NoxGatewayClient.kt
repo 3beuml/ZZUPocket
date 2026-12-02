@@ -3,6 +3,7 @@ package com.zzupocket.app.data.auth
 import android.util.Log
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.net.HttpClients
+import com.zzupocket.app.domain.GatewayProbe
 import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.spec.X509EncodedKeySpec
@@ -116,13 +117,18 @@ class NoxGatewayClient(private val store: TokenStore) {
         }
     }
 
-    enum class GatewayProbe { OPEN, BLOCKED, UNREACHABLE }
-
     /** 手动"立即认证"：优先用最近被拦时看到的门户地址，兜底内置地址 */
     suspend fun authNow(): Boolean {
         val portalUrl = lastPortalUrl ?: DEFAULT_PORTAL_URL
         return restoreTrustInternal(portalUrl, ignoreCooldown = true)
     }
+
+    /**
+     * 内置认证门户地址（界面要在 WebView 里打开它做手动认证）。
+     *
+     * 走实例方法而不是让界面读 companion 常量：ui 就不必 import 客户端类型。
+     */
+    fun defaultPortalUrl(): String = DEFAULT_PORTAL_URL
 
     /**
      * 教务请求被拦时的入口。[portalUrl] 是 302 Location 里的认证门户地址

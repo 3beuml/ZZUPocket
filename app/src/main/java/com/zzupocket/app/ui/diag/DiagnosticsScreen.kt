@@ -49,9 +49,6 @@ import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.domain.TokenStatus
 import com.zzupocket.app.core.net.HttpClients
-import com.zzupocket.app.data.auth.AuthRepository
-import com.zzupocket.app.data.gms.GmsProbe
-import com.zzupocket.app.data.lib.LibProbe
 import com.zzupocket.app.reminder.ClassReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -126,7 +123,7 @@ data class DiagState(
 )
 
 class DiagnosticsViewModel : ViewModel() {
-    private val auth: AuthRepository = AppGraph.authRepository
+    private val auth = AppGraph.authRepository
     private val repo = AppGraph.electricityRepository
 
     private val _state = MutableStateFlow(DiagState())
@@ -201,7 +198,7 @@ class DiagnosticsViewModel : ViewModel() {
         if (_state.value.probingLib) return
         _state.update { it.copy(probingLib = true, libReport = "", libError = "") }
         viewModelScope.launch {
-            val result = runCatching { LibProbe.run() }
+            val result = runCatching { AppGraph.libProbe.run() }
             _state.update {
                 it.copy(
                     probingLib = false,
@@ -273,11 +270,11 @@ class DiagnosticsViewModel : ViewModel() {
         viewModelScope.launch {
             val result = runCatching {
                 val token = auth.requireCasToken()
-                // ⚠️ 必须在 IO 线程：GmsProbe.identityCheck 里是同步 OkHttp 调用，
+                // ⚠️ 必须在 IO 线程：gmsProbe.identityCheck 里是同步 OkHttp 调用，
                 // 放在主线程会抛 NetworkOnMainThreadException（2026-10-15 踩过：
                 // 六种写法全报"网络失败"，其实是这个）。
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    GmsProbe.identityCheck(token, HttpClients.eas)
+                    AppGraph.gmsProbe.identityCheck(token, HttpClients.eas)
                 }
             }
             _state.update {
@@ -355,7 +352,7 @@ class DiagnosticsViewModel : ViewModel() {
     /**
      * WebView 登录器把报告交回来。
      *
-     * 报告由 [GmsProbe.Recorder] 生成：只有请求路径、参数名、响应字段名与类型，
+     * 报告由 GmsProbe.Recorder 生成：只有请求路径、参数名、响应字段名与类型，
      * **不含任何字段值与令牌** —— 因为这份东西是要贴到公开 issue 上的。
      */
     /** 重新采集小组件几何（刚在桌面添加/调整组件之后点一下，数据就是新的） */

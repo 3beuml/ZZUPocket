@@ -114,7 +114,7 @@ class RoomViewModel : ViewModel() {
     private var allRooms: List<RoomRow> = emptyList()
 
     /** 与 [allRooms] 平行的原始行（未算格子），随分页累积——翻到最后一页时一次性落库 */
-    private var allRawRows: List<com.zzupocket.app.data.repo.RoomCacheRow> = emptyList()
+    private var allRawRows: List<com.zzupocket.app.domain.RoomCacheRow> = emptyList()
 
     /** 一次动作里最多自动续几页（防止"筛出来的太少"时无限拉） */
     private var autoFills = 0

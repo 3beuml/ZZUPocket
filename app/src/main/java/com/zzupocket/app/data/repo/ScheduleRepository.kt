@@ -1076,14 +1076,8 @@ private fun PeriodEntity.toDomain() = Period(
 )
 
 /** 空教室快照里的一行（原始占用时间段，展示时再按节次表算格子） */
-data class RoomCacheRow(
-    val roomId: Long,
-    val code: String,
-    val buildingId: Long,
-    val buildingName: String,
-    val campusName: String,
-    val occupations: List<RoomOccupation>,
-)
+/** 教室快照的一行；模型本体在 `domain/RoomCacheRow.kt`（ui 落库管线直接构造它）。 */
+typealias RoomCacheRow = com.zzupocket.app.domain.RoomCacheRow
 
 /** 某天某校区的教室占用快照 */
 data class CachedRoomSnapshot(

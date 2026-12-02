@@ -8,11 +8,10 @@ import com.zzupocket.app.core.Enrollment
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.core.toUserMessage
-import com.zzupocket.app.data.gms.GmsScheduleMapper
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
-import com.zzupocket.app.data.gms.GmsWeekAlign
+import com.zzupocket.app.domain.GRAD_SEMESTER_ID
 import com.zzupocket.app.domain.GradLesson
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.KIND_NAME
@@ -250,7 +249,7 @@ class ScheduleViewModel : ViewModel() {
             val hasCache = runCatching {
                 repo.cachedSessionCount(
                     SOURCE_GMS,
-                    com.zzupocket.app.data.gms.GmsScheduleMapper.GRAD_SEMESTER_ID,
+                    GRAD_SEMESTER_ID,
                 ) > 0
             }.getOrDefault(false)
             hasSession || hasCache
@@ -343,14 +342,14 @@ class ScheduleViewModel : ViewModel() {
      */
     private suspend fun publishGmsFromCache(sessions: List<Session>, fetchedAt: Long?) {
         val today = LocalDate.now()
-        val settings = runCatching { uiPrefs.weekSettings(GmsScheduleMapper.GRAD_SEMESTER_ID) }
+        val settings = runCatching { uiPrefs.weekSettings(GRAD_SEMESTER_ID) }
             .getOrDefault(com.zzupocket.app.core.WeekSettings())
         val weeks = sessions.map { it.weekIndex }.distinct().sorted()
-        val courses = runCatching { repo.courses(GmsScheduleMapper.GRAD_SEMESTER_ID) }
+        val courses = runCatching { repo.courses(GRAD_SEMESTER_ID) }
             .getOrDefault(emptyList())
-        val choices = repo.conflictDisplayChoices(GmsScheduleMapper.GRAD_SEMESTER_ID)
-        val scope = repo.timetableScope(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
-        val periods = _state.value.periods.ifEmpty { GmsScheduleMapper.defaultPeriods() }
+        val choices = repo.conflictDisplayChoices(GRAD_SEMESTER_ID)
+        val scope = repo.timetableScope(SOURCE_GMS, GRAD_SEMESTER_ID)
+        val periods = _state.value.periods.ifEmpty { AppGraph.gmsScheduleMapper.defaultPeriods() }
         val start = settings.weekOneStart
         val week = start?.let { WeekMath.weekIndexAt(it, today) }
             ?.coerceIn(weeks.firstOrNull() ?: 1, weeks.lastOrNull() ?: Int.MAX_VALUE)
@@ -362,12 +361,12 @@ class ScheduleViewModel : ViewModel() {
                 gmsSessions = sessions,
                 gmsTermValue = scope,
                 gmsCourses = courses,
-                conflictChoices = it.conflictChoices.filterNot { choice -> choice.semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID } + choices,
+                conflictChoices = it.conflictChoices.filterNot { choice -> choice.semesterId == GRAD_SEMESTER_ID } + choices,
                 gmsPeriods = periods,
                 periods = periods,
                 gmsWeekIndex = week,
                 gmsSemester = Semester(
-                    id = GmsScheduleMapper.GRAD_SEMESTER_ID,
+                    id = GRAD_SEMESTER_ID,
                     nameZh = "研究生课表",
                     schoolYear = "",
                     startDate = start,
@@ -401,10 +400,10 @@ class ScheduleViewModel : ViewModel() {
         gmsJob = viewModelScope.launch {
             // ① 有缓存就先渲染（秒开、断网也能看），再决定要不要联网
             val cached = runCatching {
-                repo.cachedSessions(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
+                repo.cachedSessions(SOURCE_GMS, GRAD_SEMESTER_ID)
             }.getOrDefault(emptyList())
             val fetchedAt = runCatching {
-                repo.lastFetchedAt(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
+                repo.lastFetchedAt(SOURCE_GMS, GRAD_SEMESTER_ID)
             }.getOrNull()
             if (cached.isNotEmpty()) {
                 publishGmsFromCache(cached, fetchedAt)
@@ -431,7 +430,7 @@ class ScheduleViewModel : ViewModel() {
                 }
             }
             result.onSuccess { (term, entries, current) ->
-                val choices = repo.conflictDisplayChoices(GmsScheduleMapper.GRAD_SEMESTER_ID)
+                val choices = repo.conflictDisplayChoices(GRAD_SEMESTER_ID)
                 if (entries.isEmpty()) {
                     _state.update {
                         it.copy(gmsBusy = false, gmsError = "研究生系统没有返回本学期课表数据")
@@ -439,18 +438,18 @@ class ScheduleViewModel : ViewModel() {
                     return@onSuccess
                 }
                 val today = LocalDate.now()
-                val guess = GmsWeekAlign.guess(entries, current)
-                val periods = _state.value.periods.ifEmpty { GmsScheduleMapper.defaultPeriods() }
-                val sessions = GmsScheduleMapper.toSessions(entries, periods)
-                val courses = GmsScheduleMapper.toCourses(sessions)
+                val (guessedWeek, guessedUnique) = AppGraph.gmsScheduleMapper.currentWeekGuess(entries, current)
+                val periods = _state.value.periods.ifEmpty { AppGraph.gmsScheduleMapper.defaultPeriods() }
+                val sessions = AppGraph.gmsScheduleMapper.toSessions(entries, periods)
+                val courses = AppGraph.gmsScheduleMapper.toCourses(sessions)
                 val dataWeeks = entries.map { it.weekIndex }.distinct().sorted()
 
                 // 周次参数：已设置就用；没有就把"唯一解"的推断结果填进去（标记待确认，绝不当成事实）
                 var settings = runCatching {
-                    uiPrefs.weekSettings(GmsScheduleMapper.GRAD_SEMESTER_ID)
+                    uiPrefs.weekSettings(GRAD_SEMESTER_ID)
                 }.getOrDefault(com.zzupocket.app.core.WeekSettings())
                 if (settings.weekOneStart == null) {
-                    guess.anchoredWeekOrNull()?.let { inferred ->
+                    guessedWeek?.takeIf { guessedUnique }?.let { inferred ->
                         settings = settings.copy(
                             weekOneStart = WeekMath.weekOneStart(today, inferred, settings.startDay),
                             totalWeeks = dataWeeks.maxOrNull(),
@@ -458,11 +457,11 @@ class ScheduleViewModel : ViewModel() {
                             source = com.zzupocket.app.core.WeekSource.INFERRED,
                         )
                         runCatching {
-                            uiPrefs.saveWeekSettings(GmsScheduleMapper.GRAD_SEMESTER_ID, settings)
+                            uiPrefs.saveWeekSettings(GRAD_SEMESTER_ID, settings)
                         }
                     }
                 }
-                val semester = GmsScheduleMapper.toSemester(
+                val semester = AppGraph.gmsScheduleMapper.toSemester(
                     term = term,
                     entries = entries,
                     current = current,
@@ -473,7 +472,7 @@ class ScheduleViewModel : ViewModel() {
                 val week = if (settings.weekOneStart != null) {
                     WeekMath.weekIndexAt(settings.weekOneStart, today)
                 } else {
-                    GmsWeekAlign.currentWeekIndex(entries, current) ?: 1
+                    guessedWeek ?: 1
                 }.coerceIn(
                     semester.weekIndices.firstOrNull() ?: 1,
                     semester.weekIndices.lastOrNull() ?: Int.MAX_VALUE,
@@ -487,7 +486,7 @@ class ScheduleViewModel : ViewModel() {
                         gmsSemester = semester,
                         gmsSessions = sessions,
                         gmsCourses = courses,
-                        conflictChoices = it.conflictChoices.filterNot { choice -> choice.semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID } + choices,
+                        conflictChoices = it.conflictChoices.filterNot { choice -> choice.semesterId == GRAD_SEMESTER_ID } + choices,
                         gmsWeekIndex = week,
                         gmsPeriods = periods,
                         gmsWeekResolvedOn = today,
@@ -515,7 +514,7 @@ class ScheduleViewModel : ViewModel() {
                 runCatching {
                     repo.saveTimetable(
                         source = SOURCE_GMS,
-                        semesterId = GmsScheduleMapper.GRAD_SEMESTER_ID,
+                        semesterId = GRAD_SEMESTER_ID,
                         sessions = sessions,
                         courses = courses,
                         scopeKey = term.value,
@@ -561,7 +560,7 @@ cacheNoticeNeedsLogin = expired,
                 runCatching {
                     repo.markSyncError(
                         SOURCE_GMS,
-                        GmsScheduleMapper.GRAD_SEMESTER_ID,
+                        GRAD_SEMESTER_ID,
                         msg,
                     )
                 }
@@ -1058,7 +1057,7 @@ cacheNoticeNeedsLogin = expired,
         if (session.source == SOURCE_PLAN) {
             openPlanEditor(_state.value.plans.firstOrNull { it.code == session.courseCode })
         } else {
-            val pool = if (session.semesterId == GmsScheduleMapper.GRAD_SEMESTER_ID) {
+            val pool = if (session.semesterId == GRAD_SEMESTER_ID) {
                 _state.value.gmsCourses
             } else {
                 _state.value.courses
@@ -1309,7 +1308,7 @@ cacheNoticeNeedsLogin = expired,
 
     /** 当前正在看的学期在设置里的 id（研究生用合成 id） */
     private fun weekSemesterId(): Int? = if (_state.value.gradMode) {
-        GmsScheduleMapper.GRAD_SEMESTER_ID
+        GRAD_SEMESTER_ID
     } else {
         _state.value.selectedSemester?.id
     }
@@ -1517,13 +1516,13 @@ cacheNoticeNeedsLogin = expired,
         } else if (_state.value.gradMode) {
             // 研究生：缓存路径也要重新读一遍覆盖
             val cached = runCatching {
-                repo.cachedSessions(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
+                repo.cachedSessions(SOURCE_GMS, GRAD_SEMESTER_ID)
             }.getOrDefault(emptyList())
             if (cached.isNotEmpty()) {
                 publishGmsFromCache(
                     cached,
                     runCatching {
-                        repo.lastFetchedAt(SOURCE_GMS, GmsScheduleMapper.GRAD_SEMESTER_ID)
+                        repo.lastFetchedAt(SOURCE_GMS, GRAD_SEMESTER_ID)
                     }.getOrNull(),
                 )
             }

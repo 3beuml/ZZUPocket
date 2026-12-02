@@ -58,8 +58,7 @@ object GmsProbe {
     /** 静态资源不记 —— 一条页面能发几百个，会把报告冲爆 */
     private val STATIC = Regex("\\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|eot|map)(\\?|$)", RegexOption.IGNORE_CASE)
 
-    /** 注入脚本：钩住 fetch / XHR，把请求与响应回传。用 try 包住，绝不打断页面自身逻辑。 */
-    val JS_HOOK: String = """
+    /** 注入脚本：钩住 fetch / XHR，把请求与响应回传。用 try 包住，绝不打断页面自身逻辑。 */    val JS_HOOK: String = """
         (function(){
           if (window.__gmsProbeInstalled) return;
           window.__gmsProbeInstalled = true;
@@ -252,6 +251,13 @@ object GmsProbe {
      * 为什么试多种：zzupy 里这个接口的请求头我们没有 100% 确认，与其猜，不如一次摆开看结果 ——
      * 而且这个结论是**可以离线复用**的（拿到之后正式代码直接按能用的那种写）。
      */
+    /**
+     * 开一次新的探测会话（一个实例对应一次）。
+     *
+     * 界面通过 `AppGraph.gmsProbe.newRecorder()` 拿到它，就不必 import 这里的嵌套类型。
+     */
+    fun newRecorder(): Recorder = Recorder()
+
     fun identityCheck(token: String, client: okhttp3.OkHttpClient): String {
         val sb = StringBuilder()
         sb.appendLine("=== 身份类型自检（判断本科/研究生的依据）===")

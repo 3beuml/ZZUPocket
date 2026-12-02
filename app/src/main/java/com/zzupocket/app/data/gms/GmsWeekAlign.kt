@@ -127,4 +127,13 @@ object GmsWeekAlign {
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         return monday.minusWeeks((currentWeek - 1).coerceAtLeast(0).toLong())
     }
+
+    /**
+     * 只回答「当前是第几周，且是否唯一」——ui 只需要这个结论，不必认识 Guess 类型。
+     * 返回 Int?（不唯一时为 null）与 unique 标记。
+     */
+    fun currentWeekGuess(
+        termEntries: List<GmsClient.WeekEntry>,
+        currentWeekEntries: List<GradLesson>,
+    ): Pair<Int?, Boolean> = guess(termEntries, currentWeekEntries).let { it.week to it.unique }
 }
