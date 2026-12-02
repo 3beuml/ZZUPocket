@@ -167,4 +167,18 @@ class TodayTimelineTest {
         assertEquals("今日学习 2 小时 10 分", text)
         assertFalse(text!!.contains("番茄"))
     }
+
+    @Test
+    fun `摘要在给了次数时带上一次学习的次数`() {
+        // A2：次数 = 折叠后的"一次学习"数（由调用方算好传入），文案不出现"番茄"
+        val text = TodayTimeline.focusSummaryText(2 * 3600 + 10 * 60, sessions = 3)
+        assertEquals("今日学习 2 小时 10 分 · 3 次", text)
+        assertFalse(text!!.contains("番茄"))
+    }
+
+    @Test
+    fun `次数为零或不合法时摘要不带次数`() {
+        assertEquals("今日学习 25 分钟", TodayTimeline.focusSummaryText(25 * 60, sessions = 0))
+        assertEquals("今日学习 25 分钟", TodayTimeline.focusSummaryText(25 * 60, sessions = -1))
+    }
 }

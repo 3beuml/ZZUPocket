@@ -151,7 +151,9 @@ fun FocusStatsScreen(
         if (window == null) records
         else records.mapNotNull { FocusSegments.clipAcrossDay(it, window.first, window.second) }
     }
-    val net = remember(periodRecords) { FocusStats.totals(periodRecords).seconds }
+    // A2：次数按折叠后的"一次学习"数（D7），不再数 completed 的番茄
+    val periodTotals = remember(periodRecords, zone) { FocusStats.totals(periodRecords, zone) }
+    val net = periodTotals.seconds
     val secondsByDay = remember(records) { FocusStats.secondsByDay(records, zone) }
     val streak = remember(secondsByDay, today) { FocusHeatmap.streak(secondsByDay, today) }
     // 当天记录（热力图点天）：读时裁剪把跨 4 点的记录算进各自的那天
@@ -224,7 +226,11 @@ fun FocusStatsScreen(
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "净学习 · ${period.label}",
+                        text = if (periodTotals.sessions > 0) {
+                            "净学习 · ${period.label} · ${periodTotals.sessions} 次"
+                        } else {
+                            "净学习 · ${period.label}"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )

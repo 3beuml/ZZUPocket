@@ -31,11 +31,14 @@ data class FocusRecord(
 )
 
 /**
- * 一组时长 + 番茄数。
+ * 一组时长 + 次数。
  *
  * 两个口径刻意分开：
- *  - [seconds] 累加**所有**专注段（包括中途放弃的）—— 用户确实坐在那里学了那么久；
- *  - [sessions] 只数**完整走完**的番茄 —— 那才是"打卡"。
+ *  - [seconds] 累加**所有**学习段的实际秒数（包括中途放弃的）—— 用户确实坐在那里学了那么久；
+ *  - [sessions] 数的是**"一次学习"**（A2）：按 D7 折叠后的链数，与 `completed` 无关。
+ *    正计时下 `completed` 几乎恒为 false，拿它数次数会永远接近 0（旧口径"完整走完的番茄"已废）。
+ *    同一天内首尾相接（间隙 ≤ 2 分钟）的段算一次——换科目分出来的几段是一次学习；
+ *    补录每条各算一次，不与相邻段合并（它本来就不参与折叠）。
  */
 data class FocusTotals(val seconds: Int = 0, val sessions: Int = 0) {
 
@@ -65,7 +68,7 @@ data class FocusSummary(
 )
 
 /**
- * 番茄钟统计。全是纯函数，不碰数据库也不碰 Android —— 可以直接单测。
+ * 学习记录统计。全是纯函数，不碰数据库也不碰 Android —— 可以直接单测。
  */
 object FocusStats {
 
@@ -105,19 +108,25 @@ object FocusStats {
     fun focusRecords(records: List<FocusRecord>): List<FocusRecord> =
         records.filter { it.phase == Phase.FOCUS }
 
-    fun totals(records: List<FocusRecord>): FocusTotals {
-        var seconds = 0
-        var sessions = 0
-        focusRecords(records).forEach {
-            seconds += it.actualSeconds.coerceAtLeast(0)
-            if (it.completed) sessions++
-        }
+    /**
+     * 时长 = 学习段实际秒数之和；次数 = 折叠后的"一次学习"链数（见 [FocusTotals]）。
+     * 链的"同一天"按 [zone] 的 4 点分界判，与归日口径一致。
+     */
+    fun totals(records: List<FocusRecord>, zone: ZoneId = zone()): FocusTotals {
+        val focus = focusRecords(records)
+        val seconds = focus.sumOf { it.actualSeconds.coerceAtLeast(0) }
+        val sessions = FocusSegments.groupAdjacent(focus, { it.isBackfilled }, zone = zone).size
         return FocusTotals(seconds, sessions)
     }
 
     /** 区间汇总：读时裁剪（5.4.3）——跨 4 点的记录按占比拆到各窗口，归日不再偏一天 */
-    fun totalsBetween(records: List<FocusRecord>, fromMs: Long, toMs: Long): FocusTotals =
-        totals(records.mapNotNull { FocusSegments.clipAcrossDay(it, fromMs, toMs) })
+    fun totalsBetween(
+        records: List<FocusRecord>,
+        fromMs: Long,
+        toMs: Long,
+        zone: ZoneId = zone(),
+    ): FocusTotals =
+        totals(records.mapNotNull { FocusSegments.clipAcrossDay(it, fromMs, toMs) }, zone)
 
     /**
      * 按科目汇总，时长从多到少；无标签的按名字归"未分类"。
@@ -163,7 +172,7 @@ object FocusStats {
         }
         return focusRecords(records)
             .groupBy { bucketOf(it.startedAt) }
-            .map { (bucket, group) -> TagTotal(tagId = null, tagName = bucket, totals = totals(group)) }
+            .map { (bucket, group) -> TagTotal(tagId = null, tagName = bucket, totals = totals(group, zone)) }
             .filter { it.totals.seconds > 0 || it.totals.sessions > 0 }
             .sortedBy { order.indexOf(it.tagName) }
     }
@@ -211,11 +220,11 @@ object FocusStats {
     ): FocusSummary {
         val today = dayKey(now, zone)
         return FocusSummary(
-            today = totalsBetween(records, dayStart(today, zone), dayEnd(today, zone)),
-            week = totalsBetween(records, dayStart(weekStart(today), zone), dayEnd(today, zone)),
-            month = totalsBetween(records, dayStart(monthStart(today), zone), dayEnd(today, zone)),
-            year = totalsBetween(records, dayStart(yearStart(today), zone), dayEnd(today, zone)),
-            allTime = totals(records),
+            today = totalsBetween(records, dayStart(today, zone), dayEnd(today, zone), zone),
+            week = totalsBetween(records, dayStart(weekStart(today), zone), dayEnd(today, zone), zone),
+            month = totalsBetween(records, dayStart(monthStart(today), zone), dayEnd(today, zone), zone),
+            year = totalsBetween(records, dayStart(yearStart(today), zone), dayEnd(today, zone), zone),
+            allTime = totals(records, zone),
             perTag = byTag(records),
         )
     }
