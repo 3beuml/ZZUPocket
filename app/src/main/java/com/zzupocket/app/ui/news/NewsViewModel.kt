@@ -78,6 +78,20 @@ class NewsViewModel : ViewModel() {
             aiStore.config.value.configured,
         )
 
+    /**
+     * 未配置 AI 时，详情页引导是否已展示过；null = DataStore 尚未读完。
+     *
+     * 用 Eagerly + null 初始值，避免冷启动时把「已展示」误判成 false 而再次弹出。
+     */
+    val aiGuideShown: StateFlow<Boolean?> = prefs.aiGuideShown
+        .map { it as Boolean? }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** 首次展示未配置 AI 的引导后写一次；只写 true，不会重置。 */
+    fun markAiGuideShown() {
+        viewModelScope.launch { prefs.markAiGuideShown() }
+    }
+
     private val base = combine(
         repository.articles,
         repository.refreshing,

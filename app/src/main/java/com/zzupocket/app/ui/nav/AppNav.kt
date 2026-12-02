@@ -624,6 +624,7 @@ private fun NewsRadarHost(
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val aiConfigured by vm.aiConfigured.collectAsStateWithLifecycle()
+    val aiGuideShown by vm.aiGuideShown.collectAsStateWithLifecycle()
     val aiDetails by vm.aiDetails.collectAsStateWithLifecycle()
     val aiOverview by vm.aiOverview.collectAsStateWithLifecycle()
     var detailLoading by remember { mutableStateOf(false) }
@@ -737,6 +738,7 @@ private fun NewsRadarHost(
                     loading = detailLoading,
                     error = detailError,
                     aiConfigured = aiConfigured,
+                    aiGuideShown = aiGuideShown,
                     aiSummary = ai?.text,
                     aiLoading = ai?.loading == true,
                     aiError = ai?.error,
@@ -749,6 +751,7 @@ private fun NewsRadarHost(
                         }
                     },
                     onOpenAiSettings = { onOpenAiProvider() },
+                    onAiGuideShown = vm::markAiGuideShown,
                     onRetryDetail = { detailReloadKey++ },
                     onBack = {
                         backScope.launch {

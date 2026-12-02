@@ -59,6 +59,13 @@ import kotlinx.coroutines.delay
 
 private const val SLOW_HINT_MS = 4_000L
 
+/**
+ * 未配置 AI 时，资讯详情是否还要显示 AI 卡：
+ * 已配置 → 显示（正常生成入口）；未配置 → 只在配置引导还没展示过时显示。
+ */
+internal fun shouldShowAiGuide(configured: Boolean, guideShown: Boolean): Boolean =
+    configured || !guideShown
+
 /** 正文由主 agent 更新到 article.body；加载失败时保留已有正文。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,12 +74,15 @@ fun NewsDetailScreen(
     loading: Boolean = false,
     error: String? = null,
     aiConfigured: Boolean = false,
+    /** null = DataStore 还没读完，先不显示引导，避免把「已展示」误判成 false */
+    aiGuideShown: Boolean? = null,
     aiSummary: String? = null,
     aiLoading: Boolean = false,
     aiError: String? = null,
     aiModel: String = "",
     onGenerateAi: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
+    onAiGuideShown: () -> Unit = {},
     onRetryDetail: () -> Unit = {},
     onBack: () -> Unit,
     onOpenOriginal: (String) -> Unit,
@@ -85,6 +95,21 @@ fun NewsDetailScreen(
         if (loading) {
             delay(SLOW_HINT_MS)
             slow = true
+        }
+    }
+
+    // 首次展示引导后把本篇文章的卡片锁住，避免写入 aiGuideShown 后当前页立刻消失。
+    var guideLatched by remember(article.id) { mutableStateOf(false) }
+    val showAiCard = when {
+        aiConfigured -> true
+        guideLatched -> true
+        aiGuideShown == null -> false
+        else -> shouldShowAiGuide(configured = false, guideShown = aiGuideShown)
+    }
+    LaunchedEffect(article.id, aiConfigured, aiGuideShown) {
+        if (!aiConfigured && aiGuideShown == false && !guideLatched) {
+            guideLatched = true
+            onAiGuideShown()
         }
     }
 
@@ -228,17 +253,19 @@ fun NewsDetailScreen(
                 }
             }
 
-            AiSummaryCard(
-                article = article,
-                bodyLoading = loading,
-                configured = aiConfigured,
-                summary = aiSummary,
-                loading = aiLoading,
-                error = aiError,
-                model = aiModel,
-                onGenerate = onGenerateAi,
-                onOpenSettings = onOpenAiSettings,
-            )
+            if (showAiCard) {
+                AiSummaryCard(
+                    article = article,
+                    bodyLoading = loading,
+                    configured = aiConfigured,
+                    summary = aiSummary,
+                    loading = aiLoading,
+                    error = aiError,
+                    model = aiModel,
+                    onGenerate = onGenerateAi,
+                    onOpenSettings = onOpenAiSettings,
+                )
+            }
 
             ArticleBody(
                 article = article,
