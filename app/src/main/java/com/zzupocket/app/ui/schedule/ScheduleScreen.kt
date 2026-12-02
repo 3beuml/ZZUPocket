@@ -955,7 +955,7 @@ private fun CourseBlock(
     dark: Boolean,
     live: Boolean,
     conflict: ScheduleBlock? = null,
-    /** 非空 = 这节课里排了课内安排（issue #26），右下角画反色计数字章 */
+    /** 非空 = 这节课里排了课内安排（issue #26），右下角画同色系计数章 */
     nestedBlock: ScheduleBlock? = null,
     onClick: (Session) -> Unit,
     /** 点课内安排章 → 打开「这节课的 N 条安排」浮层 */
@@ -1087,10 +1087,12 @@ private fun CourseBlock(
                     )
                 }
             }
-            // 课内安排标记（issue #26 第 6 版）：右下角「反色章」，点开看这节课的全部安排。
+            // 课内安排标记（issue #26 第 7 版）：右下角「同色系章」，点开看这节课的全部安排。
             if (!placeholder) {
                 NestedPlanBadge(
                     plans = visibleNested,
+                    courseCode = session.courseCode,
+                    dark = dark,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 4.dp),
                     onClick = onNestedBadgeClick,
                 )
@@ -1099,36 +1101,41 @@ private fun CourseBlock(
     }
 
     /**
-     * 课内安排在格子右下角的**可点标记**（issue #26，第 6 版「反色章」）。
+     * 课内安排在格子右下角的**可点标记**（issue #26，第 7 版「同色系章」）。
      *
      * 形态：`N == 1` 是一枚 9dp 实心圆点（不写数字，一个点比 "1" 更省地方、
      * 也更能被扫到）；`N >= 2` 是 12dp 高的小章，写条数（`>= 10` 记作 `9+`）。
      * 点击打开 [NestedPlansSheet] 列全，逐条可编辑。
-     *
-     * 为什么是**反色**：底色取 `onSurface α0.88`、字色取 `surface` ——
-     * 浅色主题下是深章白字，深色主题下是浅章深字，永远与块底拉开明度。
-     * 旧版是 `surface α0.78` 底 + primary 字：在 `hsl(h,0.55,0.88)` 那种极浅彩块
-     * 和单色模式的 `secondaryContainer` 上几乎同明度，这正是"看不清"的一半原因。
      *
      * 为什么去掉 `+`：这是**计数**（这节排了几条），不是 Google Calendar 那种
      * "还有 N 条没显示、点开看更多"的溢出提示；写了 `+` 会让人以为格子里
      * 藏了别的课没画出来。
      *
      * 位置放**右下角**：左下角贴节次列、右上角被「实·冲」角标占着。
+     *
+     * 配色（第 7 版）：取**这门课自己的色相**压深/提亮（见 [nestedBadgeColors]），
+     * 不再用中性的 `onSurface`。第 6 版用 `onSurface α0.88` 做"反色章"——对比度
+     * 确实拉满了（~9–13:1），但浅色主题下 `onSurface` 接近纯黑，在一格浅粉彩
+     * 的课块上就是一块突兀的死黑，用户反馈"颜色不好看"。改成同色系之后，
+     * 章与课块同族、看起来是"这门课的一部分"，不同课不同色，还能顺带区分是哪节课。
      */
     @Composable
     private fun NestedPlanBadge(
         plans: List<Session>,
+        /** 宿主课程代码：徽标取它的色相，才和所在课块同族 */
+        courseCode: String,
+        /** 与宿主课块同一个深浅口径（CourseBlock 已经算好），避免章与块一深一浅 */
+        dark: Boolean,
         modifier: Modifier = Modifier,
         onClick: () -> Unit,
     ) {
         if (plans.isEmpty()) return
         val count = plans.size
         val description = "查看这节的 $count 条课内安排"
-        // 反色章：底色与字色互为对方，深浅主题自动翻转
+        val (badgeColor, textColor) = nestedBadgeColors(courseCode, dark)
         val badge = Modifier
             .clip(if (count == 1) CircleShape else RoundedCornerShape(4.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f))
+            .background(badgeColor)
             .clickable(onClick = onClick)
             .semantics {
                 contentDescription = description
@@ -1147,10 +1154,35 @@ private fun CourseBlock(
                     fontSize = 9.sp,
                     lineHeight = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.surface,
+                    color = textColor,
                     softWrap = false,
                 )
             }
+        }
+    }
+
+    /**
+     * 课内安排徽标的取色：**跟着这门课的色相走**，只压深/提亮，不换色相。
+     *
+     * 课块本身是 `courseColor()` 算的 `hsl(hue, 0.55, 0.88)`（浅色主题，极浅粉彩）
+     * 或 `hsl(hue, 0.35, 0.26)`（深色主题）。徽标取同一个 `hue`：
+     * - 浅色主题：`hsl(hue, 0.45, 0.30)` —— 同色相的深色版，压在浅粉彩块上既清楚
+     *   又不突兀，像"这门课的深色小标签"；
+     * - 深色主题：`hsl(hue, 0.40, 0.74)` —— 同色相的浅色版，在深彩块上提亮。
+     *
+     * 明度是**算出来的，不是拍的**：浅色档取 0.30 而不是更大的值，是因为黄色系
+     * (hue≈60) 在浅色主题下最难拉对比——`L=0.34` 时块/章只有 3.73（低于 WCAG AA
+     * 的 4.5），压到 0.30 后全色相最差 4.59、章/字最差 5.03。深色档最差 4.87 / 7.64。
+     *
+     * 字色不取 `surface`/`onSurface`，是刻意的：章的颜色只由**课程色相 + 深浅主题**
+     * 决定，不能因为用户切了单色模式或强制深浅就变成另一套色，否则章和块会一深一浅。
+     */
+    private fun nestedBadgeColors(courseCode: String, dark: Boolean): Pair<Color, Color> {
+        val hue = (((courseCode.hashCode() % 360) + 360) % 360).toFloat()
+        return if (dark) {
+            Color.hsl(hue, 0.40f, 0.74f) to Color.hsl(hue, 0.45f, 0.12f)
+        } else {
+            Color.hsl(hue, 0.45f, 0.30f) to Color.hsl(hue, 0.30f, 0.97f)
         }
     }
 
