@@ -31,17 +31,7 @@ const val LIB_CODE_NO_SESSION = 10001
 /**
  * 图书馆空间预约系统（order.lib.zzu.edu.cn）的原生客户端：**预约记录 / 违约记录**。
  *
- * 接口与字段全部来自它自己 H5 前端包的逆向（见 docs/interfaces/图书馆空间预约系统接口逆向.md）：
- *  - 座位预约记录   `POST /v4/member/seat`      body {type:"1普通/3研习/4考研", page, limit}
- *  - 座位违约记录   `POST /v4/member/seatRenege` 同上
- *  - 空间预约记录   `POST /v4/seminar/books`
- *  - 空间违约记录   `POST /v4/seminar/reneges`
- *  - 待处理预约     `POST /v4/space/my_wait`    body {page, limit}
- *  响应信封 `{code:0, message:"操作成功", data:{data:[...], total}}`。
- *
- * 会话是双通道：`authorization: bearer<token>`（SPA 主会话，**bearer 后没有空格**，
- * 照抄它自己拦截器的写法）+ `Cookie`（PHPSESSID 兑票链落下）。服务端认哪一条由
- * 真机自检摸清；两条都带最稳妥。
+ * 覆盖座位/空间的预约记录、违约记录与待处理预约。
  */
 class LibClient(
     private val client: OkHttpClient,

@@ -15,10 +15,9 @@ import org.junit.Test
 /**
  * 图书馆记录接口的解析/聚合单测。
  *
- * 响应形状来自 2026-10-29 的 H5 逆向（docs/interfaces/图书馆空间预约系统接口逆向.md）：
- * `{code:0, message:"操作成功", data:{data:[...], total:N}}`。日期字段名与值形态以
- * 座位/空间详情页组件实际画出来的为准（create_time / beginTime …）；响应里的日期
- * 可能是多种形态（"2026-10-29 12:34:56"、ISO、毫秒数），这里全覆盖。
+ * 响应形状来自真机实测：`{code:0, message:"操作成功", data:{data:[...], total:N}}`。
+ * 日期字段名与值形态以座位/空间详情页组件实际画出来的为准（create_time / beginTime …）；
+ * 响应里的日期可能是多种形态（"2026-10-29 12:34:56"、ISO、毫秒数），这里全覆盖。
  */
 class LibClientTest {
 

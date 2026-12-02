@@ -71,11 +71,6 @@ class TokenStore(context: Context) {
 
     /**
      * 图书馆空间预约系统（order.lib.zzu.edu.cn）的会话。
-     *
-     * SPA 的主会话是 **member token**（登录成功从 `data.token` 存入 sessionStorage,
-     * 之后每个请求带 `authorization: bearer<token>`）；另有 `PHPSESSID` cookie（302 兑票链会落）。
-     * 两条都存：请求时双通道带上，谁被服务端认用由真机自检确认（见 docs/interfaces/
-     * 图书馆空间预约系统接口逆向.md 第三节）。
      */
     var libToken: String?
         get() = prefs.getString(KEY_LIB_TOKEN, null)

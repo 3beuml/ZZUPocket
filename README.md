@@ -118,7 +118,7 @@ app/src/main/java/com/zzupocket/app/
                      widget（桌面小组件）/ login / about / diag / theme / nav
 
 app/src/main/res/    资源：布局（含 widget_* 小组件布局）、配色、字符串、预览图
-docs/                项目文档（接口契约、实测坑、设计推演），见下方「文档」
+docs/                项目文档（设计推演、流程规范），见下方「文档」
 tools/               开发脚本（如按真机几何生成小组件预览图）
 ```
 
@@ -163,10 +163,6 @@ tools/               开发脚本（如按真机几何生成小组件预览图�
 | 文档 | 内容 |
 | --- | --- |
 | [`docs/`](docs/README.md) | 文档索引 |
-| [`docs/interfaces/鉴权与登录契约.md`](docs/interfaces/鉴权与登录契约.md) | CAS / 教务 / 一卡通 / 校园卡 / 图书馆的登录方式与会话形态 |
-| [`docs/interfaces/接口现状核查.md`](docs/interfaces/接口现状核查.md) | 逐个接口的实测结果（含字段、单位、坑） |
-| [`docs/interfaces/接口实测坑.md`](docs/interfaces/接口实测坑.md) | 金额单位、必填字段、不存在的接口 |
-| [`docs/interfaces/图书馆WebView灰屏.md`](docs/interfaces/图书馆WebView灰屏.md) | 图书馆网页在 WebView 里的机制、排除过程与有效修法 |
 | [`docs/design/`](docs/design/) | 可行性与开发方案、Android 接入设计、UI 与登录设计、功能与工具清单 |
 
 

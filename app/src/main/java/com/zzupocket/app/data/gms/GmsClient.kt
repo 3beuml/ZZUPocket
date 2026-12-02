@@ -23,8 +23,7 @@ import javax.crypto.Cipher
 /**
  * 研究生教务（gmsstu.zzu.edu.cn / 新研究生系统）客户端。
  *
- * 协议全部来自页面实测（2026-10，外网直连 + 真实会话逐条复跑），取证记录见
- * `docs/gms-schedule-api.md`。
+ * 协议全部来自页面实测（2026-10，外网直连 + 真实会话逐条复跑）。
  *
  *  - 学期列表   GET  /stu/{b64}/pygl/xskbcx/kbcx_drop
  *  - 整学期课表 POST /stu/{b64}/pygl/xskbcx/loadKb，表单 `kblx=xs&termcode=<学期value>`

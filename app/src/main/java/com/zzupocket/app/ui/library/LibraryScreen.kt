@@ -386,8 +386,7 @@ fun LibraryScreen(
     // 加载期高频探测（每 0.25 秒）→ 一出问题立刻自愈；稳定后降为 2 秒一次的看门狗，
     // 这样页面自己重新加载 / 换路由把布局弄坏时还能自动救回来。
     // 同一条循环里顺路做两件事：①把 SPA 存进 sessionStorage 的会话 token 抓回来落盘（原生
-    // 预约记录接口要用它，见 docs/interfaces/图书馆空间预约系统接口逆向.md）；②等于每次
-    // 打开都在给原生侧续会话。
+    // 预约记录接口要用它）；②等于每次打开都在给原生侧续会话。
     LaunchedEffect(webView, probeToken) {
         val view = webView ?: return@LaunchedEffect
         var tries = 0
