@@ -683,8 +683,8 @@ private fun NewsRadarHost(
             aiOverview = aiOverview,
             aiOverviewOpen = aiOverviewOpen,
             aiConfigured = aiConfigured,
-            onAiOverview = { vm.openAiOverview(state.articles) },
-            onRegenerateAiOverview = { vm.generateAiOverview(state.articles) },
+            onAiOverview = { vm.openAiOverview() },
+            onRegenerateAiOverview = { vm.generateAiOverview() },
             onOpenAiSettings = onOpenAiProvider,
             onDismissAiOverview = vm::dismissAiOverview,
             modifier = if (detailArticle != null) {

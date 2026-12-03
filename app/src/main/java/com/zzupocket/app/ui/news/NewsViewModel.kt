@@ -80,7 +80,17 @@ class NewsViewModel(
     private val repositoryFactory: (() -> NewsRepository)? = null,
     /** 单元测试可以关掉整页数据启动，只测 AI 缓存状态。 */
     private val startFeed: Boolean = true,
+    /**
+     * 生成速览时读取「当前」筛选列表。
+     *
+     * 不能在点击时就把列表传进来：等缓存读完再生成时列表可能已经刷新，
+     * 用旧快照会让 feedIds 落后，刚生成就出现「还有几十条更新」。
+     */
+    private val articlesOverride: (() -> List<NewsArticle>)? = null,
 ) : ViewModel() {
+    private fun currentArticles(): List<NewsArticle> =
+        articlesOverride?.invoke() ?: state.value.articles
+
     private val repository: NewsRepository by lazy {
         repositoryFactory?.invoke() ?: AppGraph.newsRepository
     }
@@ -380,7 +390,7 @@ class NewsViewModel(
      * 有缓存只展示、不发请求；没缓存才生成。缓存还没从 DataStore 读完时先等一会儿，
      * 避免冷启动把「有缓存」误判成「没缓存」而多打一次 AI 请求。
      */
-    fun openAiOverview(articles: List<NewsArticle>) {
+    fun openAiOverview() {
         _aiOverviewOpen.value = true
         if (_aiOverview.value.text != null || _aiOverview.value.loading) return
         viewModelScope.launch {
@@ -389,14 +399,15 @@ class NewsViewModel(
                 _aiOverview.value.text == null &&
                 !_aiOverview.value.loading
             ) {
-                startOverviewGeneration(articles)
+                // 缓存读完时再取列表：这期间列表可能已经刷新过。
+                startOverviewGeneration(currentArticles())
             }
         }
     }
 
     /** 弹层底部「更新速览 / 重新生成」：无论有没有缓存都重新请求。 */
-    fun generateAiOverview(articles: List<NewsArticle>) {
-        startOverviewGeneration(articles)
+    fun generateAiOverview() {
+        startOverviewGeneration(currentArticles())
     }
 
     /** 关闭弹层：可取消进行中的请求，但保留已经生成/缓存的速览。 */

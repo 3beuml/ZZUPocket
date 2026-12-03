@@ -1,6 +1,9 @@
 package com.zzupocket.app.ui.news
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import com.zzupocket.app.data.ai.AiPrompts
 import com.zzupocket.app.data.ai.AiProviderConfig
 import com.zzupocket.app.data.ai.AiSummaryService
@@ -12,13 +15,17 @@ import com.zzupocket.app.domain.news.NewsArticle
 import com.zzupocket.app.domain.news.NewsSection
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -133,11 +140,11 @@ class NewsAiViewModelTest {
             ),
         )
         val service = FakeAiService()
-        val vm = newViewModel(service)
+        val articles = listOf(article("1"), article("2"), article("3"))
+        val vm = newViewModel(service) { articles }
         awaitAiOverview(vm, "缓存的速览")
 
-        val articles = listOf(article("1"), article("2"), article("3"))
-        vm.openAiOverview(articles)
+        vm.openAiOverview()
         assertTrue(vm.aiOverviewOpen.value)
         assertEquals(0, service.overviewCalls.get())
 
@@ -145,11 +152,11 @@ class NewsAiViewModelTest {
         assertFalse(vm.aiOverviewOpen.value)
         assertEquals("缓存的速览", vm.aiOverview.value.text)
 
-        vm.openAiOverview(articles)
+        vm.openAiOverview()
         assertEquals(0, service.overviewCalls.get())
         assertEquals(1, vm.overviewUpdateCount(articles))
 
-        vm.generateAiOverview(articles)
+        vm.generateAiOverview()
         awaitAiOverview(vm, "速览#1")
         assertEquals(1, service.overviewCalls.get())
         assertEquals(0, vm.overviewUpdateCount(articles))
@@ -174,10 +181,11 @@ class NewsAiViewModelTest {
             aiConfig = MutableStateFlow(config.copy(model = "new-model")),
             aiClient = service,
             startFeed = false,
+            articlesOverride = { listOf(article("1")) },
         )
         awaitAiOverview(vm, "旧模型的速览")
 
-        vm.openAiOverview(listOf(article("1")))
+        vm.openAiOverview()
 
         assertEquals("旧模型的速览", vm.aiOverview.value.text)
         assertEquals("old-model", vm.aiOverview.value.model)
@@ -185,26 +193,55 @@ class NewsAiViewModelTest {
     }
 
     @Test
+    fun `打开速览期间列表从 A 变成 A+B 时用最新列表生成`() = runBlocking {
+        val gate = GatedDataStore()
+        val gatedStore = NewsPrefsStore(gate, json)
+        val service = FakeAiService()
+        var current = listOf(article("1"), article("2"))
+        val vm = NewsViewModel(
+            prefs = gatedStore,
+            aiConfig = MutableStateFlow(config),
+            aiClient = service,
+            startFeed = false,
+            articlesOverride = { current },
+        )
+
+        // 缓存还没读完时打开速览，随后列表刷新出 B。
+        vm.openAiOverview()
+        current = current + listOf(article("3"), article("4"))
+        gate.release()
+
+        awaitAiOverview(vm, "速览#1")
+        assertEquals(listOf("1", "2", "3", "4"), vm.aiOverview.value.feedIds)
+        assertEquals(listOf("1", "2", "3", "4"), vm.aiOverview.value.topIds)
+        assertEquals(0, vm.overviewUpdateCount(current))
+    }
+
+    @Test
     fun `没有缓存的速览打开时生成一次`() = runBlocking {
         val service = FakeAiService()
-        val vm = newViewModel(service)
         val articles = listOf(article("1"), article("2"))
+        val vm = newViewModel(service) { articles }
 
-        vm.openAiOverview(articles)
+        vm.openAiOverview()
         awaitAiOverview(vm, "速览#1")
         assertEquals(1, service.overviewCalls.get())
 
         // 已生成后关闭再开，直接用结果，不再请求。
         vm.dismissAiOverview()
-        vm.openAiOverview(articles)
+        vm.openAiOverview()
         assertEquals(1, service.overviewCalls.get())
     }
 
-    private fun newViewModel(service: FakeAiService) = NewsViewModel(
+    private fun newViewModel(
+        service: FakeAiService,
+        articles: () -> List<NewsArticle> = { emptyList() },
+    ) = NewsViewModel(
         prefs = store,
         aiConfig = MutableStateFlow(config),
         aiClient = service,
         startFeed = false,
+        articlesOverride = articles,
     )
 
     private suspend fun awaitAiDetail(vm: NewsViewModel, id: String, text: String) {
@@ -228,6 +265,29 @@ class NewsAiViewModelTest {
         excerpt = "摘要 $id",
         body = body,
     )
+
+    /** 门控版 DataStore：缓存读取要等测试放行，用来模拟「打开速览时列表已刷新」。 */
+    private class GatedDataStore : DataStore<Preferences> {
+        private val state = MutableStateFlow(emptyPreferences())
+        private val gate = CompletableDeferred<Unit>()
+
+        override val data: Flow<Preferences> = flow {
+            gate.await()
+            emitAll(state)
+        }
+
+        fun release() {
+            gate.complete(Unit)
+        }
+
+        override suspend fun updateData(
+            transform: suspend (Preferences) -> Preferences,
+        ): Preferences {
+            val updated = transform(state.value)
+            state.value = updated
+            return updated
+        }
+    }
 
     private class FakeAiService : AiSummaryService {
         val summarizeCalls = AtomicInteger()

@@ -101,6 +101,15 @@ class NewsAiCacheTest {
         assertEquals(4, overviewNewCount(emptyList(), articles))
     }
 
+    @Test
+    fun `新增条数只在 300 条快照窗口内比较`() {
+        val articles = (1..350).map { article("id$it") }
+        val feedIds = articles.take(MAX_AI_OVERVIEW_FEED_IDS).map { it.id }
+
+        assertEquals(0, overviewNewCount(feedIds, articles))
+        assertEquals(MAX_AI_OVERVIEW_FEED_IDS, overviewNewCount(emptyList(), articles))
+    }
+
     private fun article(id: String) = NewsArticle(
         id = id,
         title = "标题 $id",

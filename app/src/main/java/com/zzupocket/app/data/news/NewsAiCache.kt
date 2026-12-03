@@ -80,9 +80,10 @@ internal fun trimFeedIds(
     limit: Int = MAX_AI_OVERVIEW_FEED_IDS,
 ): List<String> = ids.asSequence().filter { it.isNotBlank() }.distinct().take(limit).toList()
 
-/** 当前筛选列表里不在速览缓存 feedIds 里的条数。 */
+/** 当前筛选列表里不在速览缓存 feedIds 里的条数。只在 300 条快照窗口内比较。 */
 fun overviewNewCount(feedIds: List<String>, articles: List<NewsArticle>): Int {
-    if (feedIds.isEmpty()) return articles.size
+    val window = articles.take(MAX_AI_OVERVIEW_FEED_IDS)
+    if (feedIds.isEmpty()) return window.size
     val seen = feedIds.toHashSet()
-    return articles.count { it.id !in seen }
+    return window.count { it.id !in seen }
 }

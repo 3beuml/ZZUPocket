@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zzupocket.app.data.news.overviewNewCount
@@ -183,21 +184,9 @@ internal fun NewsAiOverviewSheet(
         ) {
             SheetHeader(
                 title = "AI 速览",
-                model = overview.model,
+                status = overviewStatus(overview, newCount),
                 onDismiss = onDismiss,
             )
-            if (overview.text != null && overview.at > 0) {
-                Text(
-                    buildString {
-                        append(RelativeTime.ago(overview.at))
-                        append(
-                            if (newCount > 0) " · 还有 $newCount 条更新" else " · 暂无新资讯",
-                        )
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -265,8 +254,9 @@ internal fun NewsAiOverviewSheet(
 @Composable
 private fun SheetHeader(
     title: String,
-    model: String,
     onDismiss: () -> Unit,
+    model: String? = null,
+    status: String? = null,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
@@ -276,14 +266,36 @@ private fun SheetHeader(
         )
         Spacer(Modifier.width(8.dp))
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.weight(1f))
-        if (model.isNotBlank()) {
+        if (status != null) {
+            // 时间/新增条数放在标题右侧、紧挨关闭按钮；过长时单行省略。
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        if (model != null && model.isNotBlank()) {
             ModelChip(model)
             Spacer(Modifier.width(4.dp))
         }
         IconButton(onClick = onDismiss) {
             Icon(Icons.Filled.Close, contentDescription = "关闭")
         }
+    }
+}
+
+private fun overviewStatus(overview: NewsAiOverviewUi, newCount: Int): String? {
+    if (overview.text == null || overview.at <= 0) return null
+    return buildString {
+        append(RelativeTime.ago(overview.at))
+        append(if (newCount > 0) " · 还有 $newCount 条更新" else " · 暂无新资讯")
     }
 }
 
