@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.auth.TokenStore
+import com.zzupocket.app.core.LibRecordParse
 import com.zzupocket.app.data.lib.LIB_CODE_NO_SESSION
 import com.zzupocket.app.data.lib.LIB_CODE_OK
 import com.zzupocket.app.data.lib.LibClient
@@ -210,7 +211,7 @@ class LibOnDeviceProbeTest {
             }
             log("  $k = $shape")
         }
-        val day = LibClient.firstReservationDay(first)
+        val day = LibRecordParse.firstReservationDay(first)
         log("热力图日期解析 → ${day?.toString() ?: "没解析出"}")
     }
 

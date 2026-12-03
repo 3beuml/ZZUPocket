@@ -45,6 +45,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.core.ScheduleText
+import com.zzupocket.app.data.repo.ScheduleRepository
+import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.courseKeyOf
@@ -85,12 +87,13 @@ data class TodayTimelineUi(
 )
 
 class TodayTimelineViewModel(
+    /**
+     * 课表数据源。默认取组装根，但**保留构造注入**：
+     * androidTest 用隔离的临时库 + 拦截器造数据，必须能替换掉真实单例。
+     */
+    private val scheduleRepo: ScheduleRepository = AppGraph.scheduleRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
-
-    /** 依赖从组装根取（不必在构造函数上暴露 data 层的类型，ui 也就不必 import Repository） */
-    private val scheduleRepo = AppGraph.scheduleRepository
-
     private val _state = MutableStateFlow(TodayTimelineUi())
     val state: StateFlow<TodayTimelineUi> = _state.asStateFlow()
 

@@ -84,6 +84,14 @@ android {
             "/META-INF/DEPENDENCIES",
         )
     }
+
+    sourceSets {
+        // Room 的 MigrationTestHelper 要从 androidTest 的 assets 里读 schema。
+        // KSP 把 schema 导出到 $projectDir/schemas（见文件底部），但不会自动挂成
+        // androidTest 的 assets —— 不接这一步，FocusMigrationsTest 会一直报
+        // "Cannot find the schema file in the assets folder"（2026-12-03 修）。
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
 }
 
 kotlin {

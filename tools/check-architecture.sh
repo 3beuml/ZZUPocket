@@ -26,9 +26,10 @@ set -euo pipefail
 SRC="app/src/main/java/com/zzupocket/app"
 
 # 去掉注释后再匹配：只保留代码行（行尾注释也一并剥掉）
+# 注意先 tr -d '\r'：源码是 CRLF，不去掉的话 $ 锚点会被 \r 顶掉。
 code_of() {
-  # 删除整行注释（// 与 * 开头的块注释行），再去掉行尾的 //…
   grep -rnE "com\.zzupocket\.app\." "$1" 2>/dev/null \
+    | tr -d '\r' \
     | grep -vE ':[0-9]+: *(//|\*)' \
     | sed -E 's://.*::' || true
 }
@@ -44,7 +45,17 @@ core_bad=$(code_of "$SRC/core" | grep -E "com\.zzupocket\.app\.(domain|data|ui)\
 
 # 4) ui 禁止直接依赖 data 的**内部实现包**（只能依赖 data.prefs 这类配置）
 #    这是 phase 3 的成果：以前 ui 直连 Repository/Client/Entity，改完全部经 AppGraph。
-ui_bad=$(code_of "$SRC/ui" | grep -E "com\.zzupocket\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work)\." || true)
+#
+#    例外：**Repository 的 import 与构造注入**是正当需求 ——
+#    androidTest 要注入隔离的临时库/拦截器，必须能替换掉 AppGraph 里的真实单例。
+#    所以 Repository 类型允许出现在 import 与构造参数上；
+#    但 Entity / DTO / Client / UpdateCenter 等实现细节仍一律禁止，
+#    且 Repository **不得在 Composable 里直接取来用**（那种情况应下沉 ViewModel）。
+ui_bad=$(code_of "$SRC/ui" \
+  | grep -E "com\.zzupocket\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work)\." \
+  | grep -vE "import com\.zzupocket\.app\.data\.repo\.\w+Repository$" \
+  | grep -vE "private val \w+: \w+Repository" \
+  || true)
 
 fail=0
 report() { # $1=标题 $2=内容
