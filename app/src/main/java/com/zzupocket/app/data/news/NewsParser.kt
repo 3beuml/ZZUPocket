@@ -101,15 +101,22 @@ class NewsParser internal constructor() {
             ?: document.selectFirst(".v_news_content")
             ?: document.selectFirst("#vsb_content, .notice-detail-content, .article-content")
         val body = content?.let(::readableText).orEmpty()
-        // 页面描述可能是 SEO 关键词或单行字段；不像摘要时退回正文首段。
-        val description = document.selectFirst("meta[name=description]")?.attr("content").cleanExcerpt()
+        // 一个详情页可能同时带 SEO 关键词和真实摘要两个 meta description；
+        // 逐条清洗后取最长的有效文本，避免 selectFirst 永远拿到第一个 SEO 词。
+        val description = document.select("meta[name=description]")
+            .mapNotNull { meta ->
+                meta.attr("content").cleanExcerpt()
+                    .takeIf { it.isNotBlank() && !it.looksLikeLabelSummary() }
+            }
+            .maxByOrNull { it.length }
+            .orEmpty()
         val bodyFallback = body.lineSequence()
             .map { it.trim() }
             .firstOrNull {
                 it.length >= 20 && !(it.length < 60 && (it.endsWith('：') || it.endsWith(':')))
             }
             ?: body.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }
-        val excerpt = (if (description.looksLikeLabelSummary()) bodyFallback else description.ifBlank { bodyFallback })
+        val excerpt = description.ifBlank { bodyFallback }
             .orEmpty()
             .cleanExcerpt()
             .clip(180)

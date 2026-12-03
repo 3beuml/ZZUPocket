@@ -118,6 +118,68 @@ class NewsParserTest {
     }
 
     @Test
+    fun `详情页多个 meta 摘要跳过 SEO 并选择真实摘要`() {
+        val html = """
+            <meta name="description" content="郑州大学, Zhengzhou University,郑大, ZZU">
+            <meta name="description" content="11月20日，郑州大学举办第十届科普开放日活动，师生近距离体验科学实验。">
+            <h3 class="notice-detail-title">关于举办科普开放日活动的公告</h3>
+            <div id="vsb_content_4">
+              <div class="v_news_content">
+                <p>为普及科学知识，学校决定举办第十届科普开放日活动，现将有关事项通知如下。</p>
+              </div>
+            </div>
+        """.trimIndent()
+
+        val detail = parser.detail(html, "https://www.zzu.edu.cn/info/1442/89356.htm")
+
+        assertEquals(
+            "11月20日，郑州大学举办第十届科普开放日活动，师生近距离体验科学实验。",
+            detail.excerpt,
+        )
+    }
+
+    @Test
+    fun `详情页多个有效 meta 摘要取最长的一条`() {
+        val html = """
+            <meta name="description" content="这是较短的摘要。">
+            <meta name="description" content="这是较长且包含更多正文信息的官网摘要，用于固定多条有效文本时的选择规则。">
+            <h3 class="notice-detail-title">关于举办活动的公告</h3>
+            <div id="vsb_content_4">
+              <div class="v_news_content">
+                <p>为丰富校园文化生活，学校决定举办活动，现将有关事项通知如下。</p>
+              </div>
+            </div>
+        """.trimIndent()
+
+        val detail = parser.detail(html, "https://www.zzu.edu.cn/info/1442/89408.htm")
+
+        assertEquals(
+            "这是较长且包含更多正文信息的官网摘要，用于固定多条有效文本时的选择规则。",
+            detail.excerpt,
+        )
+    }
+
+    @Test
+    fun `详情页多个 meta 都无效时退回正文第一段`() {
+        val html = """
+            <meta name="description" content="郑州大学, Zhengzhou University,郑大, ZZU">
+            <meta name="description" content="郑州大学, Zhengzhou University,郑大, ZZU">
+            <meta name="description">
+            <h3 class="notice-detail-title">关于举办摄影比赛的通知</h3>
+            <div id="vsb_content_4">
+              <div class="v_news_content">
+                <p>各学院、各单位：</p>
+                <p>为丰富校园文化生活，学校决定举办摄影比赛，现将有关事项通知如下。</p>
+              </div>
+            </div>
+        """.trimIndent()
+
+        val detail = parser.detail(html, "https://www.zzu.edu.cn/info/1442/89356.htm")
+
+        assertTrue(detail.excerpt.startsWith("为丰富校园文化生活"))
+    }
+
+    @Test
     fun `详情页单行字段摘要退回正文第一段`() {
         val html = """
             <meta name="description" content="主办单位：中国文物报社、对外经济贸易大学">
