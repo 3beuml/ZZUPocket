@@ -13,171 +13,26 @@ import java.util.Locale
  * 时间统一换算成「当天第几分钟」（0..1439）：排序、"是不是还没下课"、算还剩多久
  * 都只是整数比较，不用反复解析 "08:00"。
  */
-data class WidgetCourse(
-    val code: String,
-    val name: String,
-    val place: String,
-    val startMin: Int,
-    val endMin: Int,
-    /** 起始大节（1..10）——周课表组件按它对齐节次行；0 = 未知（旧调用点） */
-    val startUnit: Int = 0,
-    /** 结束大节；0 = 未知 */
-    val endUnit: Int = 0,
-    /** 用户设置「时间显示为节次」；false（默认）= 显示时刻（10:00-11:35） */
-    val timeAsPeriod: Boolean = false,
-    /** 用户设置隐藏地点（小组件设置页）；隐藏是**显示层**的，数据原样保留 */
-    val hidePlace: Boolean = false,
-    /** 用户设置隐藏时间段 */
-    val hideTime: Boolean = false,
-) {
-    /** "10:00" */
-    val startText: String get() = WidgetSchedule.clock(startMin)
-
-    /** "11:35" */
-    val endText: String get() = WidgetSchedule.clock(endMin)
-
-    /** "10:00-11:35" —— 与拾光课程表完全一致：**没有空格**的连字符写法 */
-    val rangeText: String get() = "$startText-$endText"
-
-    /** "第3-4节"；节次未知（0）时退回时刻 */
-    val periodText: String get() =
-        if (startUnit in 1..9 && endUnit >= startUnit) "第${startUnit}-${endUnit}节" else rangeText
-
-    /** 组件上实际显示的时间文本——用户设置的唯一出口（时刻 / 节次 / 隐藏） */
-    val timeText: String get() = if (hideTime) "" else if (timeAsPeriod) periodText else rangeText
-}
-
-/**
- * 课表组件的状态。
- *
- * 与拾光课程表一致：正在上课的那节算"还没下课的课"，所以不区分
- * "正在上课/下一节课" 两种状态 —— 边界就是 `end_time > now`。
- */
-enum class WidgetCourseState {
-    /** 库里没有课表数据（还没登录同步过） */
-    NOT_SYNCED,
-
-    /** 有课表数据，但今天不在教学周内（假期） */
-    VACATION,
-
-    /** 有还没下课的课 */
-    HAS_COURSE,
-
-    /** 今天排了课，但都上完了 */
-    FINISHED_TODAY,
-
-    /** 今天本来就排了空 */
-    NO_COURSE_TODAY,
-}
-
-/**
- * 课表里的一行（4×2 与 2×2 共用同一套行样式）。
- *
- * 一个课程块 = 左侧课程色条 + **课名**（大）+ 下一行 **地点（左）／时间段（右）**（小字、弱色）。
- * 老师不显示 —— 用户明确要求（App 内"格子里不显示老师"的约定延续到组件）。
- */
-data class WidgetCourseRow(
-    val course: WidgetCourse,
-    /** 地点，可能为空 */
-    val place: String,
-    /** `10:00-11:35` */
-    val timeRange: String,
-)
-
-/**
- * 「4×2 课表」里的一列（今天 / 明天）。
- *
- * 与拾光课程表 `DoubleDaysNativeRenderer` 一致：一列要么**列出一串课**（[rows]），
- * 要么整列居中一句 [emptyText]（「无课程」）；列头是「今天 9.29 周二」这种**带日期**的写法，
- * 右上角还有「剩余 N 节」/「共有 N 节」。
- */
-data class WidgetDayPlan(
-    /** 「今天 9.29 周二」 */
-    val header: String,
-    /** 「剩余 2 节」/「共有 3 节」；空串表示不显示 */
-    val footer: String,
-    val rows: List<WidgetCourseRow>,
-    /** rows 为空时整列显示的那句话：「无课程」 */
-    val emptyText: String = "",
-)
-
-/** 「4×2 课表」的全部内容：右上角周次 + 左右两列 */
-data class WidgetTwoDayPlan(
-    /** 「第 5 周」；空串表示不显示 */
-    val week: String,
-    val today: WidgetDayPlan,
-    val tomorrow: WidgetDayPlan,
-    /**
-     * 整块盖住内容的标题（「假期中」/「还没有课表数据」）；非空 = 走整块状态，两列都不画。
-     *
-     * 字段名不叫 vacation 了：假期和"还没同步过课表"是两件事，但呈现方式一样
-     * （都是"这一整块现在没有课表可看"），所以共用这一个整块状态。
-     */
-    val overlayTitle: String = "",
-    val overlayMessage: String = "",
-    /** 4×2 行样式（小组件设置页）；auto=「地点｜时间」同行，stacked=竖排三行，mini=课名+时间 */
-    val rowStyle: String = WidgetSchedule.ROW_MODE_AUTO,
-) {
-    val hasOverlay: Boolean get() = overlayTitle.isNotBlank()
-
-    /** 当前样式对应的行形态标志（渲染层传给 courseRow） */
-    val stackedRows: Boolean get() = rowStyle == WidgetSchedule.ROW_MODE_STACKED
-    val miniRows: Boolean get() = rowStyle == WidgetSchedule.ROW_MODE_MINI
-}
-
-/**
- * 「2×2」组件的内容 —— 只回答一个问题：**我下一节是什么**。
- *
- * ```
- *   今天 · 第 4 周
- *  ▌大学物理                 ← 行样式（4×2 同款）：色条 + 课名 + 地点/时间段
- *    10:00 - 11:35
- *    南3 101
- *  ▌程序设计基础             ← 第二行 = 下一节（字号小一号）
- *    南3 202        14:00
- *
- * 演化史：中间那版做成了"星期表头 + 一行一节的列表"，真机上被否掉 —— 今天上完、
- * 明天又没课时整个内容区只剩一句状态看着像坏了，而且列表版把 4×2 的
- * 「明天的课看右边」文案带进了 2×2（2×2 没有右边）。随后回退成
- * "一节课大字 + 圆气泡 + 一行预告"；**2026-11-04 第二轮**：用户要求两节课都用
- * 4×2 的「色条 + 文字」行样式、圆气泡删除（剩几节的信息 4×2 页脚已有）——
- * 就是现在的两行形态。⚠️ "别改成整周多行列表"仍成立：这里只排到下一节为止。
- */
-data class WidgetNextClassPlan(
-    /** 「今天 · 第 4 周」/「明日预告 · 第 4 周」；状态态下为空 */
-    val header: String,
-    /** 表头最右边的周几（「周三」）；状态态下为空（PR #18 表头改版） */
-    val headerWeekday: String = "",
-    /** 这节课以及之后还有几节（含本节），拾光口径；圆气泡已下线，字段留作数据 */
-    val remaining: Int,
-    /** 本节（或下一节），完整信息——渲染层用 [WidgetSchedule.toRow] 排成 4×2 同款行 */
-    val firstCourse: WidgetCourse? = null,
-    /** 下一节（没有则 null）；2×2 的第二行 */
-    val nextCourse: WidgetCourse? = null,
-    /** 非空 = 整块状态（无课程 / 假期中 / 还没有课表数据） */
-    val statusTitle: String = "",
-    val statusMessage: String = "",
-    /** 假期要整块盖住内容，所以单独一个标记（不靠文案去猜） */
-    val isVacation: Boolean = false,
-) {
-    val isStatus: Boolean get() = statusTitle.isNotBlank()
-    val hasCourse: Boolean get() = firstCourse != null
-}
-
-/**
- * 课表小组件的**全部判断逻辑**，刻意做成纯函数（不碰 Android、不碰 Room）。
- *
- * ## 口径（沿用拾光课程表 Apache-2.0 的取数规则）
- *  1. 「还没下课的课」= `end_time > now`（正在上的那节算在内，左闭右开）；
- *  2. 4×2 左列今天 = 今天里**还没下课**的，按开始时间升序 → footer「剩余 N 节」；
- *  3. 4×2 右列明天 = 明天**全部**（不看钟点）→ footer「共有 N 节」；
- *  4. 某列没有课 → 整列居中「无课程」；假期 / 还没同步 → 整块盖住（见 [twoDayPlan]）；
- *  5. 2×2 = **两行 4×2 同款行样式（本节 + 下一节）**（[nextClassPlan]）：今天还有课就用今天
- *     还没下课的头两节；今天没了但明天有 → 明天的头两节（表头「明日预告」）；今明都没有 → 「无课程」。
- *
- * 列头日期是「今天 9.29 周二」这种写法（拾光用 `M.dd`），只用在 4×2 的两列上。
- */
 object WidgetSchedule {
+
+    // ── 尺寸/布局纯计算已移到 WidgetLayout ────────────────────────────────
+    // 保留同名转发：68 项 WidgetScheduleTest 与 5 个小组件 RemoteViews 渲染层
+    // 都以 WidgetSchedule.xxx 为入口，转发让调用点零改动。
+    fun weekRowHeightDp(heightDp: Int, slotCount: Int, chromeDp: Int = WEEK_CHROME_DP_FOR_RENDER): Int =
+        WidgetLayout.weekRowHeightDp(heightDp, slotCount, chromeDp)
+    fun weekNameSizeDp(columnWidthDp: Int): Int = WidgetLayout.weekNameSizeDp(columnWidthDp)
+    fun weekShowPlace(columnWidthDp: Int, rowHeightDp: Int): Boolean = WidgetLayout.weekShowPlace(columnWidthDp, rowHeightDp)
+    fun weekShowTime(columnWidthDp: Int, rowHeightDp: Int): Boolean = WidgetLayout.weekShowTime(columnWidthDp, rowHeightDp)
+    fun weekTimeIsShort(columnWidthDp: Int): Boolean = WidgetLayout.weekTimeIsShort(columnWidthDp)
+    fun nameLineCount(name: String, columnWidthDp: Int, nameSizeDp: Int = 13): Int =
+        WidgetLayout.nameLineCount(name, columnWidthDp, nameSizeDp)
+    fun rowNaturalHeightDp(nameLines: Int): Int = WidgetLayout.rowNaturalHeightDp(nameLines)
+    fun columnRows(heightDp: Int): Int = WidgetLayout.columnRows(heightDp)
+    fun rowFontSizes(heightDp: Int): Pair<Int, Int> = WidgetLayout.rowFontSizes(heightDp)
+    fun nextClassAvailableDp(heightDp: Int): Int = WidgetLayout.nextClassAvailableDp(heightDp)
+    fun nextClassAvailableDp(heightDp: Int, chromeDp: Int): Int = WidgetLayout.nextClassAvailableDp(heightDp, chromeDp)
+    fun blockHeightDp(heightDp: Int): Int = WidgetLayout.blockHeightDp(heightDp)
+
 
     /** 行样式偏好值（UiPrefs.widgetRowMode 存的就是这四个串）；常量统一放 core/WidgetStyleDefaults */
     const val ROW_MODE_AUTO = WidgetStyleDefaults.ROW_MODE_AUTO
@@ -534,7 +389,7 @@ object WidgetSchedule {
      * **两行列头 22**（大字星期 13 + 小字日期 9）+ 列头下 4 = 61，记 62。**宁可多记**。
      * 周末明细条出现时另加 [WEEKEND_STRIP_EXTRA_DP]。
      */
-    const val WEEK_CHROME_DP_FOR_RENDER = 62
+    const val WEEK_CHROME_DP_FOR_RENDER = WidgetLayout.WEEK_CHROME_DP_FOR_RENDER
 
     /** 周末明细条一行的高度开销（10.5dp 字 + 间距），外加容器 4dp 上边距一并计入 */
     const val WEEKEND_STRIP_EXTRA_DP = 36
@@ -544,31 +399,6 @@ object WidgetSchedule {
      * @param chromeDp 固定开销（默认 [WEEK_CHROME_DP_FOR_RENDER]；周末明细条出现时传更大的值）
      * @return 0 = 不知道盒子多大，渲染时按自然高走
      */
-    fun weekRowHeightDp(heightDp: Int, slotCount: Int, chromeDp: Int = WEEK_CHROME_DP_FOR_RENDER): Int {
-        if (heightDp <= 0 || slotCount <= 0) return 0
-        return ((heightDp - chromeDp) / slotCount).coerceIn(30, 120)
-    }
-
-    /** 课名字号按列宽分档：≥58dp 用 11dp，48~57 用 10dp，7 列的 43dp 用 9dp */
-    fun weekNameSizeDp(columnWidthDp: Int): Int = when {
-        columnWidthDp <= 0 -> 11
-        columnWidthDp >= 58 -> 11
-        columnWidthDp >= 48 -> 10
-        else -> 9
-    }
-
-    /** 地点行：列宽 ≥40（7 列的 43dp 也在内）、行高扣掉课后还有富余才显示（7.5dp 一行，超宽省略） */
-    fun weekShowPlace(columnWidthDp: Int, rowHeightDp: Int): Boolean =
-        columnWidthDp >= 40 && rowHeightDp >= 64
-
-    /** 时间行（开始时刻）：列宽 ≥40、行高 ≥54 才显示 */
-    fun weekShowTime(columnWidthDp: Int, rowHeightDp: Int): Boolean =
-        rowHeightDp >= 54 && columnWidthDp >= 40
-
-    /** 列宽放不下完整时间段（<52dp）时，时间行只显示开始时刻（7 列的 43dp 命中） */
-    fun weekTimeIsShort(columnWidthDp: Int): Boolean = columnWidthDp in 1..51
-
-    /** 课名最多几行：行高在扣掉地点/时间后还能放几行（至少 1，至多 3） */
     fun weekNameMaxLines(columnWidthDp: Int, rowHeightDp: Int): Int {
         if (rowHeightDp <= 0) return 3
         var budget = rowHeightDp - 8   // 上下内边距
@@ -706,13 +536,13 @@ object WidgetSchedule {
      * 加大会直接让矮盒子的小组件从两节课变一节（0.32.5 曾把 46 改成 56，用户 4×2 组件
      * 立刻少了一行课）。字号分档已有 rowFontSizes 管字，行高留给行数才是正解。
      */
-    const val COURSE_ROW_HEIGHT_DP = 44
+    const val COURSE_ROW_HEIGHT_DP = WidgetLayout.COURSE_ROW_HEIGHT_DP
 
     /** 课名每多占一行，行高多出的部分（13dp 字号 × 行高系数 ≈ 15.6，取整 16） */
-    const val NAME_LINE_EXTRA_DP = 16
+    const val NAME_LINE_EXTRA_DP = WidgetLayout.NAME_LINE_EXTRA_DP
 
     /** 课名最多两行（widget_course_row.xml 里 maxLines=2） */
-    const val NAME_MAX_LINES = 2
+    const val NAME_MAX_LINES = WidgetLayout.NAME_MAX_LINES
 
     /**
      * 课名在给定列宽里会占几行。
@@ -721,25 +551,6 @@ object WidgetSchedule {
      * "课名一行"记 —— 两行课名的行实际 ~60dp，账本却记 46，最后一行被顶出画布，
      * "地点/时间段"被裁掉一半（用户截图实证："大学生职业生涯规划与就业指导"）。
      * 所以账本必须感知换行：CJK 记 1em、ASCII 记 0.55em，列宽不知道时按 1 行。
-     */
-    fun nameLineCount(name: String, columnWidthDp: Int, nameSizeDp: Int = 13): Int {
-        if (columnWidthDp <= 0 || name.isBlank()) return 1
-        val em = name.sumOf { ch -> if (ch.code > 0x2E80) 1.0 else 0.55 }
-        // 列宽里要扣掉色条(3dp)和它与文字的间距(8dp)
-        val usable = (columnWidthDp - 11).coerceAtLeast(nameSizeDp)
-        val lines = kotlin.math.ceil(em * nameSizeDp / usable).toInt()
-        return lines.coerceIn(1, NAME_MAX_LINES)
-    }
-
-    /** 一行课的自然高度 = 基准（一行课名）+ 每多一行课名 +[NAME_LINE_EXTRA_DP] */
-    fun rowNaturalHeightDp(nameLines: Int): Int =
-        COURSE_ROW_HEIGHT_DP + (nameLines.coerceIn(1, NAME_MAX_LINES) - 1) * NAME_LINE_EXTRA_DP
-
-    /**
-     * 4×2 行的自然高度，按行样式分账：
-     *  - auto/mini：两行式口径（mini 内容更少但账多记无害，剩余高度反正摊给行）；
-     *  - stacked（竖排三行）：多一行小字，同 [COURSE_ROW_HEIGHT_DP] 的构成再加一行小字号行。
-     *    显式行高必须 ≥ 内容高，否则裁字（2026-11-01 病根）——竖排的账本必须分开记。
      */
     fun twoDayRowNaturalHeightDp(nameLines: Int, rowStyle: String): Int {
         val base = rowNaturalHeightDp(nameLines)
@@ -804,30 +615,9 @@ object WidgetSchedule {
      * 卡片内边距 20（10×2，RemoteViews 覆盖，见 TodayClassesWidget.build）+ 周次 13 +
      * 间距 2 + 列头 15 + 列头下 8。**宁可多记**（可用高度算小）：记少了会放进实际放不下的行。
      */
-    private const val LIST_CHROME_DP = 58
+    private const val LIST_CHROME_DP = WidgetLayout.LIST_CHROME_DP
 
     /** 一列最多放几行课（4×2 实测 342×195 → 2 行；画不画得下还要过 [visibleRowCount]） */
-    fun columnRows(heightDp: Int): Int {
-        if (heightDp <= 0) return 2
-        return ((heightDp - LIST_CHROME_DP) / COURSE_ROW_HEIGHT_DP).coerceIn(1, 5)
-    }
-
-    /**
-     * 行字号按画布高度分档（issue #6）：不同启动器的 4×2 槽位高度差异大，
-     * 一套字号打天下会在矮盒子上裁字。≥170dp 标准档（课名 13 / 小字 12），
-     * 更矮用紧凑档（12 / 11）；返回 (课名, 小字)。
-     */
-    fun rowFontSizes(heightDp: Int): Pair<Int, Int> =
-        if (heightDp <= 0 || heightDp >= 170) 13 to 12 else 12 to 11
-
-    /**
-     * 「2×2」两行课程各自画成什么形态（issue #13 五轮，2026-11-06，HyperOS rc2 实证后的重做）。
-     *
-     * ⚠️ 五轮教训：四轮的阶梯最后一档是"收 0（不画）"，判档门槛又依赖启动器报数 ——
-     * HyperOS 2×2 的可用空间离紧凑档门槛只差 1~7dp，直接掉底变成"只剩一节课 +
-     * 大片空白"。**"藏起一节课"永远不应该是任何高度档位的出口**，所以 HIDE 删除，
-     * 最低档改成"单行一行式"——它小到任何合法盒子（minResize 110dp）都放得下。
-     */
     enum class NextClassPreviewStyle {
         /** 单行一行式：课名（超长省略）+ 时间段同一行，不画地点。最低档 */
         MINI,
@@ -1105,22 +895,9 @@ object WidgetSchedule {
      * 卡片内边距 20（10×2，配合 NextClassWidget.build 里的 setViewPadding 14→10）
      * + 表头 22 + 行距 2。账例同 0.32 系列：**宁可多记**（可用高度算小）。
      */
-    const val NEXT_CLASS_CHROME_DP = 44
+    const val NEXT_CLASS_CHROME_DP = WidgetLayout.NEXT_CLASS_CHROME_DP
 
     /** 「2×2」渲染层的可用高度 = 画布 − 固定开销；读不到尺寸返回 0（走"自然高"分支） */
-    fun nextClassAvailableDp(heightDp: Int): Int =
-        nextClassAvailableDp(heightDp, NEXT_CLASS_CHROME_DP)
-
-    /** 同上，固定开销由渲染层实测（表头行高随系统字体变，魔数 44 在 MiSans 上偏小） */
-    fun nextClassAvailableDp(heightDp: Int, chromeDp: Int): Int =
-        if (heightDp <= 0) 0 else (heightDp - chromeDp).coerceAtLeast(0)
-
-    /**
-     * 竖排行（课名 / 地点 / 时间段各占一行）的自然高。
-     *
-     * 竖排 = 单行版式（[COURSE_ROW_HEIGHT_DP]=44：课名 + "地点·时间"一行）多出一行地点小字：
-     * 13dp 行 + 2dp 行距 ≈ 15dp。课名换行另加 [NAME_LINE_EXTRA_DP]。
-     */
     fun stackedRowNaturalHeightDp(nameLines: Int): Int =
         rowNaturalHeightDp(nameLines) + 15
 
@@ -1141,7 +918,7 @@ object WidgetSchedule {
     // ── 「电量与校园卡」的块高 ───────────────────────────────────────────
 
     /** 电量组件的固定开销：内边距 28 + 更新时间行 12 + 分栏标题 16 + 中间分隔线 1 */
-    private const val BLOCK_CHROME_DP = 57
+    private const val BLOCK_CHROME_DP = WidgetLayout.BLOCK_CHROME_DP
 
     /**
      * 每个数据块该占多高（每半两个块）。
@@ -1149,13 +926,6 @@ object WidgetSchedule {
      * 这里比课程行撑得狠一点（数据块里没有会被裁的次要行，风险小）：
      * 195dp 的盒子里每块约 67dp（不撑时 51dp），把两半铺开。
      */
-    fun blockHeightDp(heightDp: Int): Int {
-        if (heightDp <= 0) return 0
-        val fit = (heightDp - BLOCK_CHROME_DP - 4) / 2
-        return fit.coerceIn(48, 51 + 18)
-    }
-
-    /** 一行课最多显示多少信息（宽度越窄，越先舍弃次要信息） */
     enum class RowDetail {
         /** 只放得下课名 + 时间 */
         NAME,
