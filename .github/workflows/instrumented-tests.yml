@@ -1,0 +1,88 @@
+name: 仪器化测试（数据层）
+
+# 为什么单独一个 workflow、且默认只手动触发：
+#  - 现有 ci.yml 只跑单测 + Lint（快，每次 push 都跑）。仪器化测试要起 Android 模拟器，
+#    单次 8–12 分钟，挂在 push 上会把日常提交拖慢一个数量级；
+#  - 本仓库是直接推 main、没有 PR 流程，pull_request 触发实际打不到；
+#  - 所以先用 workflow_dispatch：需要时手动点一次，确认稳定后再考虑加定时。
+#
+# 只跑**数据层**用例（Room 迁移 / 真实 DB 读写 / 冲突显示持久化 / 刷新链路），
+# 它们不依赖 Espresso，在模拟器上稳定。
+#
+# 刻意排除的用例（不是"懒得跑"，是环境/性质不适合 CI）：
+#  - ConflictDisplayUiTest / NestedPlanUiTest / TodayConflictUiTest：
+#    纯 Espresso + Compose 界面测试。Espresso 通过反射调 InputManager.getInstance()，
+#    该方法在 Android 15+ 已移除；模拟器镜像一升级就整体报错（2026-12-03 实测 API 36）。
+#    这类用例需要有对应 API 级别的稳定镜像，等能钉住镜像版本再纳入。
+#  - LibOnDeviceProbeTest：需要真实图书馆会话，会打外网，不适合 CI。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  instrumented-data-layer:
+    name: 数据层仪器化测试
+    runs-on: ubuntu-latest
+    # 模拟器起机 + 跑测试，给足余量
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'build.gradle.kts', 'app/build.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: 修复 gradlew 可执行位
+        run: chmod +x gradlew
+
+      # KVM 加速：GitHub 的 ubuntu runner 支持嵌套虚拟化，开 enable-kvm 后
+      # 模拟器从"十几分钟"降到"几分钟"，否则很可能超时。
+      - name: 开启 KVM 加速
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 跑数据层仪器化测试
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TZ: Asia/Shanghai
+        with:
+          # 钉住 API 34：与项目 minSdk 31 / targetSdk 36 兼容，且 Espresso 生态稳定。
+          # 不要随手升到最新——镜像一升级，部分测试框架的反射调用会失效。
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -e
+            # 单个字符串常量，避免多行续行符（\ 后带空格就会断）
+            CLASSES="com.zzupocket.app.data.db.FocusMigrationsTest,com.zzupocket.app.schedule.ConflictDisplayPersistenceTest,com.zzupocket.app.schedule.NestedPlanPersistenceTest,com.zzupocket.app.schedule.ScheduleConflictRefreshTest"
+            ./gradlew --console=plain :app:connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class="$CLASSES"
+
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          retention-days: 7
