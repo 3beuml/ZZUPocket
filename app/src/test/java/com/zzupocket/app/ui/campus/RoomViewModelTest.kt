@@ -1,0 +1,89 @@
+package com.zzupocket.app.ui.campus
+
+import com.zzupocket.app.data.repo.RoomRepository
+import com.zzupocket.app.data.repo.ScheduleRepository
+import com.zzupocket.app.domain.Campus
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * 可测性验证：仓库类是 final class，用 mockk 的 inline mock 替身，
+ * 在纯 JVM 单测里把 [RoomViewModel] 的 bootstrap 跑完。
+ *
+ * 这个测试的价值在于证明「构造注入 + mockk」这条路可行：
+ * 以前 ViewModel 写死 `AppGraph.xxx`，这种测试根本无法存在。
+ */
+class RoomViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        // viewModelScope 内部用 Dispatchers.Main；纯 JVM 单测必须换成测试调度器。
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun bootstrap_loadsDictionaryAndLeavesLoadingState() = runTest(dispatcher) {
+        val scheduleRepo = mockk<ScheduleRepository>(relaxed = true)
+        coEvery { scheduleRepo.periods() } returns emptyList()
+        coEvery { scheduleRepo.currentSemester() } returns null
+        coEvery { scheduleRepo.roomSnapshotSummary() } returns emptyList()
+
+        val campus = Campus(id = 2L, nameZh = "主校区")
+        val roomRepo = mockk<RoomRepository>(relaxed = true)
+        coEvery { roomRepo.campuses(any()) } returns listOf(campus)
+        coEvery { roomRepo.buildings(any(), any()) } returns emptyList()
+
+        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo })
+        advanceUntilIdle()
+
+        // 字典回来了：校区被选中、课程节次按空表落位。
+        assertEquals(listOf(campus), vm.state.value.campuses)
+        assertEquals(2L, vm.state.value.campusId)
+        // bootstrap 走完后不该卡在 loading —— 这是 0.36.2「无限转圈」事故的回归点。
+        assertFalse("bootstrap 结束后不应仍处于 loading", vm.state.value.loading)
+    }
+
+    /**
+     * 断网/教务不可达时的降级：不能卡在 loading，也不能让红条吞掉可用的快照。
+     *
+     * 对应 0.36.2「加载态必须有出口，静默 return 会变成永久死锁」那次事故。
+     */
+    @Test
+    fun bootstrap_whenDictionaryFails_leavesLoadingStateAndShowsNotice() = runTest(dispatcher) {
+        val scheduleRepo = mockk<ScheduleRepository>(relaxed = true)
+        coEvery { scheduleRepo.periods() } returns emptyList()
+        coEvery { scheduleRepo.currentSemester() } returns null
+        coEvery { scheduleRepo.roomSnapshotSummary() } returns emptyList()
+        coEvery { scheduleRepo.cachedRoomSnapshotAnyCampus(any()) } returns null
+
+        val roomRepo = mockk<RoomRepository>(relaxed = true)
+        coEvery { roomRepo.campuses(any()) } throws RuntimeException("断网")
+
+        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo })
+        advanceUntilIdle()
+
+        // 关键断言：部署失败的路径也必须把 loading 收回来，否则刷新按钮会被守卫永久拦下。
+        assertFalse("字典失败后不应仍处于 loading", vm.state.value.loading)
+        // 没有快照时应当有明确错误文案，而不是白屏。
+        assertTrue("字典失败且无快照时应给出错误提示", !vm.state.value.error.isNullOrBlank())
+    }
+}

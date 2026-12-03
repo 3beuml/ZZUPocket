@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.data.prefs.UiPrefsStore
+import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergySample
 import com.zzupocket.app.domain.EnergyStats
@@ -58,11 +60,22 @@ data class UsageTrendBar(
 private const val TREND_DAYS = 7
 private val TREND_DAY_FMT = DateTimeFormatter.ofPattern("d", Locale.getDefault())
 
-class TodayViewModel : ViewModel() {
-
+/**
+ * 今天页。构造参数带默认值，`viewModel()` 照常可用；单测可传假实现。
+ *
+ * [uiPrefs] 用 `by lazy` 包一层：`init {}` 的协程会用到它，
+ * 而 Kotlin 的 `init` 先于构造参数赋值执行，直接读会编译报错。
+ *
+ * [auth]、[roomCatalog] 仍从 [AppGraph] 取：它们所在的包（`data.auth` / `data.room`）
+ * 不在 `tools/check-architecture.sh` 允许 ui 直接依赖的白名单里。
+ */
+class TodayViewModel(
+    private val repo: ElectricityRepository = AppGraph.electricityRepository,
+    uiPrefsProvider: () -> UiPrefsStore = { AppGraph.uiPrefsStore },
+) : ViewModel() {
+    private val uiPrefs: UiPrefsStore by lazy(uiPrefsProvider)
     private val auth = AppGraph.authRepository
-    private val repo = AppGraph.electricityRepository
-
+    private val roomCatalog = AppGraph.roomCatalog
     private val _state = MutableStateFlow(TodayUiState())
     val state: StateFlow<TodayUiState> = _state.asStateFlow()
 
@@ -101,7 +114,7 @@ class TodayViewModel : ViewModel() {
      * 所以断网也有东西看；采样越频繁越准。
      */
     private suspend fun loadTrend(lightRoom: String, acRoom: String) {
-        val prefs = AppGraph.uiPrefsStore.flow.first()
+        val prefs = uiPrefs.flow.first()
         val price = prefs.energyPricePerKwh.toDouble()
         if (lightRoom.isBlank() && acRoom.isBlank()) {
             _state.update { it.copy(trend = emptyList(), price = price) }
@@ -192,11 +205,11 @@ class TodayViewModel : ViewModel() {
      */
     private suspend fun roomLabel(lightRoom: String, acRoom: String): String {
         if (lightRoom.isBlank() && acRoom.isBlank()) return ""
-        val prefs = AppGraph.uiPrefsStore.flow.first()
+        val prefs = uiPrefs.flow.first()
         val picked = (prefs.lightRoomLabel ?: prefs.acRoomLabel).orEmpty()
         if (picked.isNotBlank()) return picked
         // 没选过房间也不给用户看内部代码：用房表反查出寝室号（柳20-101）
-        return AppGraph.roomCatalog.labelForRoom(lightRoom.ifBlank { acRoom })
+        return roomCatalog.labelForRoom(lightRoom.ifBlank { acRoom })
             ?: "照明 ${lightRoom.ifBlank { "未设置" }} / 空调 ${acRoom.ifBlank { "未设置" }}"
     }
 

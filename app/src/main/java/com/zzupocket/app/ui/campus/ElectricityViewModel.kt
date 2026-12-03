@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.data.prefs.UiPrefsStore
+import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergySample
@@ -160,10 +162,19 @@ data class ElectricityUiState(
         get() = selectedDay?.let { day -> series.firstOrNull { it.first == day }?.second }
 }
 
-class ElectricityViewModel : ViewModel() {
-
-    private val repo = AppGraph.electricityRepository
-    private val prefsStore = AppGraph.uiPrefsStore
+/**
+ * 电费页。构造参数带默认值，`viewModel()` 照常可用；单测可传假实现。
+ *
+ * [auth]、[roomCatalog] 仍从 [AppGraph] 取：它们所在的包（`data.auth` / `data.room`）
+ * 不在 `tools/check-architecture.sh` 允许 ui 直接依赖的白名单里，要注入得先在 domain
+ * 层定义接口，属于单独一批工作。
+ */
+class ElectricityViewModel(
+    private val repo: ElectricityRepository = AppGraph.electricityRepository,
+    private val prefsStore: UiPrefsStore = AppGraph.uiPrefsStore,
+) : ViewModel() {
+    private val auth = AppGraph.authRepository
+    private val roomCatalog = AppGraph.roomCatalog
 
     private val _state = MutableStateFlow(ElectricityUiState())
     val state: StateFlow<ElectricityUiState> = _state.asStateFlow()
@@ -177,7 +188,7 @@ class ElectricityViewModel : ViewModel() {
             val (light, ac) = repo.effectiveRooms()
             lightRoom = light
             acRoom = ac
-            _state.update { it.copy(loggedIn = AppGraph.authRepository.isLoggedIn()) }
+            _state.update { it.copy(loggedIn = auth.isLoggedIn()) }
             load()
             loadRoomCatalog()
             refresh()
@@ -187,7 +198,7 @@ class ElectricityViewModel : ViewModel() {
     /** 房间表是 assets 里的静态文件，读一次就够了；读不出来也不影响手动填 ID */
     private fun loadRoomCatalog() {
         viewModelScope.launch {
-            runCatching { AppGraph.roomCatalog.load() }
+            runCatching { roomCatalog.load() }
                 .onSuccess { catalog -> _state.update { it.copy(roomCatalog = catalog) } }
                 .onFailure { e ->
                     _state.update { it.copy(roomCatalogError = e.message ?: "读取失败") }
@@ -441,9 +452,9 @@ class ElectricityViewModel : ViewModel() {
             // 房间显示名：**按槽位各自算**。选择器/读取写下的名字优先（表里没有的楼栋只能靠它），
             // 没有就用内置房间表按这一路的房间 ID 反查（柳20-101），再没有就显示房间 ID。
             val lightLabel = prefs.lightRoomLabel?.takeIf { it.isNotBlank() }
-                ?: AppGraph.roomCatalog.labelForRoom(lightRoom).orEmpty()
+                ?: roomCatalog.labelForRoom(lightRoom).orEmpty()
             val acLabel = prefs.acRoomLabel?.takeIf { it.isNotBlank() }
-                ?: AppGraph.roomCatalog.labelForRoom(acRoom).orEmpty()
+                ?: roomCatalog.labelForRoom(acRoom).orEmpty()
 
             val since = EnergyStats.dayStart(
                 LocalDate.now().minusDays(WINDOW_DAYS.toLong()),

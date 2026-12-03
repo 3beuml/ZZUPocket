@@ -9,6 +9,7 @@ import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.prefs.UiPrefsStore
+import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
 import com.zzupocket.app.domain.GRAD_SEMESTER_ID
@@ -197,11 +198,23 @@ data class ConflictDetails(
         get() = block.sessions.none { it.source == SOURCE_GMS } || !block.scopeKey.isNullOrBlank()
 }
 
-class ScheduleViewModel : ViewModel() {
+/**
+ * 课表页的状态与业务逻辑。
+ *
+ * [repo] 与 [uiPrefs] 做成构造参数（带默认值），`viewModel()` 照常可用，单测可传假实现。
+ *
+ * [auth]、[gmsSource]、[gmsMapper] 仍从 [AppGraph] 取：它们所在的包
+ * （`data.auth` / `data.gms`）不在 `tools/check-architecture.sh` 允许 ui 直接依赖的白名单里，
+ * 要注入得先在 domain 层定义接口，属于单独一批工作。
+ */
+class ScheduleViewModel(
+    private val repo: ScheduleRepository = AppGraph.scheduleRepository,
+    private val uiPrefs: UiPrefsStore = AppGraph.uiPrefsStore,
+) : ViewModel() {
 
     private val auth = AppGraph.authRepository
-    private val repo = AppGraph.scheduleRepository
-    private val uiPrefs: UiPrefsStore = AppGraph.uiPrefsStore
+    private val gmsSource = AppGraph.gmsScheduleSource
+    private val gmsMapper = AppGraph.gmsScheduleMapper
 
     private val _state = MutableStateFlow(ScheduleUiState())
     val state: StateFlow<ScheduleUiState> = _state.asStateFlow()
@@ -212,8 +225,9 @@ class ScheduleViewModel : ViewModel() {
         viewModelScope.launch { bootstrap() }
         viewModelScope.launch { observeEnrollmentYear() }
         // 学籍判定：本科教务认不认这个账号。判为"非本科"就切到研究生视图。
+        // gmsSource 是 lazy 的，在协程里首次访问时参数已就绪。
         viewModelScope.launch {
-            if (detectGradMode() && AppGraph.gmsScheduleSource.hasSession()) {
+            if (detectGradMode() && gmsSource.hasSession()) {
                 loadGmsWeek()
             }
         }
@@ -245,7 +259,7 @@ class ScheduleViewModel : ViewModel() {
         val gradByEvidence = if (track == com.zzupocket.app.domain.AcademicTrack.NOT_UNDERGRAD) {
             true
         } else if (track == null || track == com.zzupocket.app.domain.AcademicTrack.UNKNOWN) {
-            val hasSession = runCatching { AppGraph.gmsScheduleSource.hasSession() }.getOrDefault(false)
+            val hasSession = runCatching { gmsSource.hasSession() }.getOrDefault(false)
             val hasCache = runCatching {
                 repo.cachedSessionCount(
                     SOURCE_GMS,
@@ -272,7 +286,7 @@ class ScheduleViewModel : ViewModel() {
     fun useGradSchedule() {
         gradProbed = true
         _state.update { it.copy(gradMode = true, error = null, gmsError = null) }
-        if (AppGraph.gmsScheduleSource.hasSession()) {
+        if (gmsSource.hasSession()) {
             loadGmsWeek(force = true)
         } else {
             openGmsLogin()
@@ -293,7 +307,7 @@ class ScheduleViewModel : ViewModel() {
                 android.webkit.CookieManager.getInstance()
                     .getCookie(GMS_COOKIE_URL)
             }.getOrNull()
-            val adopted = AppGraph.gmsScheduleSource.onWebViewLogin(cookie)
+            val adopted = gmsSource.onWebViewLogin(cookie)
             if (!adopted) {
                 _state.update {
                     it.copy(gmsBusy = false, gmsError = "没拿到研究生系统的登录会话 —— 可能还没登录成功")
@@ -349,7 +363,7 @@ class ScheduleViewModel : ViewModel() {
             .getOrDefault(emptyList())
         val choices = repo.conflictDisplayChoices(GRAD_SEMESTER_ID)
         val scope = repo.timetableScope(SOURCE_GMS, GRAD_SEMESTER_ID)
-        val periods = _state.value.periods.ifEmpty { AppGraph.gmsScheduleMapper.defaultPeriods() }
+        val periods = _state.value.periods.ifEmpty { gmsMapper.defaultPeriods() }
         val start = settings.weekOneStart
         val week = start?.let { WeekMath.weekIndexAt(it, today) }
             ?.coerceIn(weeks.firstOrNull() ?: 1, weeks.lastOrNull() ?: Int.MAX_VALUE)
@@ -419,7 +433,7 @@ class ScheduleViewModel : ViewModel() {
                 // 兜底超时：网络卡住时给一句人话，而不是让界面永远转圈
                 kotlinx.coroutines.withTimeout(GMS_TIMEOUT_MS) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val source = AppGraph.gmsScheduleSource
+                        val source = gmsSource
                         val terms = source.terms()
                         val term = terms.firstOrNull { it.selected } ?: terms.firstOrNull()
                             ?: throw AppError.Parse("研究生系统没有返回学期")
@@ -438,10 +452,10 @@ class ScheduleViewModel : ViewModel() {
                     return@onSuccess
                 }
                 val today = LocalDate.now()
-                val (guessedWeek, guessedUnique) = AppGraph.gmsScheduleMapper.currentWeekGuess(entries, current)
-                val periods = _state.value.periods.ifEmpty { AppGraph.gmsScheduleMapper.defaultPeriods() }
-                val sessions = AppGraph.gmsScheduleMapper.toSessions(entries, periods)
-                val courses = AppGraph.gmsScheduleMapper.toCourses(sessions)
+                val (guessedWeek, guessedUnique) = gmsMapper.currentWeekGuess(entries, current)
+                val periods = _state.value.periods.ifEmpty { gmsMapper.defaultPeriods() }
+                val sessions = gmsMapper.toSessions(entries, periods)
+                val courses = gmsMapper.toCourses(sessions)
                 val dataWeeks = entries.map { it.weekIndex }.distinct().sorted()
 
                 // 周次参数：已设置就用；没有就把"唯一解"的推断结果填进去（标记待确认，绝不当成事实）
@@ -461,7 +475,7 @@ class ScheduleViewModel : ViewModel() {
                         }
                     }
                 }
-                val semester = AppGraph.gmsScheduleMapper.toSemester(
+                val semester = gmsMapper.toSemester(
                     term = term,
                     entries = entries,
                     current = current,

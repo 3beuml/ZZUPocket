@@ -1,10 +1,12 @@
-﻿package com.zzupocket.app.ui.focus
+package com.zzupocket.app.ui.focus
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.domain.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
+import com.zzupocket.app.data.repo.FocusRepository
+import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
@@ -44,13 +46,17 @@ data class FocusUiState(
         get() = if (timer.idle) 0 else timer.snapshot.plannedSeconds
 }
 
-class FocusViewModel : ViewModel() {
-
-    private val engine: PomodoroEngine = AppGraph.pomodoroEngine
-    private val prefsStore: FocusPrefsStore = AppGraph.focusPrefsStore
-    private val repo = AppGraph.focusRepository
-    private val scheduleRepo = AppGraph.scheduleRepository
-
+/**
+ * 学习记录页。构造参数带默认值，`viewModel()` 照常可用；单测可传假实现。
+ *
+ * 同时依赖课表仓库：课名列表用作科目候选。
+ */
+class FocusViewModel(
+    private val engine: PomodoroEngine = AppGraph.pomodoroEngine,
+    private val prefsStore: FocusPrefsStore = AppGraph.focusPrefsStore,
+    private val repo: FocusRepository = AppGraph.focusRepository,
+    private val scheduleRepo: ScheduleRepository = AppGraph.scheduleRepository,
+) : ViewModel() {
     private val tagName = MutableStateFlow("")
     private val selectedTag = tagName.asStateFlow()
 

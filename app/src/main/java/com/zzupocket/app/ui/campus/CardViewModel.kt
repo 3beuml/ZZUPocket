@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.data.repo.CardRepository
 import com.zzupocket.app.domain.CardStats
 import com.zzupocket.app.domain.CardSummary
 import com.zzupocket.app.domain.CardTotals
@@ -121,9 +122,17 @@ data class CardUiState(
             .map { it.key }
 }
 
-class CardViewModel : ViewModel() {
+/**
+ * 校园卡页。构造参数带默认值，`viewModel()` 照常可用；单测可传假实现。
+ *
+ * [balanceStore] 仍从 [AppGraph] 取：`CardBalanceStore` 虽然在 `data.prefs`，
+ * 但 `tools/check-architecture.sh` 的白名单只放行 `*PrefsStore` 命名，故不注入。
+ */
+class CardViewModel(
+    private val repo: CardRepository = AppGraph.cardRepository,
+) : ViewModel() {
 
-    private val repo = AppGraph.cardRepository
+    private val balanceStore = AppGraph.cardBalanceStore
 
     private val _state = MutableStateFlow(CardUiState())
     val state: StateFlow<CardUiState> = _state.asStateFlow()
@@ -152,7 +161,7 @@ class CardViewModel : ViewModel() {
                 val at = System.currentTimeMillis()
                 _state.update { it.copy(balance = value, balanceAt = at) }
                 // 存一份给桌面组件用：组件不能联网，余额又只能联网查，只能读这份缓存
-                runCatching { AppGraph.cardBalanceStore.save(value, at) }
+                runCatching { balanceStore.save(value, at) }
             }
             .onFailure { if (error == null) error = it.toUserMessage() }
         reloadFromDb()

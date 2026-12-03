@@ -78,6 +78,15 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests {
+            // 纯 JVM 单测里 android.util.Log 等桩方法默认抛 "Stub!"，
+            // 会把「测 ViewModel」这条路的每一行 Log.i 都变成异常。
+            // 打开后桩方法返回默认值（Log.i 返回 0），ViewModel 单测才能跑。
+            isReturnDefaultValues = true
+        }
+    }
+
     packaging {
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
@@ -142,6 +151,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // ViewModel 单测需要替身：仓库类都是 final class，靠 mockk 的 inline mock 才能替身。
+    testImplementation(libs.mockk)
 
     // 真机自检（androidTest）：像"图书馆会话/记录接口"这类要看设备上的真实登录态与真实
     // 响应的验证，用 instrumentation 比 adb 盲点 UI 可靠得多 —— 依赖直接写死三个，

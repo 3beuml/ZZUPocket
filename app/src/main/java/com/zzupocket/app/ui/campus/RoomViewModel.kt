@@ -1,10 +1,12 @@
-﻿package com.zzupocket.app.ui.campus
+package com.zzupocket.app.ui.campus
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.data.repo.RoomRepository
+import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Building
 import com.zzupocket.app.domain.Campus
 import com.zzupocket.app.domain.Period
@@ -103,11 +105,19 @@ data class RoomUiState(
         }
 }
 
-class RoomViewModel : ViewModel() {
-
-    private val repo = AppGraph.roomRepository
-    private val scheduleRepo = AppGraph.scheduleRepository
-
+/**
+ * 空教室页。构造参数带默认值，`viewModel()` 照常可用；单测可传假实现。
+ *
+ * 这里同时依赖教室仓库与课表仓库：节次表和学期边界都来自课表侧。
+ *
+ * [scheduleRepo] 用 `by lazy` 包一层：`init {}` 的协程会用到它，
+ * 而 Kotlin 的 `init` 先于构造参数赋值执行，直接读会编译报错。
+ */
+class RoomViewModel(
+    private val repo: RoomRepository = AppGraph.roomRepository,
+    scheduleRepoProvider: () -> ScheduleRepository = { AppGraph.scheduleRepository },
+) : ViewModel() {
+    private val scheduleRepo: ScheduleRepository by lazy(scheduleRepoProvider)
     private val _state = MutableStateFlow(RoomUiState())
     val state: StateFlow<RoomUiState> = _state.asStateFlow()
 
@@ -220,8 +230,8 @@ class RoomViewModel : ViewModel() {
             // 先精确匹配当前校区；campusId 未知（boot 未完成）才退「该日期最近抓取的任意校区」
             // ——切校区离线时 campusId 已知，退到别的校区的快照会张冠李戴
             s.campusId?.let {
-                AppGraph.scheduleRepository.cachedRoomSnapshot(s.date.toString(), it)
-            } ?: AppGraph.scheduleRepository.cachedRoomSnapshotAnyCampus(s.date.toString())
+                scheduleRepo.cachedRoomSnapshot(s.date.toString(), it)
+            } ?: scheduleRepo.cachedRoomSnapshotAnyCampus(s.date.toString())
         }.getOrNull() ?: return false
         if (snap.rows.isEmpty()) return false
         val units = s.periods.map { it.startTime to it.endTime }
@@ -308,7 +318,7 @@ class RoomViewModel : ViewModel() {
             // 直接回答"存没存、存了哪几天"（2026-11-15 用户反馈的黑盒问题）。
             val localDays = runCatching {
                 val today = java.time.LocalDate.now()
-                AppGraph.scheduleRepository.roomSnapshotSummary()
+                scheduleRepo.roomSnapshotSummary()
                     .sortedBy { it.date }
                     .joinToString("、") { s ->
                         val d = java.time.LocalDate.parse(s.date)
@@ -361,7 +371,7 @@ class RoomViewModel : ViewModel() {
     private suspend fun renderCachedSnapshot(): Boolean {
         val s = _state.value
         val snap = runCatching {
-            AppGraph.scheduleRepository.cachedRoomSnapshotAnyCampus(s.date.toString())
+            scheduleRepo.cachedRoomSnapshotAnyCampus(s.date.toString())
         }.getOrNull() ?: return false
         if (snap.rows.isEmpty()) return false
         val units = s.periods.map { it.startTime to it.endTime }
@@ -484,7 +494,7 @@ class RoomViewModel : ViewModel() {
         // 的分批管线。筛选态永不落库（快照语义 = 该日期+校区的全量占用）。
         if (shouldSaveSnapshotOnBrowse(s.selectedBuildings.isEmpty(), currentPage, totalPages)) {
             runCatching {
-                AppGraph.scheduleRepository.saveRoomSnapshot(
+                scheduleRepo.saveRoomSnapshot(
                     date = s.date.toString(),
                     campusId = campusId,
                     rows = allRawRows,
@@ -819,7 +829,7 @@ class RoomViewModel : ViewModel() {
     fun closeFilter() = _state.update { it.copy(showFilter = false) }
 
     private suspend fun refreshLocalSnapshots() {
-        val list = runCatching { AppGraph.scheduleRepository.roomSnapshotSummary() }
+        val list = runCatching { scheduleRepo.roomSnapshotSummary() }
             .getOrDefault(emptyList())
         _state.update { it.copy(localSnapshots = list) }
     }

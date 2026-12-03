@@ -3,6 +3,7 @@ package com.zzupocket.app.ui.login
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.data.prefs.LoginPrefsStore
 import com.zzupocket.app.domain.LoginStep
 import com.zzupocket.app.domain.MfaChallenge
 import com.zzupocket.app.core.LoginInput
@@ -36,10 +37,18 @@ data class LoginUiState(
     val resendCooldownSec: Int = 0,
 )
 
-class LoginViewModel : ViewModel() {
-
+/**
+ * 登录页。构造参数带默认值，`viewModel()` 照常可用；单测可传假实现。
+ *
+ * 短信冷却跨进程重建保留，靠 [loginPrefs] 里的最后发送时间。
+ *
+ * [auth] 仍从 [AppGraph] 取：`data.auth` 不在 `tools/check-architecture.sh`
+ * 允许 ui 直接依赖的白名单里，要注入得先在 domain 层定义接口。
+ */
+class LoginViewModel(
+    private val loginPrefs: LoginPrefsStore = AppGraph.loginPrefsStore,
+) : ViewModel() {
     private val auth = AppGraph.authRepository
-
     private val _state = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
@@ -48,9 +57,6 @@ class LoginViewModel : ViewModel() {
     private var pendingAccount: String = ""
     private var pendingPassword: String = ""
     private var cooldownJob: Job? = null
-
-    /** 发码时刻存在本地，这样退出登录页再进来倒计时是"接着算"而不是重新开始 */
-    private val loginPrefs = AppGraph.loginPrefsStore
 
     init {
         // 把上一次的冷却接回来。
