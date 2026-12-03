@@ -84,6 +84,7 @@ import com.zzupocket.app.ui.news.NewsAiDetailSheet
 import com.zzupocket.app.ui.news.NewsDetailScreen
 import com.zzupocket.app.ui.news.NewsScreen
 import com.zzupocket.app.ui.news.NewsViewModel
+import com.zzupocket.app.ui.news.canOpenAiDetail
 import com.zzupocket.app.ui.about.AboutScreen
 import com.zzupocket.app.ui.settings.AiProviderScreen
 import com.zzupocket.app.ui.settings.ClassReminderSettingsScreen
@@ -685,7 +686,11 @@ private fun NewsRadarHost(
             aiConfigured = aiConfigured,
             onAiOverview = { vm.openAiOverview() },
             onRegenerateAiOverview = { vm.generateAiOverview() },
-            onOpenAiSettings = onOpenAiProvider,
+            onOpenAiSettings = {
+                // 先收起速览并取消请求；配置成功返回后再打开时状态是干净的。
+                vm.dismissAiOverview()
+                onOpenAiProvider()
+            },
             onDismissAiOverview = vm::dismissAiOverview,
             modifier = if (detailArticle != null) {
                 Modifier.clearAndSetSemantics { }
@@ -743,9 +748,13 @@ private fun NewsRadarHost(
                     error = detailError,
                     aiLoading = ai?.loading == true,
                     onOpenAi = {
-                        detailAiSheetOpen = true
-                        // 有缓存且 sourceKey 未变时 VM 会直接复用；正文/模型变了才重新请求。
-                        if (aiConfigured) vm.generateAiDetail(article)
+                        // 正文仍为空且正在加载时，按钮是禁用的；这里再兜一层，
+                        // 避免状态竞态下 VM 用列表导语生成残稿。
+                        if (canOpenAiDetail(detailLoading, article.body)) {
+                            detailAiSheetOpen = true
+                            // 有缓存且 sourceKey 未变时 VM 会直接复用；正文/模型变了才重新请求。
+                            if (aiConfigured) vm.generateAiDetail(article)
+                        }
                     },
                     onRetryDetail = { detailReloadKey++ },
                     onBack = {

@@ -60,6 +60,15 @@ import kotlinx.coroutines.delay
 
 private const val SLOW_HINT_MS = 4_000L
 
+/**
+ * 正文还没到（loading 且 body 为空）时不能生成摘要。
+ *
+ * 此时 VM 只能拿列表里约 180 字的导语兜底，甚至把「正文为空」误报给用户；
+ * 等正文加载完成再放开按钮。
+ */
+internal fun canOpenAiDetail(loading: Boolean, body: String): Boolean =
+    !(loading && body.isBlank())
+
 /** 正文由主 agent 更新到 article.body；加载失败时保留已有正文。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,7 +140,10 @@ fun NewsDetailScreen(
                 ) {
                     Text("打开官网原文")
                 }
-                OutlinedButton(onClick = onOpenAi) {
+                OutlinedButton(
+                    onClick = onOpenAi,
+                    enabled = canOpenAiDetail(loading, article.body),
+                ) {
                     if (aiLoading) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
@@ -144,6 +156,13 @@ fun NewsDetailScreen(
                     Spacer(Modifier.width(6.dp))
                     Text("AI 提炼")
                 }
+            }
+            if (loading && article.body.isBlank()) {
+                Text(
+                    text = "正文加载中，完成后才能生成 AI 提炼",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             AnimatedVisibility(
