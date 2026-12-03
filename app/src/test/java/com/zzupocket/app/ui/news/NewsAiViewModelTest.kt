@@ -10,8 +10,10 @@ import com.zzupocket.app.data.ai.AiSummaryService
 import com.zzupocket.app.data.news.NewsAiDetailCacheEntry
 import com.zzupocket.app.data.news.NewsAiOverviewCache
 import com.zzupocket.app.data.news.aiDetailSourceKey
+import com.zzupocket.app.data.news.overviewFilterKey
 import com.zzupocket.app.data.prefs.NewsPrefsStore
 import com.zzupocket.app.domain.news.NewsArticle
+import com.zzupocket.app.domain.news.NewsFeedFilter
 import com.zzupocket.app.domain.news.NewsSection
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -128,6 +130,29 @@ class NewsAiViewModelTest {
     }
 
     @Test
+    fun `正文与导语都为空时不发请求`() = runBlocking {
+        val service = FakeAiService()
+        val vm = newViewModel(service)
+
+        vm.generateAiDetail(article("empty").copy(excerpt = ""))
+
+        withTimeout(5_000) {
+            vm.aiDetails.first { it["empty"]?.error != null }
+        }
+        assertEquals(0, service.summarizeCalls.get())
+        assertTrue(
+            vm.aiDetails.value.getValue("empty").error.orEmpty().contains("正文为空"),
+        )
+    }
+
+    @Test
+    fun `正文加载中禁用 AI 提炼入口`() {
+        assertFalse(canOpenAiDetail(loading = true, body = ""))
+        assertTrue(canOpenAiDetail(loading = true, body = "完整正文"))
+        assertTrue(canOpenAiDetail(loading = false, body = ""))
+    }
+
+    @Test
     fun `速览关闭保留结果重开不请求并计算新增条数`() = runBlocking {
         val at = System.currentTimeMillis() - 5 * 60_000L
         store.putAiOverview(
@@ -193,6 +218,38 @@ class NewsAiViewModelTest {
     }
 
     @Test
+    fun `筛选变化后旧速览标记 stale 且不自动请求`() = runBlocking {
+        val oldFilterKey = overviewFilterKey(NewsFeedFilter(onlyFollowed = true))
+        store.putAiOverview(
+            NewsAiOverviewCache(
+                text = "旧筛选的速览",
+                model = config.effectiveModel,
+                at = 1_700_000_000_000L,
+                topIds = listOf("1"),
+                feedIds = listOf("1"),
+                filterKey = oldFilterKey,
+            ),
+        )
+        val service = FakeAiService()
+        val articles = listOf(article("1"))
+        val vm = newViewModel(service) { articles }
+        awaitAiOverview(vm, "旧筛选的速览")
+        val currentKey = overviewFilterKey(NewsFeedFilter())
+        assertTrue(isOverviewFilterStale(vm.aiOverview.value, currentKey))
+
+        // 旧正文仍展示；打开弹层不自动重新请求。
+        vm.openAiOverview()
+        assertEquals(0, service.overviewCalls.get())
+        assertEquals("旧筛选的速览", vm.aiOverview.value.text)
+
+        // 手动更新后写入当前签名，stale 归零。
+        vm.generateAiOverview()
+        awaitAiOverview(vm, "速览#1")
+        assertEquals(currentKey, vm.aiOverview.value.filterKey)
+        assertFalse(isOverviewFilterStale(vm.aiOverview.value, currentKey))
+    }
+
+    @Test
     fun `打开速览期间列表从 A 变成 A+B 时用最新列表生成`() = runBlocking {
         val gate = GatedDataStore()
         val gatedStore = NewsPrefsStore(gate, json)
@@ -231,6 +288,168 @@ class NewsAiViewModelTest {
         vm.dismissAiOverview()
         vm.openAiOverview()
         assertEquals(1, service.overviewCalls.get())
+    }
+
+    @Test
+    fun `冷启动详情缓存未读完时不发请求`() = runBlocking {
+        val gate = GatedDataStore()
+        val gatedStore = NewsPrefsStore(gate, json)
+        val body = "完整的正文。"
+        gatedStore.putAiDetail(
+            "article-1",
+            NewsAiDetailCacheEntry(
+                sourceKey = aiDetailSourceKey(config, body),
+                text = "磁盘里的摘要",
+                model = config.effectiveModel,
+                at = 1_000L,
+            ),
+        )
+        val service = FakeAiService()
+        val vm = NewsViewModel(
+            prefs = gatedStore,
+            aiConfig = MutableStateFlow(config),
+            aiClient = service,
+            startFeed = false,
+            articlesOverride = { listOf(article("article-1", body)) },
+        )
+
+        vm.generateAiDetail(article("article-1", body))
+        // 缓存还没读完，先不请求。
+        assertEquals(0, service.summarizeCalls.get())
+
+        gate.release()
+        awaitAiDetail(vm, "article-1", "磁盘里的摘要")
+        assertEquals(0, service.summarizeCalls.get())
+    }
+
+    @Test
+    fun `冷启动手动更新速览等缓存读完再请求`() = runBlocking {
+        val gate = GatedDataStore()
+        val gatedStore = NewsPrefsStore(gate, json)
+        gatedStore.putAiOverview(
+            NewsAiOverviewCache(
+                text = "磁盘里的速览",
+                model = config.effectiveModel,
+                at = 1_700_000_000_000L,
+                feedIds = listOf("1"),
+                filterKey = overviewFilterKey(NewsFeedFilter()),
+            ),
+        )
+        val service = FakeAiService()
+        val vm = NewsViewModel(
+            prefs = gatedStore,
+            aiConfig = MutableStateFlow(config),
+            aiClient = service,
+            startFeed = false,
+            articlesOverride = { listOf(article("1")) },
+        )
+
+        vm.generateAiOverview()
+        assertEquals(0, service.overviewCalls.get())
+
+        gate.release()
+        awaitAiOverview(vm, "速览#1")
+        assertEquals(1, service.overviewCalls.get())
+    }
+
+    @Test
+    fun `详情失败保留旧摘要模型来源 重新打开清掉错误`() = runBlocking {
+        val body = "完整正文。"
+        val sourceKey = aiDetailSourceKey(config, body)
+        store.putAiDetail(
+            "article-1",
+            NewsAiDetailCacheEntry(
+                sourceKey = sourceKey,
+                text = "旧摘要",
+                model = "old-model",
+                at = 1_000L,
+            ),
+        )
+        val service = FakeAiService(failSummarize = true)
+        val vm = newViewModel(service)
+        awaitAiDetail(vm, "article-1", "旧摘要")
+
+        vm.generateAiDetail(article("article-1", body), force = true)
+
+        withTimeout(5_000) {
+            vm.aiDetails.first { it["article-1"]?.error != null }
+        }
+        val failed = vm.aiDetails.value.getValue("article-1")
+        assertEquals("旧摘要", failed.text)
+        assertEquals("old-model", failed.model)
+        assertEquals(sourceKey, failed.sourceKey)
+        assertEquals(1_000L, failed.at)
+        assertEquals(1, service.summarizeCalls.get())
+
+        // 重新打开命中缓存：错误只属于上一次失败，不能永久粘住。
+        vm.generateAiDetail(article("article-1", body))
+        withTimeout(5_000) {
+            vm.aiDetails.first { entry ->
+                entry["article-1"]?.error == null && entry["article-1"]?.loading == false
+            }
+        }
+        assertEquals("旧摘要", vm.aiDetails.value.getValue("article-1").text)
+        assertEquals(1, service.summarizeCalls.get())
+    }
+
+    @Test
+    fun `换模型生成失败时旧摘要不会被标成新模型`() = runBlocking {
+        val body = "完整正文。"
+        val oldConfig = config.copy(model = "old-model")
+        val oldSourceKey = aiDetailSourceKey(oldConfig, body)
+        store.putAiDetail(
+            "article-1",
+            NewsAiDetailCacheEntry(
+                sourceKey = oldSourceKey,
+                text = "旧模型摘要",
+                model = "old-model",
+                at = 1_000L,
+            ),
+        )
+        val service = FakeAiService(failSummarize = true)
+        val vm = NewsViewModel(
+            prefs = store,
+            aiConfig = MutableStateFlow(config.copy(model = "new-model")),
+            aiClient = service,
+            startFeed = false,
+            articlesOverride = { listOf(article("article-1", body)) },
+        )
+        awaitAiDetail(vm, "article-1", "旧模型摘要")
+
+        vm.generateAiDetail(article("article-1", body), force = true)
+
+        withTimeout(5_000) {
+            vm.aiDetails.first { it["article-1"]?.error != null }
+        }
+        val failed = vm.aiDetails.value.getValue("article-1")
+        assertEquals("旧模型摘要", failed.text)
+        assertEquals("old-model", failed.model)
+        assertEquals(oldSourceKey, failed.sourceKey)
+    }
+
+    @Test
+    fun `配置成功后清掉速览的未配置提示`() = runBlocking {
+        val aiConfig = MutableStateFlow(AiProviderConfig())
+        val service = FakeAiService()
+        val vm = NewsViewModel(
+            prefs = store,
+            aiConfig = aiConfig,
+            aiClient = service,
+            startFeed = false,
+            articlesOverride = { listOf(article("1")) },
+        )
+
+        vm.openAiOverview()
+        withTimeout(5_000) {
+            vm.aiOverview.first { it.error == AI_NOT_CONFIGURED }
+        }
+        assertEquals(0, service.overviewCalls.get())
+
+        aiConfig.value = config
+        withTimeout(5_000) {
+            vm.aiOverview.first { it.error == null }
+        }
+        assertEquals(0, service.overviewCalls.get())
     }
 
     private fun newViewModel(
@@ -289,7 +508,9 @@ class NewsAiViewModelTest {
         }
     }
 
-    private class FakeAiService : AiSummaryService {
+    private class FakeAiService(
+        private val failSummarize: Boolean = false,
+    ) : AiSummaryService {
         val summarizeCalls = AtomicInteger()
         val overviewCalls = AtomicInteger()
 
@@ -299,11 +520,18 @@ class NewsAiViewModelTest {
             body: String,
             publisher: String,
             publishedAt: String,
-        ): String = "摘要#${summarizeCalls.incrementAndGet()}"
+        ): String {
+            summarizeCalls.incrementAndGet()
+            if (failSummarize) throw IllegalStateException("网络断开")
+            return "摘要#${summarizeCalls.get()}"
+        }
 
         override suspend fun overview(
             config: AiProviderConfig,
             articles: List<AiPrompts.OverviewItem>,
-        ): String = "速览#${overviewCalls.incrementAndGet()}"
+        ): String {
+            overviewCalls.incrementAndGet()
+            return "速览#${overviewCalls.get()}"
+        }
     }
 }

@@ -1,7 +1,11 @@
 package com.zzupocket.app.data.news
 
 import com.zzupocket.app.domain.news.NewsArticle
+import com.zzupocket.app.domain.news.NewsFeedFilter
 import com.zzupocket.app.domain.news.NewsSection
+import com.zzupocket.app.domain.news.NewsSortMode
+import com.zzupocket.app.domain.news.NewsTopic
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,6 +112,40 @@ class NewsAiCacheTest {
 
         assertEquals(0, overviewNewCount(feedIds, articles))
         assertEquals(MAX_AI_OVERVIEW_FEED_IDS, overviewNewCount(emptyList(), articles))
+    }
+
+    @Test
+    fun `速览筛选签名稳定且能区分条件`() {
+        val a = NewsFeedFilter(
+            topics = linkedSetOf(NewsTopic.COMPETITION, NewsTopic.FUNDING),
+            onlyFollowed = true,
+            sortMode = NewsSortMode.RELEVANCE,
+        )
+        val b = NewsFeedFilter(
+            topics = linkedSetOf(NewsTopic.FUNDING, NewsTopic.COMPETITION),
+            onlyFollowed = true,
+            sortMode = NewsSortMode.RELEVANCE,
+        )
+
+        assertEquals(overviewFilterKey(a), overviewFilterKey(b))
+        assertNotEquals(overviewFilterKey(a), overviewFilterKey(a.copy(topics = setOf(NewsTopic.COMPETITION))))
+        assertNotEquals(overviewFilterKey(a), overviewFilterKey(a.copy(onlyFollowed = false)))
+        assertNotEquals(overviewFilterKey(a), overviewFilterKey(a.copy(sortMode = NewsSortMode.DATE)))
+        // 没有关注主题时「关注优先」没有实际效果，与默认签名一致。
+        assertEquals(
+            overviewFilterKey(NewsFeedFilter()),
+            overviewFilterKey(NewsFeedFilter(sortMode = NewsSortMode.RELEVANCE)),
+        )
+    }
+
+    @Test
+    fun `旧速览 JSON 没有 filterKey 时默认空串`() {
+        val raw = """{"text":"旧速览","model":"m","at":1000,"topIds":["1"],"feedIds":["1"]}"""
+
+        val decoded = json.decodeFromString<NewsAiOverviewCache>(raw)
+
+        assertEquals("", decoded.filterKey)
+        assertEquals("旧速览", decoded.text)
     }
 
     private fun article(id: String) = NewsArticle(
