@@ -1,0 +1,88 @@
+package com.zzupocket.app.data.news
+
+import com.zzupocket.app.data.ai.AiProviderConfig
+import com.zzupocket.app.domain.news.NewsArticle
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** 详情页摘要缓存条目；[sourceKey] 变了就说明正文或模型已变化，不能复用。 */
+@Serializable
+data class NewsAiDetailCacheEntry(
+    val sourceKey: String,
+    val text: String,
+    val model: String,
+    val at: Long,
+)
+
+/**
+ * 速览缓存。
+ *
+ * [topIds] 是喂给模型的前 5 条，[feedIds] 是生成时的整份筛选列表，
+ * 用来算「还有 N 条更新」。
+ */
+@Serializable
+data class NewsAiOverviewCache(
+    val text: String,
+    val model: String,
+    val at: Long,
+    val topIds: List<String> = emptyList(),
+    val feedIds: List<String> = emptyList(),
+)
+
+/** 详情摘要最多留 30 条，超出按生成时间淘汰最旧。 */
+const val MAX_AI_DETAIL_CACHE = 30
+
+/** 速览记录生成时的筛选列表，最多 300 条，保留最新（列表本身已按时间排序）。 */
+const val MAX_AI_OVERVIEW_FEED_IDS = 300
+
+/** 地址 + 模型 + 正文指纹；任一变化都不能复用旧摘要。 */
+fun aiDetailSourceKey(baseUrl: String, model: String, body: String): String =
+    "$baseUrl|$model|${body.hashCode()}"
+
+fun aiDetailSourceKey(config: AiProviderConfig, body: String): String =
+    aiDetailSourceKey(config.effectiveBaseUrl, config.effectiveModel, body)
+
+internal fun encodeDetailCache(
+    json: Json,
+    cache: Map<String, NewsAiDetailCacheEntry>,
+): String = json.encodeToString(cache)
+
+internal fun decodeDetailCache(
+    json: Json,
+    raw: String?,
+): Map<String, NewsAiDetailCacheEntry> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    return runCatching {
+        json.decodeFromString<Map<String, NewsAiDetailCacheEntry>>(raw)
+    }.getOrDefault(emptyMap())
+}
+
+/** 写入一条详情缓存并裁到上限；同 id 覆盖，淘汰按 at 最旧。 */
+internal fun mergeDetailCache(
+    current: Map<String, NewsAiDetailCacheEntry>,
+    id: String,
+    entry: NewsAiDetailCacheEntry,
+    limit: Int = MAX_AI_DETAIL_CACHE,
+): Map<String, NewsAiDetailCacheEntry> {
+    val next = LinkedHashMap(current)
+    next[id] = entry
+    if (next.size <= limit) return next
+    return next.entries
+        .sortedByDescending { it.value.at }
+        .take(limit)
+        .associateTo(LinkedHashMap()) { it.key to it.value }
+}
+
+/** 列表 id 去重后保留前 [limit] 条（调用方已按时间倒序）。 */
+internal fun trimFeedIds(
+    ids: List<String>,
+    limit: Int = MAX_AI_OVERVIEW_FEED_IDS,
+): List<String> = ids.asSequence().filter { it.isNotBlank() }.distinct().take(limit).toList()
+
+/** 当前筛选列表里不在速览缓存 feedIds 里的条数。 */
+fun overviewNewCount(feedIds: List<String>, articles: List<NewsArticle>): Int {
+    if (feedIds.isEmpty()) return articles.size
+    val seen = feedIds.toHashSet()
+    return articles.count { it.id !in seen }
+}

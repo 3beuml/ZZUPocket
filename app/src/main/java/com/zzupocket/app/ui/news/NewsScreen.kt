@@ -105,7 +105,11 @@ fun NewsScreen(
     onResetFilters: () -> Unit = {},
     onClearFilters: () -> Unit = {},
     aiOverview: NewsAiOverviewUi = NewsAiOverviewUi(),
+    aiOverviewOpen: Boolean = false,
+    aiConfigured: Boolean = false,
     onAiOverview: () -> Unit = {},
+    onRegenerateAiOverview: () -> Unit = {},
+    onOpenAiSettings: () -> Unit = {},
     onDismissAiOverview: () -> Unit = {},
     isTab: Boolean = false,
     modifier: Modifier = Modifier,
@@ -306,60 +310,15 @@ fun NewsScreen(
         )
     }
 
-    if (aiOverview.loading || aiOverview.text != null || aiOverview.error != null) {
-        ModalBottomSheet(onDismissRequest = onDismissAiOverview) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("AI 速览", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.weight(1f))
-                    if (aiOverview.model.isNotBlank()) {
-                        Text(
-                            aiOverview.model,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                when {
-                    aiOverview.loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("正在生成…", style = MaterialTheme.typography.bodySmall)
-                    }
-
-                    aiOverview.error != null -> {
-                        Text(
-                            aiOverview.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        TextButton(onClick = onAiOverview) { Text("重试") }
-                    }
-
-                    else -> MarkdownText(
-                        markdown = aiOverview.text.orEmpty(),
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                Text(
-                    "由 ${aiOverview.model.ifBlank { "AI" }} 生成，可能有误；以官网原文为准。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+    if (aiOverviewOpen) {
+        NewsAiOverviewSheet(
+            overview = aiOverview,
+            articles = state.articles,
+            configured = aiConfigured,
+            onRegenerate = onRegenerateAiOverview,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = onDismissAiOverview,
+        )
     }
 }
 

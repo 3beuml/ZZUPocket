@@ -1,0 +1,111 @@
+package com.zzupocket.app.data.news
+
+import com.zzupocket.app.domain.news.NewsArticle
+import com.zzupocket.app.domain.news.NewsSection
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** AI 摘要/速览缓存的 JSON 往返、容量淘汰与失效判定。 */
+class NewsAiCacheTest {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    @Test
+    fun `详情缓存 JSON 往返保留全部字段`() {
+        val original = mapOf(
+            "a" to NewsAiDetailCacheEntry("src-a", "摘要 A", "deepseek-chat", 1_000L),
+            "b" to NewsAiDetailCacheEntry("src-b", "摘要 B", "deepseek-reasoner", 2_000L),
+        )
+
+        val decoded = decodeDetailCache(json, encodeDetailCache(json, original))
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `损坏的缓存 JSON 回退为空而不是崩溃`() {
+        assertEquals(emptyMap<String, NewsAiDetailCacheEntry>(), decodeDetailCache(json, "{not-json"))
+        assertEquals(emptyMap<String, NewsAiDetailCacheEntry>(), decodeDetailCache(json, null))
+    }
+
+    @Test
+    fun `详情缓存超过上限淘汰最旧`() {
+        var cache = emptyMap<String, NewsAiDetailCacheEntry>()
+        (1..35).forEach { index ->
+            cache = mergeDetailCache(
+                current = cache,
+                id = "id$index",
+                entry = NewsAiDetailCacheEntry("src", "摘要 $index", "m", index.toLong()),
+            )
+        }
+
+        assertEquals(MAX_AI_DETAIL_CACHE, cache.size)
+        assertFalse(cache.containsKey("id1"))
+        assertFalse(cache.containsKey("id5"))
+        assertTrue(cache.containsKey("id6"))
+        assertTrue(cache.containsKey("id35"))
+    }
+
+    @Test
+    fun `同 id 重写只保留最新条目`() {
+        var cache = mergeDetailCache(
+            emptyMap(),
+            "same",
+            NewsAiDetailCacheEntry("old", "旧", "m", 1L),
+        )
+        cache = mergeDetailCache(
+            cache,
+            "same",
+            NewsAiDetailCacheEntry("new", "新", "m", 2L),
+        )
+
+        assertEquals(1, cache.size)
+        assertEquals("new", cache.getValue("same").sourceKey)
+        assertEquals("新", cache.getValue("same").text)
+    }
+
+    @Test
+    fun `sourceKey 随正文模型或地址变化而失效`() {
+        val base = aiDetailSourceKey("https://api.deepseek.com", "deepseek-chat", "同一篇正文")
+
+        assertEquals(base, aiDetailSourceKey("https://api.deepseek.com", "deepseek-chat", "同一篇正文"))
+        assertNotEquals(base, aiDetailSourceKey("https://api.deepseek.com", "deepseek-chat", "正文改了"))
+        assertNotEquals(base, aiDetailSourceKey("https://api.deepseek.com", "deepseek-reasoner", "同一篇正文"))
+        assertNotEquals(base, aiDetailSourceKey("https://example.com", "deepseek-chat", "同一篇正文"))
+    }
+
+    @Test
+    fun `feedIds 去重并保留最新 300 条`() {
+        val ids = (1..305).map { "id$it" } + listOf("id1", "id2", "")
+
+        val trimmed = trimFeedIds(ids)
+
+        assertEquals(MAX_AI_OVERVIEW_FEED_IDS, trimmed.size)
+        assertEquals("id1", trimmed.first())
+        assertEquals("id300", trimmed.last())
+    }
+
+    @Test
+    fun `新增条数只统计不在缓存 feedIds 里的资讯`() {
+        val articles = listOf(article("1"), article("2"), article("3"), article("4"))
+
+        assertEquals(2, overviewNewCount(listOf("1", "2", "9"), articles))
+        assertEquals(0, overviewNewCount(listOf("1", "2", "3", "4"), articles))
+        assertEquals(4, overviewNewCount(emptyList(), articles))
+    }
+
+    private fun article(id: String) = NewsArticle(
+        id = id,
+        title = "标题 $id",
+        url = "https://example.com/$id",
+        publishedAt = "2026-12-01",
+        section = NewsSection.NOTICE,
+    )
+}

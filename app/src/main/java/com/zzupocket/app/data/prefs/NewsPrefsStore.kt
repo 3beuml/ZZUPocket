@@ -8,23 +8,37 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.zzupocket.app.data.news.NewsAiDetailCacheEntry
+import com.zzupocket.app.data.news.NewsAiOverviewCache
+import com.zzupocket.app.data.news.decodeDetailCache
+import com.zzupocket.app.data.news.encodeDetailCache
+import com.zzupocket.app.data.news.mergeDetailCache
+import com.zzupocket.app.data.news.trimFeedIds
 import com.zzupocket.app.domain.news.NewsFeedFilter
 import com.zzupocket.app.domain.news.NewsSortMode
 import com.zzupocket.app.domain.news.NewsTopic
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.newsDataStore by preferencesDataStore(name = "news_prefs")
 
 /** 仅存用户主动选择的主题与排序方式，不读取、不上传任何校园账号信息。 */
-class NewsPrefsStore internal constructor(private val dataStore: DataStore<Preferences>) {
-    constructor(context: Context) : this(context.newsDataStore)
+class NewsPrefsStore internal constructor(
+    private val dataStore: DataStore<Preferences>,
+    private val json: Json,
+) {
+    constructor(context: Context, json: Json) : this(context.newsDataStore, json)
 
     private val interestsKey = stringPreferencesKey("interests")
     private val topicsKey = stringPreferencesKey("followed_topics")
     private val onlyFollowedKey = booleanPreferencesKey("only_followed")
     private val sortModeKey = stringPreferencesKey("sort_mode")
     private val aiGuideShownKey = booleanPreferencesKey("ai_guide_shown")
+    private val aiDetailCacheKey = stringPreferencesKey("ai_detail_cache")
+    private val aiOverviewCacheKey = stringPreferencesKey("ai_overview_cache")
 
     val filter: Flow<NewsFeedFilter> = dataStore.data.map {
         readFilter(it, interestsKey, topicsKey, onlyFollowedKey, sortModeKey)
@@ -32,6 +46,32 @@ class NewsPrefsStore internal constructor(private val dataStore: DataStore<Prefe
 
     /** 未配置 AI 时，详情页的配置引导是否已经展示过；默认 false。 */
     val aiGuideShown: Flow<Boolean> = dataStore.data.map { it[aiGuideShownKey] == true }
+
+    /** 详情页摘要缓存：articleId -> {sourceKey, text, model, at}，最多 30 条。 */
+    val aiDetailCache: Flow<Map<String, NewsAiDetailCacheEntry>> = dataStore.data.map {
+        decodeDetailCache(json, it[aiDetailCacheKey])
+    }
+
+    /** 速览缓存；没有生成过时为 null。 */
+    val aiOverviewCache: Flow<NewsAiOverviewCache?> = dataStore.data.map { prefs ->
+        prefs[aiOverviewCacheKey]?.let { raw ->
+            runCatching { json.decodeFromString<NewsAiOverviewCache>(raw) }.getOrNull()
+        }
+    }
+
+    suspend fun putAiDetail(id: String, entry: NewsAiDetailCacheEntry) {
+        dataStore.edit { prefs ->
+            val current = decodeDetailCache(json, prefs[aiDetailCacheKey])
+            prefs[aiDetailCacheKey] = encodeDetailCache(json, mergeDetailCache(current, id, entry))
+        }
+    }
+
+    suspend fun putAiOverview(cache: NewsAiOverviewCache) {
+        val trimmed = cache.copy(feedIds = trimFeedIds(cache.feedIds))
+        dataStore.edit { prefs ->
+            prefs[aiOverviewCacheKey] = json.encodeToString(trimmed)
+        }
+    }
 
     suspend fun setFilter(filter: NewsFeedFilter) {
         dataStore.edit { prefs -> prefs.writeFilter(filter.normalized()) }

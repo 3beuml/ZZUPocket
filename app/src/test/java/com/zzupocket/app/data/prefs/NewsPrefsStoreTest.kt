@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -29,6 +30,7 @@ class NewsPrefsStoreTest {
                     scope = scope,
                     produceFile = { File(temporaryFolder.root, "news_prefs.preferences_pb") },
                 ),
+                Json { ignoreUnknownKeys = true; encodeDefaults = true },
             )
 
             assertFalse(store.aiGuideShown.first())

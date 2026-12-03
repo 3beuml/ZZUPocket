@@ -80,6 +80,7 @@ import com.zzupocket.app.core.AppVersion
 import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.news.NewsArticle
+import com.zzupocket.app.ui.news.NewsAiDetailSheet
 import com.zzupocket.app.ui.news.NewsDetailScreen
 import com.zzupocket.app.ui.news.NewsScreen
 import com.zzupocket.app.ui.news.NewsViewModel
@@ -624,12 +625,14 @@ private fun NewsRadarHost(
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val aiConfigured by vm.aiConfigured.collectAsStateWithLifecycle()
-    val aiGuideShown by vm.aiGuideShown.collectAsStateWithLifecycle()
     val aiDetails by vm.aiDetails.collectAsStateWithLifecycle()
     val aiOverview by vm.aiOverview.collectAsStateWithLifecycle()
+    val aiOverviewOpen by vm.aiOverviewOpen.collectAsStateWithLifecycle()
     var detailLoading by remember { mutableStateOf(false) }
     var detailError by remember { mutableStateOf<String?>(null) }
     var detailReloadKey by remember { mutableStateOf(0) }
+    // 详情页的 AI 提炼弹层；关闭只收起弹层，缓存留在 VM/DataStore。
+    var detailAiSheetOpen by remember { mutableStateOf(false) }
     // 详情返回手势进度：0 完全盖住列表，1 完全移出屏幕。
     val detailBackProgress = remember { Animatable(0f) }
     val backScope = rememberCoroutineScope()
@@ -637,6 +640,23 @@ private fun NewsRadarHost(
     LaunchedEffect(detailArticle?.id) { detailBackProgress.snapTo(0f) }
     val openOriginal: (String) -> Unit = { url ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+    // 列表的匹配分/分类变化也同步到详情；正文只在切换文章时请求一次。
+    // 首屏预取可能比用户点开更快地补上正文/要点；这里合并最新快照，
+    // 避免详情页重复请求，也避免"列表已有摘要、详情却是空的"。
+    val displayedArticle = detailArticle?.let { article ->
+        state.articles.firstOrNull { it.id == article.id }?.let { matched ->
+            article.copy(
+                matchScore = matched.matchScore,
+                matchReasons = matched.matchReasons,
+                category = matched.category,
+                body = matched.body.ifBlank { article.body },
+                excerpt = matched.excerpt.ifBlank { article.excerpt },
+                keyPoints = matched.keyPoints.ifEmpty { article.keyPoints },
+                eventDate = matched.eventDate ?: article.eventDate,
+                eventPlace = matched.eventPlace ?: article.eventPlace,
+            )
+        } ?: article
     }
     Box(Modifier.fillMaxSize()) {
         // 列表始终留在组合中：打开详情只覆盖，不销毁 LazyColumn/滚动位置。
@@ -651,6 +671,7 @@ private fun NewsRadarHost(
             onClearFilters = vm::clearFilters,
             onOpenArticle = { article ->
                 detailError = null
+                detailAiSheetOpen = false
                 // 首帧就进入加载态，避免"空正文渲染一帧再显示加载中"。
                 detailLoading = article.body.isBlank()
                 detailReloadKey = 0
@@ -660,14 +681,12 @@ private fun NewsRadarHost(
             onBack = onBack,
             isTab = isTab,
             aiOverview = aiOverview,
-            onAiOverview = {
-                if (aiConfigured) {
-                    vm.generateAiOverview(state.articles)
-                } else {
-                    onOpenAiProvider()
-                }
-            },
-            onDismissAiOverview = vm::clearAiOverview,
+            aiOverviewOpen = aiOverviewOpen,
+            aiConfigured = aiConfigured,
+            onAiOverview = { vm.openAiOverview(state.articles) },
+            onRegenerateAiOverview = { vm.generateAiOverview(state.articles) },
+            onOpenAiSettings = onOpenAiProvider,
+            onDismissAiOverview = vm::dismissAiOverview,
             modifier = if (detailArticle != null) {
                 Modifier.clearAndSetSemantics { }
             } else {
@@ -685,22 +704,7 @@ private fun NewsRadarHost(
             exit = ExitTransition.None,
             modifier = Modifier.fillMaxSize(),
         ) {
-            val article = detailArticle ?: return@AnimatedVisibility
-            // 列表的匹配分/分类变化也同步到详情；正文只在切换文章时请求一次。
-            // 首屏预取可能比用户点开更快地补上正文/要点；这里合并最新快照，
-            // 避免详情页重复请求，也避免"列表已有摘要、详情却是空的"。
-            val displayed = state.articles.firstOrNull { it.id == article.id }?.let { matched ->
-                article.copy(
-                    matchScore = matched.matchScore,
-                    matchReasons = matched.matchReasons,
-                    category = matched.category,
-                    body = matched.body.ifBlank { article.body },
-                    excerpt = matched.excerpt.ifBlank { article.excerpt },
-                    keyPoints = matched.keyPoints.ifEmpty { article.keyPoints },
-                    eventDate = matched.eventDate ?: article.eventDate,
-                    eventPlace = matched.eventPlace ?: article.eventPlace,
-                )
-            } ?: article
+            val article = displayedArticle ?: return@AnimatedVisibility
             val ai = aiDetails[article.id]
             Box(
                 Modifier
@@ -734,26 +738,18 @@ private fun NewsRadarHost(
                         .pointerInput(Unit) { detectTapGestures { } },
                 )
                 NewsDetailScreen(
-                    article = displayed,
+                    article = article,
                     loading = detailLoading,
                     error = detailError,
-                    aiConfigured = aiConfigured,
-                    aiGuideShown = aiGuideShown,
-                    aiSummary = ai?.text,
                     aiLoading = ai?.loading == true,
-                    aiError = ai?.error,
-                    aiModel = ai?.model.orEmpty(),
-                    onGenerateAi = {
-                        if (aiConfigured) {
-                            vm.generateAiDetail(displayed)
-                        } else {
-                            onOpenAiProvider()
-                        }
+                    onOpenAi = {
+                        detailAiSheetOpen = true
+                        // 有缓存且 sourceKey 未变时 VM 会直接复用；正文/模型变了才重新请求。
+                        if (aiConfigured) vm.generateAiDetail(article)
                     },
-                    onOpenAiSettings = { onOpenAiProvider() },
-                    onAiGuideShown = vm::markAiGuideShown,
                     onRetryDetail = { detailReloadKey++ },
                     onBack = {
+                        detailAiSheetOpen = false
                         backScope.launch {
                             detailBackProgress.animateTo(1f, tween(160))
                             onDetailArticleChange(null)
@@ -788,10 +784,28 @@ private fun NewsRadarHost(
                 }
             }
         }
+        if (detailAiSheetOpen && displayedArticle != null) {
+            val sheetAi = aiDetails[displayedArticle.id]
+            NewsAiDetailSheet(
+                summary = sheetAi?.text,
+                loading = sheetAi?.loading == true,
+                error = sheetAi?.error,
+                model = sheetAi?.model.orEmpty(),
+                at = sheetAi?.at ?: 0,
+                configured = aiConfigured,
+                onGenerate = { vm.generateAiDetail(displayedArticle, force = true) },
+                onOpenSettings = {
+                    detailAiSheetOpen = false
+                    onOpenAiProvider()
+                },
+                onOpenOriginal = { openOriginal(displayedArticle.url) },
+                onDismiss = { detailAiSheetOpen = false },
+            )
+        }
     }
     // 系统返回键/手势与页面返回按钮一致：先退回资讯列表，而不是直接退出雷达。
     // 手势进度驱动详情右移缩小；松手完成关闭，取消则弹回。
-    PredictiveBackHandler(enabled = detailArticle != null) { events ->
+    PredictiveBackHandler(enabled = detailArticle != null && !detailAiSheetOpen) { events ->
         try {
             events.collect { detailBackProgress.snapTo(it.progress) }
             detailBackProgress.animateTo(1f, tween(120))

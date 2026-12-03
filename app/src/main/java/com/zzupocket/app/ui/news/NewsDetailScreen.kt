@@ -33,6 +33,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,13 +60,6 @@ import kotlinx.coroutines.delay
 
 private const val SLOW_HINT_MS = 4_000L
 
-/**
- * 未配置 AI 时，资讯详情是否还要显示 AI 卡：
- * 已配置 → 显示（正常生成入口）；未配置 → 只在配置引导还没展示过时显示。
- */
-internal fun shouldShowAiGuide(configured: Boolean, guideShown: Boolean): Boolean =
-    configured || !guideShown
-
 /** 正文由主 agent 更新到 article.body；加载失败时保留已有正文。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,16 +67,8 @@ fun NewsDetailScreen(
     article: NewsArticle,
     loading: Boolean = false,
     error: String? = null,
-    aiConfigured: Boolean = false,
-    /** null = DataStore 还没读完，先不显示引导，避免把「已展示」误判成 false */
-    aiGuideShown: Boolean? = null,
-    aiSummary: String? = null,
     aiLoading: Boolean = false,
-    aiError: String? = null,
-    aiModel: String = "",
-    onGenerateAi: () -> Unit = {},
-    onOpenAiSettings: () -> Unit = {},
-    onAiGuideShown: () -> Unit = {},
+    onOpenAi: () -> Unit = {},
     onRetryDetail: () -> Unit = {},
     onBack: () -> Unit,
     onOpenOriginal: (String) -> Unit,
@@ -95,21 +81,6 @@ fun NewsDetailScreen(
         if (loading) {
             delay(SLOW_HINT_MS)
             slow = true
-        }
-    }
-
-    // 首次展示引导后把本篇文章的卡片锁住，避免写入 aiGuideShown 后当前页立刻消失。
-    var guideLatched by remember(article.id) { mutableStateOf(false) }
-    val showAiCard = when {
-        aiConfigured -> true
-        guideLatched -> true
-        aiGuideShown == null -> false
-        else -> shouldShowAiGuide(configured = false, guideShown = aiGuideShown)
-    }
-    LaunchedEffect(article.id, aiConfigured, aiGuideShown) {
-        if (!aiConfigured && aiGuideShown == false && !guideLatched) {
-            guideLatched = true
-            onAiGuideShown()
         }
     }
 
@@ -150,11 +121,29 @@ fun NewsDetailScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(
-                onClick = { onOpenOriginal(article.url) },
-                enabled = article.url.isNotBlank(),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("打开官网原文")
+                Button(
+                    onClick = { onOpenOriginal(article.url) },
+                    enabled = article.url.isNotBlank(),
+                ) {
+                    Text("打开官网原文")
+                }
+                OutlinedButton(onClick = onOpenAi) {
+                    if (aiLoading) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("AI 提炼")
+                }
             }
 
             AnimatedVisibility(
@@ -248,23 +237,8 @@ fun NewsDetailScreen(
                                 )
                             }
                         }
-                        HintText("由本机从公开正文提取，具体内容以官网原文为准")
                     }
                 }
-            }
-
-            if (showAiCard) {
-                AiSummaryCard(
-                    article = article,
-                    bodyLoading = loading,
-                    configured = aiConfigured,
-                    summary = aiSummary,
-                    loading = aiLoading,
-                    error = aiError,
-                    model = aiModel,
-                    onGenerate = onGenerateAi,
-                    onOpenSettings = onOpenAiSettings,
-                )
             }
 
             ArticleBody(
@@ -326,101 +300,6 @@ private fun DetailInfo(label: String, value: String) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-    }
-}
-
-@Composable
-private fun AiSummaryCard(
-    article: NewsArticle,
-    bodyLoading: Boolean,
-    configured: Boolean,
-    summary: String?,
-    loading: Boolean,
-    error: String?,
-    model: String,
-    onGenerate: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("AI 提炼", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.weight(1f))
-                if (model.isNotBlank()) {
-                    Text(
-                        model,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            when {
-                loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("正在提炼…", style = MaterialTheme.typography.bodySmall)
-                }
-
-                summary != null -> {
-                    MarkdownText(
-                        markdown = summary,
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        "由 ${model.ifBlank { "AI" }} 生成，可能有误；具体以官网原文为准。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                bodyLoading -> Text(
-                    "正文加载中，加载完成后可生成摘要。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                !configured -> {
-                    Text(
-                        "配置一个 OpenAI 兼容的摘要服务后，可以把这篇资讯提炼成要点。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = onOpenSettings) { Text("配置 AI 提供商") }
-                }
-
-                error != null -> {
-                    Text(
-                        error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    TextButton(onClick = onGenerate) { Text("重试") }
-                }
-
-                else -> {
-                    Text(
-                        "生成时会把当前文章正文发送给你配置的 AI 服务商；只在你点击后发送。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(
-                        onClick = onGenerate,
-                        enabled = article.body.isNotBlank() || article.excerpt.isNotBlank(),
-                    ) { Text("生成 AI 摘要") }
-                }
-            }
-        }
     }
 }
 

@@ -26,7 +26,7 @@ class AiException(message: String, cause: Throwable? = null) : IOException(messa
  */
 class AiSummaryClient(
     private val http: OkHttpClient = defaultClient(),
-) {
+) : AiSummaryService {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -43,12 +43,12 @@ class AiSummaryClient(
         content.ifBlank { "连接成功" }
     }
 
-    suspend fun summarize(
+    override suspend fun summarize(
         config: AiProviderConfig,
         title: String,
         body: String,
-        publisher: String = "",
-        publishedAt: String = "",
+        publisher: String,
+        publishedAt: String,
     ): String = withContext(Dispatchers.IO) {
         chat(
             config = config,
@@ -58,7 +58,7 @@ class AiSummaryClient(
         )
     }
 
-    suspend fun overview(
+    override suspend fun overview(
         config: AiProviderConfig,
         articles: List<AiPrompts.OverviewItem>,
     ): String = withContext(Dispatchers.IO) {

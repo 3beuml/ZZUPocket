@@ -288,7 +288,7 @@ object AppGraph {
     }
 
     val newsPrefsStore: com.zzupocket.app.data.prefs.NewsPrefsStore by lazy {
-        com.zzupocket.app.data.prefs.NewsPrefsStore(appContext)
+        com.zzupocket.app.data.prefs.NewsPrefsStore(appContext, json)
     }
 
     /** AI 摘要配置：独立加密存储，不随校园账号登出清除。 */
