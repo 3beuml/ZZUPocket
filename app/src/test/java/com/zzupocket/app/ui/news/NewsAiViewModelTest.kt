@@ -158,6 +158,33 @@ class NewsAiViewModelTest {
     }
 
     @Test
+    fun `速览换了模型仍先显示旧缓存且不请求`() = runBlocking {
+        store.putAiOverview(
+            NewsAiOverviewCache(
+                text = "旧模型的速览",
+                model = "old-model",
+                at = 1_700_000_000_000L,
+                topIds = listOf("1"),
+                feedIds = listOf("1"),
+            ),
+        )
+        val service = FakeAiService()
+        val vm = NewsViewModel(
+            prefs = store,
+            aiConfig = MutableStateFlow(config.copy(model = "new-model")),
+            aiClient = service,
+            startFeed = false,
+        )
+        awaitAiOverview(vm, "旧模型的速览")
+
+        vm.openAiOverview(listOf(article("1")))
+
+        assertEquals("旧模型的速览", vm.aiOverview.value.text)
+        assertEquals("old-model", vm.aiOverview.value.model)
+        assertEquals(0, service.overviewCalls.get())
+    }
+
+    @Test
     fun `没有缓存的速览打开时生成一次`() = runBlocking {
         val service = FakeAiService()
         val vm = newViewModel(service)
