@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zzupocket.app.core.ScheduleText
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.Session
 import com.zzupocket.app.domain.conflictDisplayKey

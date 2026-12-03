@@ -65,7 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.AppVersion
 import com.zzupocket.app.domain.UpdatePhase
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.LocalShowDescriptions
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE

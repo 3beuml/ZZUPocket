@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.zzupocket.app.domain.Countdown
+import com.zzupocket.app.domain.FocusPrefs
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.TimerSnapshot
 import kotlinx.coroutines.flow.Flow
@@ -19,29 +20,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-
-/**
- * 学习记录偏好。
- *
- * A1 之后这里只留**记录器真正用得到**的东西：到点轻震、上次科目/地点、自定义地点、
- * 倒计时、以及"正在跑的那一段"的快照。
- *
- * 被删掉的是番茄钟那套配置（预设 / 专注·短休·长休分钟 / 长休间隔 / 自动开始）：
- * 学习记录是正计时驱动，时长由用户当次在计时区选（`softCapMinutes` 只给休息段一个
- * 软上限），不再有"每段跑多少分钟"的全局设置，所以这些字段既没有读方、也没有语义。
- */
-data class FocusPrefs(
-    /** 到点轻震一次：段落结束短震一下，不出声。默认关——默认完全静音（D11）。 */
-    val vibrateOnDone: Boolean = false,
-    /** 上一次用的标签，下次默认选中 —— 减少每次都要点一下的摩擦 */
-    val lastTagId: Long? = null,
-    val lastTagName: String = "",
-    /** 上一次的地点（D10 沿用上次）；空 = 未记录 */
-    val lastPlaceKind: String = "",
-    val lastPlaceDetail: String = "",
-    /** 用户自定义的地点大类（默认六类之外自己加的） */
-    val customPlaceKinds: List<String> = emptyList(),
-)
 
 private val Context.focusPrefsStore: DataStore<Preferences> by preferencesDataStore(name = "focus_prefs")
 
@@ -151,3 +129,7 @@ class FocusPrefsStore(context: Context, private val json: Json) {
         val KEY_SNAPSHOT = stringPreferencesKey("timer_snapshot")
     }
 }
+
+// ── 模型转发（本体在 domain/FocusPrefs.kt）─────────────────────────────
+// data 侧保留同名 typealias：既有调用点零改动。
+typealias FocusPrefs = com.zzupocket.app.domain.FocusPrefs

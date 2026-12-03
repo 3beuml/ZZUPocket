@@ -47,10 +47,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.prefs.DarkContrast
-import com.zzupocket.app.data.prefs.DarkMode
-import com.zzupocket.app.data.prefs.ThemePreset
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.DarkContrast
+import com.zzupocket.app.domain.DarkMode
+import com.zzupocket.app.domain.ThemePreset
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.theme.MaterialYouScheme
 import com.zzupocket.app.ui.theme.rememberAppColorScheme
 import com.zzupocket.app.ui.theme.rememberEffectiveDark

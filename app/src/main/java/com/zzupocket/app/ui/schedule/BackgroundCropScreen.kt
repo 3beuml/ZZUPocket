@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.UiPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

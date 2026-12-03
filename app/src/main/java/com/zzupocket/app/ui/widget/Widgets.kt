@@ -11,7 +11,7 @@ import android.util.Log
 import android.widget.RemoteViews
 import com.zzupocket.app.MainActivity
 import com.zzupocket.app.R
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.nav.AppRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

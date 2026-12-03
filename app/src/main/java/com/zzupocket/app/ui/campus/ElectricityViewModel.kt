@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergySample
 import com.zzupocket.app.domain.EnergyStats

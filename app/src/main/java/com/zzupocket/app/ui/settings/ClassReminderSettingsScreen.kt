@@ -55,7 +55,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.reminder.ClassReminderPlan
 import com.zzupocket.app.reminder.ClassReminderScheduler
 import com.zzupocket.app.ui.components.DescriptionText

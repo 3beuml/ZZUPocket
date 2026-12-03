@@ -9,9 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import com.zzupocket.app.data.prefs.DarkContrast
-import com.zzupocket.app.data.prefs.DarkMode
-import com.zzupocket.app.data.prefs.ThemePreset
+import com.zzupocket.app.domain.DarkContrast
+import com.zzupocket.app.domain.DarkMode
+import com.zzupocket.app.domain.ThemePreset
 
 /**
  * 全 app 统一的「生效深浅」判定，与 [ZZUPocketTheme] 内部同一口径。

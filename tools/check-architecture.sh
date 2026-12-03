@@ -43,18 +43,23 @@ data_bad=$(code_of "$SRC/data" | grep -E "com\.zzupocket\.app\.ui\." || true)
 # 3) core 禁止依赖 domain / data / ui
 core_bad=$(code_of "$SRC/core" | grep -E "com\.zzupocket\.app\.(domain|data|ui)\." || true)
 
-# 4) ui 禁止直接依赖 data 的**内部实现包**（只能依赖 data.prefs 这类配置）
-#    这是 phase 3 的成果：以前 ui 直连 Repository/Client/Entity，改完全部经 AppGraph。
+# 4) ui 禁止直接依赖 data 的**内部实现包**（只允许 data.prefs 里的 *Store）
+#    这是 phase 3 + 模块化准备的成果：以前 ui 直连 Repository/Client/Entity，
+#    改完全部经 AppGraph；配置模型（UiPrefs/主题枚举/FocusPrefs）也已下沉 domain，
+#    所以 data.prefs 现在只该剩下真正碰 DataStore 的 *Store 类。
 #
-#    例外：**Repository 的 import 与构造注入**是正当需求 ——
-#    androidTest 要注入隔离的临时库/拦截器，必须能替换掉 AppGraph 里的真实单例。
-#    所以 Repository 类型允许出现在 import 与构造参数上；
-#    但 Entity / DTO / Client / UpdateCenter 等实现细节仍一律禁止，
-#    且 Repository **不得在 Composable 里直接取来用**（那种情况应下沉 ViewModel）。
+#    例外：
+#    a) **Repository 的 import 与构造注入**是正当需求 —— androidTest 要注入隔离的
+#       临时库/拦截器，必须能替换掉 AppGraph 里的真实单例。
+#    b) **`*PrefsStore` 的构造注入**同理（UiPrefsStore/FocusPrefsStore 是 data 层
+#       真实现，ui 的 ViewModel 需要它来读写偏好）。
+#    但 Entity / DTO / Client / UpdateCenter 等实现细节仍一律禁止。
 ui_bad=$(code_of "$SRC/ui" \
-  | grep -E "com\.zzupocket\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work)\." \
+  | grep -E "com\.zzupocket\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work|prefs)\." \
   | grep -vE "import com\.zzupocket\.app\.data\.repo\.\w+Repository$" \
   | grep -vE "private val \w+: \w+Repository" \
+  | grep -vE "import com\.zzupocket\.app\.data\.prefs\.\w+PrefsStore$" \
+  | grep -vE "private val \w+: \w+PrefsStore" \
   || true)
 
 fail=0

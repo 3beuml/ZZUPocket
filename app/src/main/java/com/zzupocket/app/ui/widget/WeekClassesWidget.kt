@@ -9,7 +9,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.zzupocket.app.R
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.nav.AppRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

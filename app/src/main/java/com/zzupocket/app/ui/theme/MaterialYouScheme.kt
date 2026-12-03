@@ -3,7 +3,7 @@ package com.zzupocket.app.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import com.zzupocket.app.data.prefs.DarkContrast
+import com.zzupocket.app.domain.DarkContrast
 import com.materialkolor.dynamiccolor.DynamicColor
 import com.materialkolor.dynamiccolor.MaterialDynamicColors
 import com.materialkolor.hct.Hct

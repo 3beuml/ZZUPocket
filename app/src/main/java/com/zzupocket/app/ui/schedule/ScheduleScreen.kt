@@ -100,11 +100,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
-import com.zzupocket.app.data.prefs.BlockBorder
-import com.zzupocket.app.data.prefs.CourseColorMode
-import com.zzupocket.app.data.prefs.CourseTextMode
-import com.zzupocket.app.data.prefs.GridDensity
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.BlockBorder
+import com.zzupocket.app.domain.CourseColorMode
+import com.zzupocket.app.domain.CourseTextMode
+import com.zzupocket.app.domain.GridDensity
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
 import com.zzupocket.app.domain.SOURCE_GMS

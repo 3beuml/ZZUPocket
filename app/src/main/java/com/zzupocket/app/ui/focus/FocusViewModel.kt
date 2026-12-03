@@ -3,7 +3,7 @@
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.data.prefs.FocusPrefs
+import com.zzupocket.app.domain.FocusPrefs
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.domain.Countdown
 import com.zzupocket.app.domain.FocusRecord

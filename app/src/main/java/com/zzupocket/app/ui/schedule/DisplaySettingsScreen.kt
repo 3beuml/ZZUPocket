@@ -70,11 +70,11 @@ import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.Enrollment
 import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.domain.NestedDisplayMode
-import com.zzupocket.app.data.prefs.BlockBorder
-import com.zzupocket.app.data.prefs.CourseColorMode
-import com.zzupocket.app.data.prefs.CourseTextMode
-import com.zzupocket.app.data.prefs.GridDensity
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.BlockBorder
+import com.zzupocket.app.domain.CourseColorMode
+import com.zzupocket.app.domain.CourseTextMode
+import com.zzupocket.app.domain.GridDensity
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.SharingStarted

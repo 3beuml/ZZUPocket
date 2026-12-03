@@ -10,10 +10,10 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.zzupocket.app.R
-import com.zzupocket.app.data.prefs.CourseColorMode
-import com.zzupocket.app.data.prefs.DarkMode
-import com.zzupocket.app.data.prefs.ThemePreset
-import com.zzupocket.app.data.prefs.UiPrefs
+import com.zzupocket.app.domain.CourseColorMode
+import com.zzupocket.app.domain.DarkMode
+import com.zzupocket.app.domain.ThemePreset
+import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.theme.MaterialYouScheme
 
 /** 小组件实际用到的几个颜色（都由 App 的主题算出来，不是另挑一套） */
