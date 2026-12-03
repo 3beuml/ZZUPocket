@@ -52,6 +52,25 @@ class NewsCachePolicyTest {
     }
 
     @Test
+    fun `详情补出的发布日期在刷新合并后仍保留`() {
+        // 学术预告列表项没有发布日期，日期只由详情页回填；下一次刷新必须留在合并结果里。
+        val detailed = article("academic", publishedAt = "2026-11-20", section = NewsSection.ACADEMIC)
+        val fresh = article("academic", publishedAt = "", section = NewsSection.ACADEMIC)
+
+        val merged = mergeRefreshedArticle(fresh, detailed)
+
+        assertEquals("2026-11-20", merged.publishedAt)
+    }
+
+    @Test
+    fun `刷新合并时新列表的发布日期优先于缓存`() {
+        val cached = article("notice", publishedAt = "2026-11-20")
+        val fresh = article("notice", publishedAt = "2026-11-23")
+
+        assertEquals("2026-11-23", mergeRefreshedArticle(fresh, cached).publishedAt)
+    }
+
+    @Test
     fun `缓存映射保留要点正文和活动信息并可往返`() {
         val original = article(
             id = "roundtrip",

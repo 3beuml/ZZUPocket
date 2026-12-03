@@ -78,6 +78,23 @@ internal fun mergeSectionResults(
     return SectionMerge(merged.values.toList(), hasFreshContent)
 }
 
+/**
+ * 刷新列表与已显示的旧条目合并：新列表缺字段时保留详情回填或缓存里的旧值。
+ *
+ * 学术预告列表没有发布日期，日期只在详情页回填；如果这里不保留 [NewsArticle.publishedAt]，
+ * 下一次刷新会把刚补出的日期冲掉，条目也会被重新排到列表底部。
+ */
+internal fun mergeRefreshedArticle(fresh: NewsArticle, old: NewsArticle): NewsArticle = fresh.copy(
+    publisher = fresh.publisher.ifBlank { old.publisher },
+    excerpt = fresh.excerpt.ifBlank { old.excerpt },
+    body = fresh.body.ifBlank { old.body },
+    publishedAt = fresh.publishedAt.ifBlank { old.publishedAt },
+    category = if (fresh.category == NewsCategory.OTHER) old.category else fresh.category,
+    keyPoints = fresh.keyPoints.ifEmpty { old.keyPoints },
+    eventDate = fresh.eventDate ?: old.eventDate,
+    eventPlace = fresh.eventPlace ?: old.eventPlace,
+)
+
 /** 资讯 → Room 行。keyPoints 用 JSON 存，避免再建一张子表。 */
 internal fun NewsArticle.toNewsEntity(fetchedAt: Long): NewsArticleEntity = NewsArticleEntity(
     id = id,
@@ -314,19 +331,7 @@ class NewsRepository(
         val pendingMap = pending?.associateBy { it.id }.orEmpty()
         val merged = fresh.map { item ->
             val old = cached[item.id] ?: pendingMap[item.id]
-            if (old == null) {
-                item
-            } else {
-                item.copy(
-                    publisher = item.publisher.ifBlank { old.publisher },
-                    excerpt = item.excerpt.ifBlank { old.excerpt },
-                    body = item.body.ifBlank { old.body },
-                    category = if (item.category == NewsCategory.OTHER) old.category else item.category,
-                    keyPoints = item.keyPoints.ifEmpty { old.keyPoints },
-                    eventDate = item.eventDate ?: old.eventDate,
-                    eventPlace = item.eventPlace ?: old.eventPlace,
-                )
-            }
+            if (old == null) item else mergeRefreshedArticle(item, old)
         }.sortedWith(
             compareByDescending<NewsArticle> { it.publishedAt }.thenByDescending { it.id },
         ).take(MAX_CACHE_ITEMS)
