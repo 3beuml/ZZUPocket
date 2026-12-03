@@ -78,17 +78,9 @@ internal fun NewsAiDetailSheet(
         ) {
             SheetHeader(
                 title = "AI 提炼",
-                model = model,
+                status = if (summary != null && at > 0) RelativeTime.ago(at) else null,
                 onDismiss = onDismiss,
             )
-            // 有缓存才显示时间；没缓存不占一行。
-            if (summary != null && at > 0) {
-                Text(
-                    RelativeTime.ago(at),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
