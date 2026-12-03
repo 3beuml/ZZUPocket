@@ -146,12 +146,19 @@ internal fun NewsAiDetailSheet(
     }
 }
 
+/** 速览正文生成后筛选/排序又变了：旧正文仍可读，但必须提示更新。 */
+internal fun isOverviewFilterStale(
+    overview: NewsAiOverviewUi,
+    currentFilterKey: String,
+): Boolean = overview.text != null && overview.filterKey != currentFilterKey
+
 /** 列表顶栏「AI 速览」弹层；结果与开关分开，关闭只收起。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewsAiOverviewSheet(
     overview: NewsAiOverviewUi,
     articles: List<NewsArticle>,
+    currentFilterKey: String,
     configured: Boolean,
     onRegenerate: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -162,6 +169,7 @@ internal fun NewsAiOverviewSheet(
     } else {
         0
     }
+    val filterStale = isOverviewFilterStale(overview, currentFilterKey)
 
     // 不保留半展开档：返回手势一次就把弹层关掉。
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -176,7 +184,7 @@ internal fun NewsAiOverviewSheet(
         ) {
             SheetHeader(
                 title = "AI 速览",
-                status = overviewStatus(overview, newCount),
+                status = overviewStatus(overview, newCount, filterStale),
                 onDismiss = onDismiss,
             )
             Column(
@@ -237,7 +245,13 @@ internal fun NewsAiOverviewSheet(
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(if (newCount > 0) "更新速览（+$newCount）" else "重新生成")
+                Text(
+                    when {
+                        filterStale -> "更新速览"
+                        newCount > 0 -> "更新速览（+$newCount）"
+                        else -> "重新生成"
+                    },
+                )
             }
         }
     }
@@ -283,8 +297,13 @@ private fun SheetHeader(
     }
 }
 
-private fun overviewStatus(overview: NewsAiOverviewUi, newCount: Int): String? {
+private fun overviewStatus(
+    overview: NewsAiOverviewUi,
+    newCount: Int,
+    filterStale: Boolean,
+): String? {
     if (overview.text == null || overview.at <= 0) return null
+    if (filterStale) return "筛选/排序已变化，请更新"
     return buildString {
         append(RelativeTime.ago(overview.at))
         append(if (newCount > 0) " · 还有 $newCount 条更新" else " · 暂无新资讯")

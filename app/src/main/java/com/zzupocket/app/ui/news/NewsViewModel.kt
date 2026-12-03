@@ -13,6 +13,7 @@ import com.zzupocket.app.data.news.NewsRefreshMode
 import com.zzupocket.app.data.news.NewsRepository
 import com.zzupocket.app.data.news.NewsRequestPriority
 import com.zzupocket.app.data.news.aiDetailSourceKey
+import com.zzupocket.app.data.news.overviewFilterKey
 import com.zzupocket.app.data.news.overviewNewCount
 import com.zzupocket.app.data.news.trimFeedIds
 import com.zzupocket.app.data.prefs.NewsPrefsStore
@@ -61,6 +62,8 @@ data class NewsAiOverviewUi(
     val topIds: List<String> = emptyList(),
     /** 生成时当前筛选列表的全部 id（最多 300） */
     val feedIds: List<String> = emptyList(),
+    /** 生成时的筛选/排序签名；空串 = 旧版本缓存 */
+    val filterKey: String = "",
 )
 
 internal const val AI_NOT_CONFIGURED = "请先在「更多 → AI 提供商」配置 API Key"
@@ -91,10 +94,17 @@ class NewsViewModel(
     private fun currentArticles(): List<NewsArticle> =
         articlesOverride?.invoke() ?: state.value.articles
 
+    /** 当前筛选（含尚未写回 DataStore 的本地覆盖）；速览签名以它为准。 */
+    private fun currentFilter(): NewsFeedFilter =
+        filterOverride.value ?: latestFilter.value
+
     private val repository: NewsRepository by lazy {
         repositoryFactory?.invoke() ?: AppGraph.newsRepository
     }
     private val filterOverride = MutableStateFlow<NewsFeedFilter?>(null)
+
+    /** 已持久化的当前筛选；独立于页面 state，避免只为读筛选就触发仓库初始化。 */
+    private val latestFilter = MutableStateFlow(NewsFeedFilter())
 
     /** 后台预取任务；用户点开任一详情时取消，避免正文排队。 */
     private var prefetchJob: Job? = null
@@ -162,6 +172,8 @@ class NewsViewModel(
 
     init {
         observeAiCaches()
+        observeFilter()
+        observeAiConfiguration()
         if (startFeed) {
             viewModelScope.launch {
                 // 先出缓存，再后台拉最新；首次安装没有缓存时就是正常的 loading。
@@ -209,6 +221,7 @@ class NewsViewModel(
                                 at = cache.at,
                                 topIds = cache.topIds,
                                 feedIds = cache.feedIds,
+                                filterKey = cache.filterKey,
                             )
                         }
                     }
@@ -221,6 +234,33 @@ class NewsViewModel(
     private fun markCacheLoaded(detail: Boolean) {
         if (detail) detailCacheLoaded = true else overviewCacheLoaded = true
         if (detailCacheLoaded && overviewCacheLoaded) aiCacheReady.complete(Unit)
+    }
+
+    /**
+     * 用户从「未配置」去设置页配置成功后返回：旧速览正文继续保留，
+     * 但一次性的「未配置」错误要清掉，否则会一直贴在已配置的弹层上。
+     */
+    private fun observeAiConfiguration() {
+        viewModelScope.launch {
+            aiConfig.collect { config ->
+                if (config.configured) {
+                    _aiOverview.update { current ->
+                        if (current.error == AI_NOT_CONFIGURED) {
+                            current.copy(error = null)
+                        } else {
+                            current
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** 速览签名需要「当前筛选」，但不应为此触发整页 state/仓库初始化。 */
+    private fun observeFilter() {
+        viewModelScope.launch {
+            filter.collect { latestFilter.value = it }
+        }
     }
 
     fun toggleTopic(topic: NewsTopic) {
@@ -298,14 +338,35 @@ class NewsViewModel(
     /**
      * 用户点「AI 提炼」才调用；同一文章 + 模型 + 正文已有缓存时直接复用。
      *
+     * 先等两份磁盘缓存读完再判断，避免冷启动时磁盘里已有摘要却先发一次请求。
      * [force] = true 时忽略缓存重新生成（弹层里的「重新生成」）。
      */
     fun generateAiDetail(article: NewsArticle, force: Boolean = false) {
+        viewModelScope.launch {
+            aiCacheReady.await()
+            generateAiDetailNow(article, force)
+        }
+    }
+
+    private fun generateAiDetailNow(article: NewsArticle, force: Boolean = false) {
         val config = aiConfig.value
         val body = article.body.ifBlank { article.excerpt }
         val sourceKey = aiDetailSourceKey(config, body)
         val cached = _aiDetails.value[article.id]
-        if (!force && cached?.text != null && cached.sourceKey == sourceKey) return
+        if (!force && cached?.text != null && cached.sourceKey == sourceKey) {
+            // 一次失败留下的 error 不应永久粘在缓存摘要上；重新打开命中缓存时清掉。
+            if (cached.error != null) {
+                _aiDetails.update { current ->
+                    val entry = current[article.id] ?: return@update current
+                    if (entry.text != null && entry.sourceKey == sourceKey && entry.error != null) {
+                        current + (article.id to entry.copy(error = null))
+                    } else {
+                        current
+                    }
+                }
+            }
+            return
+        }
         if (cached?.loading == true) return
 
         if (!config.configured) {
@@ -371,13 +432,15 @@ class NewsViewModel(
                 throw e
             } catch (e: Exception) {
                 _aiDetails.update {
-                    val previous = it[article.id]
+                    // 失败时保留旧摘要，但 model/sourceKey/at 也必须保留旧值；
+                    // 否则旧正文会被标成新模型，或被误认为新正文的缓存命中。
+                    val keepsPrevious = cached?.text != null
                     it + (article.id to NewsAiDetailUi(
-                        text = previous?.text,
+                        text = cached?.text,
                         error = e.message ?: "AI 摘要生成失败",
-                        model = config.effectiveModel,
-                        sourceKey = sourceKey,
-                        at = previous?.at ?: 0,
+                        model = if (keepsPrevious) cached.model else config.effectiveModel,
+                        sourceKey = if (keepsPrevious) cached.sourceKey else sourceKey,
+                        at = cached?.at ?: 0,
                     ))
                 }
             }
@@ -407,7 +470,12 @@ class NewsViewModel(
 
     /** 弹层底部「更新速览 / 重新生成」：无论有没有缓存都重新请求。 */
     fun generateAiOverview() {
-        startOverviewGeneration(currentArticles())
+        viewModelScope.launch {
+            // 和 openAiOverview 一样，先等磁盘缓存读完；冷启动时避免把
+            // 「正在读缓存」误判成「没有缓存」而多发一次请求。
+            aiCacheReady.await()
+            startOverviewGeneration(currentArticles())
+        }
     }
 
     /** 关闭弹层：可取消进行中的请求，但保留已经生成/缓存的速览。 */
@@ -448,9 +516,16 @@ class NewsViewModel(
         // 生成时整份筛选列表的 id，最多 300 条；列表已按时间倒序，保留最新。
         val feedIds = trimFeedIds(articles.map { it.id })
         val topIds = targets.map { it.id }
+        val filterKey = overviewFilterKey(currentFilter())
+        val previous = _aiOverview.value
 
         _aiOverview.update {
-            it.copy(loading = true, error = null, model = config.effectiveModel)
+            it.copy(
+                loading = true,
+                error = null,
+                model = config.effectiveModel,
+                filterKey = filterKey,
+            )
         }
         aiOverviewJob?.cancel()
         aiOverviewJob = viewModelScope.launch {
@@ -463,6 +538,7 @@ class NewsViewModel(
                     at = at,
                     topIds = topIds,
                     feedIds = feedIds,
+                    filterKey = filterKey,
                 )
                 prefs.putAiOverview(
                     NewsAiOverviewCache(
@@ -471,16 +547,21 @@ class NewsViewModel(
                         at = at,
                         topIds = topIds,
                         feedIds = feedIds,
+                        filterKey = filterKey,
                     ),
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _aiOverview.update {
+                    // 失败时如果还留着旧速览，filterKey/model 也要回到旧值，
+                    // 否则旧正文会被标成新筛选/新模型的结果。
+                    val keepsPrevious = previous.text != null
                     it.copy(
                         loading = false,
                         error = e.message ?: "AI 速览生成失败",
-                        model = config.effectiveModel,
+                        model = if (keepsPrevious) previous.model else config.effectiveModel,
+                        filterKey = if (keepsPrevious) previous.filterKey else filterKey,
                     )
                 }
             }

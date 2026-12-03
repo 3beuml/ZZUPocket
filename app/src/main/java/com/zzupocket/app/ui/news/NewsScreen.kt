@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.zzupocket.app.data.news.overviewFilterKey
 import com.zzupocket.app.domain.news.NewsArticle
 import com.zzupocket.app.domain.news.NewsCategory
 import com.zzupocket.app.domain.news.NewsFeedFilter
@@ -314,6 +315,7 @@ fun NewsScreen(
         NewsAiOverviewSheet(
             overview = aiOverview,
             articles = state.articles,
+            currentFilterKey = overviewFilterKey(state.filter),
             configured = aiConfigured,
             onRegenerate = onRegenerateAiOverview,
             onOpenSettings = onOpenAiSettings,

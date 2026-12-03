@@ -2,6 +2,7 @@ package com.zzupocket.app.data.news
 
 import com.zzupocket.app.data.ai.AiProviderConfig
 import com.zzupocket.app.domain.news.NewsArticle
+import com.zzupocket.app.domain.news.NewsFeedFilter
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -19,7 +20,8 @@ data class NewsAiDetailCacheEntry(
  * 速览缓存。
  *
  * [topIds] 是喂给模型的前 5 条，[feedIds] 是生成时的整份筛选列表，
- * 用来算「还有 N 条更新」。
+ * 用来算「还有 N 条更新」；[filterKey] 是生成时的筛选/排序签名，
+ * 用来判断当前列表条件是否已经变化。旧版本 JSON 没有该字段，默认空串。
  */
 @Serializable
 data class NewsAiOverviewCache(
@@ -28,7 +30,21 @@ data class NewsAiOverviewCache(
     val at: Long,
     val topIds: List<String> = emptyList(),
     val feedIds: List<String> = emptyList(),
+    val filterKey: String = "",
 )
+
+/**
+ * 当前筛选条件的稳定签名。
+ *
+ * 主题集合必须排序后再拼接，不能依赖 Set 的遍历顺序；没有关注主题时
+ * 「关注优先」没有实际效果，统一按 [NewsFeedFilter.effectiveSortMode] 计算。
+ */
+fun overviewFilterKey(filter: NewsFeedFilter): String {
+    val normalized = filter.normalized()
+    val topics = normalized.topics.sortedBy { it.name }.joinToString(",") { it.name }
+    val onlyFollowed = if (normalized.onlyFollowed) "1" else "0"
+    return "v1|topics=$topics|only=$onlyFollowed|sort=${normalized.effectiveSortMode.name}"
+}
 
 /** 详情摘要最多留 30 条，超出按生成时间淘汰最旧。 */
 const val MAX_AI_DETAIL_CACHE = 30
