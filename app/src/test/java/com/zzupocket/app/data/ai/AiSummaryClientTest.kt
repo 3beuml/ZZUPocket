@@ -9,9 +9,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.BufferedSource
 import okio.Timeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,6 +45,52 @@ class AiSummaryClientTest {
         assertTrue(call.canceled.get())
     }
 
+    @Test
+    fun `成功响应解析内容并关闭响应体`() = runBlocking {
+        val body = TrackingResponseBody(
+            """{"choices":[{"message":{"role":"assistant","content":"摘要内容"}}]}""",
+        )
+        val client = AiSummaryClient(
+            callFactory = ImmediateCallFactory(code = 200, body = body),
+        )
+
+        val result = client.summarize(
+            config = config,
+            title = "标题",
+            body = "正文",
+            publisher = "发布者",
+            publishedAt = "2026-12-01",
+        )
+
+        assertEquals("摘要内容", result)
+        assertTrue(body.closed.get())
+    }
+
+    @Test
+    fun `非 2xx 响应映射错误并关闭响应体`() = runBlocking {
+        val body = TrackingResponseBody("""{"error":{"message":"slow down"}}""")
+        val client = AiSummaryClient(
+            callFactory = ImmediateCallFactory(code = 429, body = body),
+        )
+
+        val error = runCatching {
+            client.summarize(
+                config = config,
+                title = "标题",
+                body = "正文",
+                publisher = "发布者",
+                publishedAt = "2026-12-01",
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is AiException)
+        assertTrue(error.orEmptyMessage().contains("请求过于频繁"))
+        assertTrue(error.orEmptyMessage().contains("slow down"))
+        assertTrue(body.closed.get())
+    }
+
+    private fun Throwable?.orEmptyMessage(): String = this?.message.orEmpty()
+
     /** 只记录 enqueue，不产生响应；用于验证取消链路。 */
     private class HangingCall : Call {
         val enqueued = CompletableDeferred<Unit>()
@@ -66,5 +117,59 @@ class AiSummaryClientTest {
         override fun timeout(): Timeout = Timeout.NONE
 
         override fun clone(): Call = this
+    }
+
+    private class ImmediateCallFactory(
+        private val code: Int,
+        private val body: ResponseBody,
+    ) : Call.Factory {
+        override fun newCall(request: Request): Call = ImmediateCall(request, code, body)
+    }
+
+    private class ImmediateCall(
+        private val urlRequest: Request,
+        private val code: Int,
+        private val body: ResponseBody,
+    ) : Call {
+        override fun request(): Request = urlRequest
+
+        override fun execute(): Response = throw UnsupportedOperationException("测试只用 enqueue")
+
+        override fun enqueue(responseCallback: Callback) {
+            val response = Response.Builder()
+                .request(urlRequest)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message(if (code in 200..299) "OK" else "Error")
+                .body(body)
+                .build()
+            responseCallback.onResponse(this, response)
+        }
+
+        override fun cancel() = Unit
+
+        override fun isCanceled(): Boolean = false
+
+        override fun isExecuted(): Boolean = false
+
+        override fun timeout(): Timeout = Timeout.NONE
+
+        override fun clone(): Call = this
+    }
+
+    /** 记录响应体是否被关闭；读取内容时会自动关闭一次。 */
+    private class TrackingResponseBody(private val text: String) : ResponseBody() {
+        val closed = AtomicBoolean(false)
+
+        override fun contentType(): okhttp3.MediaType? = null
+
+        override fun contentLength(): Long = text.toByteArray(Charsets.UTF_8).size.toLong()
+
+        override fun source(): BufferedSource = Buffer().writeUtf8(text)
+
+        override fun close() {
+            closed.set(true)
+            super.close()
+        }
     }
 }

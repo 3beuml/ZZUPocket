@@ -15,6 +15,7 @@ import com.zzupocket.app.data.prefs.NewsPrefsStore
 import com.zzupocket.app.domain.news.NewsArticle
 import com.zzupocket.app.domain.news.NewsFeedFilter
 import com.zzupocket.app.domain.news.NewsSection
+import com.zzupocket.app.domain.news.NewsTopic
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -219,7 +220,9 @@ class NewsAiViewModelTest {
 
     @Test
     fun `筛选变化后旧速览标记 stale 且不自动请求`() = runBlocking {
-        val oldFilterKey = overviewFilterKey(NewsFeedFilter(onlyFollowed = true))
+        val oldFilterKey = overviewFilterKey(
+            NewsFeedFilter(topics = setOf(NewsTopic.COMPETITION)),
+        )
         store.putAiOverview(
             NewsAiOverviewCache(
                 text = "旧筛选的速览",
@@ -234,7 +237,7 @@ class NewsAiViewModelTest {
         val articles = listOf(article("1"))
         val vm = newViewModel(service) { articles }
         awaitAiOverview(vm, "旧筛选的速览")
-        val currentKey = overviewFilterKey(NewsFeedFilter())
+        val currentKey = vm.aiOverviewFilterKey.value
         assertTrue(isOverviewFilterStale(vm.aiOverview.value, currentKey))
 
         // 旧正文仍展示；打开弹层不自动重新请求。
@@ -247,6 +250,19 @@ class NewsAiViewModelTest {
         awaitAiOverview(vm, "速览#1")
         assertEquals(currentKey, vm.aiOverview.value.filterKey)
         assertFalse(isOverviewFilterStale(vm.aiOverview.value, currentKey))
+    }
+
+    @Test
+    fun `旧版本缓存没有筛选签名时不误报筛选变化`() {
+        val currentKey = overviewFilterKey(NewsFeedFilter())
+        val legacy = NewsAiOverviewUi(text = "旧版本速览", at = 1_000L, filterKey = "")
+
+        assertFalse(isOverviewFilterStale(legacy, currentKey))
+
+        val tracked = legacy.copy(
+            filterKey = overviewFilterKey(NewsFeedFilter(topics = setOf(NewsTopic.COMPETITION))),
+        )
+        assertTrue(isOverviewFilterStale(tracked, currentKey))
     }
 
     @Test
@@ -344,11 +360,119 @@ class NewsAiViewModelTest {
             articlesOverride = { listOf(article("1")) },
         )
 
+        vm.openAiOverview()
         vm.generateAiOverview()
         assertEquals(0, service.overviewCalls.get())
 
         gate.release()
         awaitAiOverview(vm, "速览#1")
+        assertEquals(1, service.overviewCalls.get())
+    }
+
+    @Test
+    fun `旧速览生成中关闭再打开仍保持旧快照与 stale`() = runBlocking {
+        val oldFilterKey = overviewFilterKey(
+            NewsFeedFilter(topics = setOf(NewsTopic.COMPETITION)),
+        )
+        store.putAiOverview(
+            NewsAiOverviewCache(
+                text = "旧速览",
+                model = "old-model",
+                at = 1_700_000_000_000L,
+                topIds = listOf("1"),
+                feedIds = listOf("1"),
+                filterKey = oldFilterKey,
+            ),
+        )
+        val service = GatedOverviewService()
+        val vm = newViewModel(service) { listOf(article("1")) }
+        awaitAiOverview(vm, "旧速览")
+        val currentKey = vm.aiOverviewFilterKey.value
+
+        vm.openAiOverview()
+        vm.generateAiOverview()
+        withTimeout(5_000) { service.started.await() }
+
+        // 请求开始只进入 loading，旧 text/model/filterKey 不能被新请求覆盖。
+        val loading = vm.aiOverview.value
+        assertTrue(loading.loading)
+        assertEquals("旧速览", loading.text)
+        assertEquals("old-model", loading.model)
+        assertEquals(oldFilterKey, loading.filterKey)
+
+        vm.dismissAiOverview()
+        service.release.complete(Unit)
+
+        val closed = vm.aiOverview.value
+        assertFalse(closed.loading)
+        assertEquals("旧速览", closed.text)
+        assertEquals("old-model", closed.model)
+        assertEquals(oldFilterKey, closed.filterKey)
+
+        vm.openAiOverview()
+        assertTrue(isOverviewFilterStale(vm.aiOverview.value, currentKey))
+        assertEquals(1, service.overviewCalls.get())
+    }
+
+    @Test
+    fun `等待缓存时关闭速览不会再发请求`() = runBlocking {
+        val gate = GatedDataStore()
+        val gatedStore = NewsPrefsStore(gate, json)
+        val service = FakeAiService()
+        val vm = NewsViewModel(
+            prefs = gatedStore,
+            aiConfig = MutableStateFlow(config),
+            aiClient = service,
+            startFeed = false,
+            articlesOverride = { listOf(article("1")) },
+        )
+
+        vm.openAiOverview()
+        vm.generateAiOverview()
+        vm.dismissAiOverview()
+
+        gate.release()
+        withTimeout(5_000) { vm.aiCacheReady.await() }
+
+        assertFalse(vm.aiOverviewOpen.value)
+        assertEquals(0, service.overviewCalls.get())
+    }
+
+    @Test
+    fun `速览失败保留旧结果 重开清掉一次性错误`() = runBlocking {
+        val filterKey = overviewFilterKey(NewsFeedFilter())
+        store.putAiOverview(
+            NewsAiOverviewCache(
+                text = "旧速览",
+                model = "old-model",
+                at = 1_700_000_000_000L,
+                topIds = listOf("1"),
+                feedIds = listOf("1"),
+                filterKey = filterKey,
+            ),
+        )
+        val service = FakeAiService(failOverview = true)
+        val vm = newViewModel(service) { listOf(article("1")) }
+        awaitAiOverview(vm, "旧速览")
+        vm.openAiOverview()
+
+        vm.generateAiOverview()
+        withTimeout(5_000) {
+            vm.aiOverview.first { it.error != null }
+        }
+        val failed = vm.aiOverview.value
+        assertEquals("旧速览", failed.text)
+        assertEquals("old-model", failed.model)
+        assertEquals(filterKey, failed.filterKey)
+        assertEquals(1, service.overviewCalls.get())
+
+        // 关闭再打开展示旧缓存：一次性错误清掉，且不再请求。
+        vm.dismissAiOverview()
+        vm.openAiOverview()
+        withTimeout(5_000) {
+            vm.aiOverview.first { it.error == null }
+        }
+        assertEquals("旧速览", vm.aiOverview.value.text)
         assertEquals(1, service.overviewCalls.get())
     }
 
@@ -453,7 +577,7 @@ class NewsAiViewModelTest {
     }
 
     private fun newViewModel(
-        service: FakeAiService,
+        service: AiSummaryService,
         articles: () -> List<NewsArticle> = { emptyList() },
     ) = NewsViewModel(
         prefs = store,
@@ -510,6 +634,7 @@ class NewsAiViewModelTest {
 
     private class FakeAiService(
         private val failSummarize: Boolean = false,
+        private val failOverview: Boolean = false,
     ) : AiSummaryService {
         val summarizeCalls = AtomicInteger()
         val overviewCalls = AtomicInteger()
@@ -531,7 +656,33 @@ class NewsAiViewModelTest {
             articles: List<AiPrompts.OverviewItem>,
         ): String {
             overviewCalls.incrementAndGet()
+            if (failOverview) throw IllegalStateException("速览网络断开")
             return "速览#${overviewCalls.get()}"
+        }
+    }
+
+    /** 把速览请求卡在生成中，用来验证关闭弹层时的中间状态。 */
+    private class GatedOverviewService : AiSummaryService {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val overviewCalls = AtomicInteger()
+
+        override suspend fun summarize(
+            config: AiProviderConfig,
+            title: String,
+            body: String,
+            publisher: String,
+            publishedAt: String,
+        ): String = "摘要"
+
+        override suspend fun overview(
+            config: AiProviderConfig,
+            articles: List<AiPrompts.OverviewItem>,
+        ): String {
+            overviewCalls.incrementAndGet()
+            started.complete(Unit)
+            release.await()
+            return "新速览"
         }
     }
 }

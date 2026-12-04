@@ -136,6 +136,11 @@ class NewsAiCacheTest {
             overviewFilterKey(NewsFeedFilter()),
             overviewFilterKey(NewsFeedFilter(sortMode = NewsSortMode.RELEVANCE)),
         )
+        // 没有关注主题时「只看关注」也不会收窄列表，不应因此判为筛选变化。
+        assertEquals(
+            overviewFilterKey(NewsFeedFilter()),
+            overviewFilterKey(NewsFeedFilter(onlyFollowed = true)),
+        )
     }
 
     @Test
