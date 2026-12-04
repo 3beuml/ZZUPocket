@@ -1,6 +1,15 @@
 package com.zzupocket.app.ui.nav
 
+import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,10 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Icon
@@ -38,15 +49,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -58,8 +77,17 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.AppVersion
+import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UiPrefs
+import com.zzupocket.app.domain.news.NewsArticle
+import com.zzupocket.app.ui.news.NewsAiDetailSheet
+import com.zzupocket.app.ui.news.NewsDetailScreen
+import com.zzupocket.app.ui.news.NewsScreen
+import com.zzupocket.app.ui.news.NewsViewModel
+import com.zzupocket.app.ui.news.canOpenAiDetail
 import com.zzupocket.app.ui.about.AboutScreen
+import com.zzupocket.app.ui.settings.AiProviderScreen
+import com.zzupocket.app.ui.settings.ClassReminderSettingsScreen
 import com.zzupocket.app.ui.settings.WidgetSettingsScreen
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
 import com.zzupocket.app.ui.components.LocalShowDescriptions
@@ -78,10 +106,11 @@ import com.zzupocket.app.ui.schedule.CourseOverviewScreen
 import com.zzupocket.app.ui.schedule.DisplaySettingsScreen
 import com.zzupocket.app.ui.schedule.ScheduleScreen
 import com.zzupocket.app.ui.settings.AppearanceScreen
-import com.zzupocket.app.ui.settings.ClassReminderSettingsScreen
 import com.zzupocket.app.ui.schedule.WallpaperLayers
 import com.zzupocket.app.ui.schedule.rememberScheduleBackground
 import com.zzupocket.app.ui.today.TodayScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 enum class Destination(
     val route: String,
@@ -95,7 +124,9 @@ enum class Destination(
     // 模块名已从「专注」改成「学习记录」：番茄钟那套配置删掉之后，这一格记的是
     // "什么时候、在哪儿、学了多久"，叫"专注"会让人以为还是番茄钟。底栏只有两个字的位置，
     // 用「记录」。
+    /** 底栏第三格的两个候选；具体显示哪一个由 [UiPrefs.dockThirdSlot] 决定 */
     FOCUS(AppRoutes.FOCUS, "记录", Icons.Filled.Timer, Icons.Outlined.Timer),
+    NEWS(AppRoutes.NEWS, "资讯雷达", Icons.Filled.Radar, Icons.Outlined.Radar),
     CAMPUS(AppRoutes.CAMPUS, "更多", Icons.Filled.Apps, Icons.Outlined.Apps),
 }
 
@@ -120,10 +151,22 @@ private const val ROUTE_LIB_RECORDS = "library_records"
 private const val ROUTE_ABOUT = "about"
 private const val ROUTE_APPEARANCE = "appearance"
 private const val ROUTE_WIDGET_SETTINGS = "widget_settings"
+private const val ROUTE_AI_PROVIDER = "ai_provider"
 private const val ROUTE_CLASS_REMINDER = "class_reminder"
 
 /** "重新裁剪"时用这个占位值代替相册 URI */
 private const val CROP_SOURCE_SAVED = "saved"
+
+/**
+ * 资讯详情退场：跟随返回手势缩到 75%、压暗 30%、圆角 26dp、投影 24dp。
+ *
+ * 缩放锚点偏左、位移仍按整屏宽算，卡片会先"脱离"右边缘再整张抽走；
+ * 实机若觉得 75% 太小，先只调 [DETAIL_EXIT_SCALE]。
+ */
+private const val DETAIL_EXIT_SCALE = 0.75f
+private const val DETAIL_EXIT_DIM = 0.30f
+private val DETAIL_EXIT_RADIUS = 26.dp
+private val DETAIL_EXIT_SHADOW = 24.dp
 
 @Composable
 fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
@@ -132,10 +175,34 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     val currentRoute = backStackEntry?.destination?.route
     val context = LocalContext.current
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
-    val dockDestinations = Destination.entries.filter {
-        it != Destination.FOCUS || prefs.showFocusInDock
+    // 底栏第三格三态：记录（默认，和 0.36.x 一致）/ 资讯雷达 / 隐藏。
+    // 隐藏时收成三格，三格均匀排布；选中哪一格由下面的 currentRoute 判定。
+    val dockDestinations = when (prefs.dockThirdSlot) {
+        DockThirdSlot.FOCUS -> listOf(
+            Destination.TODAY,
+            Destination.SCHEDULE,
+            Destination.FOCUS,
+            Destination.CAMPUS,
+        )
+
+        DockThirdSlot.NEWS -> listOf(
+            Destination.TODAY,
+            Destination.SCHEDULE,
+            Destination.NEWS,
+            Destination.CAMPUS,
+        )
+
+        DockThirdSlot.NONE -> listOf(
+            Destination.TODAY,
+            Destination.SCHEDULE,
+            Destination.CAMPUS,
+        )
     }
-    val showBottomBar = dockDestinations.any { it.route == currentRoute }
+    // 资讯雷达是 tab，但文章详情是全屏页：详情打开时隐藏 dock，否则会压在正文上。
+    // 状态放在 NavHost 外面，才能参与 showBottomBar 的计算。
+    var newsDetailArticle by remember { mutableStateOf<NewsArticle?>(null) }
+    val showBottomBar = dockDestinations.any { it.route == currentRoute } &&
+        (currentRoute != Destination.NEWS.route || newsDetailArticle == null)
 
     /**
      * 切到某个 tab。
@@ -149,6 +216,8 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
      * 从专注页点今天又被弹回课表页）。对照组：正常从今天页点课表再点回来，一切正常。
      */
     fun switchTab(route: String) {
+        // 从雷达详情切走再回来，应该回到列表，而不是残留上一篇的详情。
+        newsDetailArticle = null
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
@@ -262,7 +331,12 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenDisplaySettings = { navController.navigate(ROUTE_DISPLAY) },
                     )
                 }
-                composable(Destination.FOCUS.route) {
+                composable(AppRoutes.FOCUS) {
+                    // 底栏 tab（第三格选「记录」时）与「更多 → 学习记录」共用同一页。
+                    // FocusScreen 保持上游原样：没有返回箭头，尾部保留 dock 的滚动余量。
+                    FocusScreen(onOpenStats = { navController.navigate(ROUTE_FOCUS_STATS) })
+                }
+                composable(AppRoutes.FOCUS_FROM_MORE) {
                     FocusScreen(onOpenStats = { navController.navigate(ROUTE_FOCUS_STATS) })
                 }
                 composable(Destination.CAMPUS.route) {
@@ -274,10 +348,13 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenCard = { navController.navigate(ROUTE_CARD) },
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
                         onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
+                        onOpenNews = { navController.navigate(AppRoutes.NEWS_FROM_MORE) },
+                        onOpenFocus = { navController.navigate(AppRoutes.FOCUS_FROM_MORE) },
+                        onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
+                        onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
                         onOpenAppearance = { navController.navigate(ROUTE_APPEARANCE) },
                         onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
-                        onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
                     )
                 }
                 composable(ROUTE_GATEWAY) {
@@ -297,6 +374,9 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 }
                 composable(ROUTE_ABOUT) {
                     AboutScreen(onBack = { navController.popBackStack() })
+                }
+                composable(ROUTE_AI_PROVIDER) {
+                    AiProviderScreen(onBack = { navController.popBackStack() })
                 }
                 composable(
                     route = "$ROUTE_OVERVIEW/{semesterId}",
@@ -368,6 +448,27 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenLibrary = {
                             navController.navigate(ROUTE_LIBRARY) { launchSingleTop = true }
                         },
+                    )
+                }
+                // 底栏 tab（第三格选「资讯雷达」时）
+                composable(Destination.NEWS.route) {
+                    NewsRadarHost(
+                        isTab = true,
+                        onBack = null,
+                        detailArticle = newsDetailArticle,
+                        onDetailArticleChange = { newsDetailArticle = it },
+                        onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
+                    )
+                }
+                // 「更多 → 资讯雷达」：普通子页；顶栏返回与系统返回都回到「更多」，
+                // 不点亮底栏第三格，也不改变「更多」的选中态。
+                composable(AppRoutes.NEWS_FROM_MORE) {
+                    NewsRadarHost(
+                        isTab = false,
+                        onBack = { navController.popBackStack() },
+                        detailArticle = newsDetailArticle,
+                        onDetailArticleChange = { newsDetailArticle = it },
+                        onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                     )
                 }
                 composable(ROUTE_LOGIN) {
@@ -504,3 +605,230 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
  * contentPadding 上，**最后一条内容才能完整滚出胶囊、不再永远压在 dock 底下**。
  */
 val DOCK_CLEARANCE = 88.dp
+
+
+/**
+ * 资讯雷达的页面主体：底栏 tab 与「更多 → 资讯雷达」共用。
+ *
+ * 两者只有 [isTab]/[onBack] 不同：tab 不显示顶栏返回、列表底部留 dock 余量；
+ * 从「更多」进入时顶栏带返回箭头、底部只留普通呼吸。文章详情仍是覆盖层，
+ * 系统返回先关详情再退出页面。
+ */
+@Composable
+private fun NewsRadarHost(
+    isTab: Boolean,
+    onBack: (() -> Unit)?,
+    detailArticle: NewsArticle?,
+    onDetailArticleChange: (NewsArticle?) -> Unit,
+    onOpenAiProvider: () -> Unit,
+) {
+    val vm: NewsViewModel = viewModel()
+    val context = LocalContext.current
+    val state by vm.state.collectAsStateWithLifecycle()
+    val aiConfigured by vm.aiConfigured.collectAsStateWithLifecycle()
+    val aiDetails by vm.aiDetails.collectAsStateWithLifecycle()
+    val aiOverview by vm.aiOverview.collectAsStateWithLifecycle()
+    val aiOverviewOpen by vm.aiOverviewOpen.collectAsStateWithLifecycle()
+    val aiOverviewFilterKey by vm.aiOverviewFilterKey.collectAsStateWithLifecycle()
+    var detailLoading by remember { mutableStateOf(false) }
+    var detailError by remember { mutableStateOf<String?>(null) }
+    var detailReloadKey by remember { mutableStateOf(0) }
+    // 详情页的 AI 提炼弹层；关闭只收起弹层，缓存留在 VM/DataStore。
+    var detailAiSheetOpen by remember { mutableStateOf(false) }
+    // 详情返回手势进度：0 完全盖住列表，1 完全移出屏幕。
+    val detailBackProgress = remember { Animatable(0f) }
+    val backScope = rememberCoroutineScope()
+    // 换文章或关掉详情时把进度归零，避免下一次打开带着上一张卡片的位移。
+    LaunchedEffect(detailArticle?.id) { detailBackProgress.snapTo(0f) }
+    val openOriginal: (String) -> Unit = { url ->
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+    // 列表的匹配分/分类变化也同步到详情；正文只在切换文章时请求一次。
+    // 首屏预取可能比用户点开更快地补上正文/要点；这里合并最新快照，
+    // 避免详情页重复请求，也避免"列表已有摘要、详情却是空的"。
+    val displayedArticle = detailArticle?.let { article ->
+        state.articles.firstOrNull { it.id == article.id }?.let { matched ->
+            article.copy(
+                matchScore = matched.matchScore,
+                matchReasons = matched.matchReasons,
+                category = matched.category,
+                body = matched.body.ifBlank { article.body },
+                excerpt = matched.excerpt.ifBlank { article.excerpt },
+                keyPoints = matched.keyPoints.ifEmpty { article.keyPoints },
+                eventDate = matched.eventDate ?: article.eventDate,
+                eventPlace = matched.eventPlace ?: article.eventPlace,
+            )
+        } ?: article
+    }
+    Box(Modifier.fillMaxSize()) {
+        // 列表始终留在组合中：打开详情只覆盖，不销毁 LazyColumn/滚动位置。
+        NewsScreen(
+            state = state,
+            onToggleTopic = vm::toggleTopic,
+            onOnlyFollowedChange = vm::setOnlyFollowed,
+            onSortModeChange = vm::setSortMode,
+            onRefresh = vm::refresh,
+            onApplyPending = vm::applyPendingNews,
+            onResetFilters = vm::resetFilters,
+            onClearFilters = vm::clearFilters,
+            onOpenArticle = { article ->
+                detailError = null
+                detailAiSheetOpen = false
+                // 首帧就进入加载态，避免"空正文渲染一帧再显示加载中"。
+                detailLoading = article.body.isBlank()
+                detailReloadKey = 0
+                onDetailArticleChange(article)
+            },
+            onOpenOriginal = { openOriginal(it.url) },
+            onBack = onBack,
+            isTab = isTab,
+            aiOverview = aiOverview,
+            aiOverviewOpen = aiOverviewOpen,
+            aiOverviewFilterKey = aiOverviewFilterKey,
+            aiConfigured = aiConfigured,
+            onAiOverview = { vm.openAiOverview() },
+            onRegenerateAiOverview = { vm.generateAiOverview() },
+            onOpenAiSettings = {
+                // 先收起速览并取消请求；配置成功返回后再打开时状态是干净的。
+                vm.dismissAiOverview()
+                onOpenAiProvider()
+            },
+            onDismissAiOverview = vm::dismissAiOverview,
+            modifier = if (detailArticle != null) {
+                Modifier.clearAndSetSemantics { }
+            } else {
+                Modifier
+            },
+        )
+        AnimatedVisibility(
+            visible = detailArticle != null,
+            enter = fadeIn(tween(180)) +
+                slideInVertically(
+                    animationSpec = tween(180),
+                    initialOffsetY = { it / 12 },
+                ),
+            // 返回立即露出仍在组合中的列表，避免退场过程与底部导航栏抢帧。
+            exit = ExitTransition.None,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val article = displayedArticle ?: return@AnimatedVisibility
+            val ai = aiDetails[article.id]
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // 返回手势进度驱动整张详情右移、缩小并压暗，像卡片被抽走。
+                    .graphicsLayer {
+                        val p = detailBackProgress.value
+                        val scale = 1f - (1f - DETAIL_EXIT_SCALE) * p
+                        transformOrigin = TransformOrigin(0.42f, 0.48f)
+                        translationX = size.width * p
+                        scaleX = scale
+                        scaleY = scale
+                        shape = RoundedCornerShape(DETAIL_EXIT_RADIUS * p)
+                        clip = true
+                        shadowElevation = DETAIL_EXIT_SHADOW.toPx() * p
+                    }
+                    // 压暗在绘制阶段读进度，避免每帧重组。
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Color.Black,
+                            alpha = DETAIL_EXIT_DIM * detailBackProgress.value,
+                        )
+                    }
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                // 详情完全盖住列表，空白区域的点按/滑动也不能漏给后面的列表。
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) { detectTapGestures { } },
+                )
+                NewsDetailScreen(
+                    article = article,
+                    loading = detailLoading,
+                    error = detailError,
+                    aiLoading = ai?.loading == true,
+                    onOpenAi = {
+                        // 正文仍为空且正在加载时，按钮是禁用的；这里再兜一层，
+                        // 避免状态竞态下 VM 用列表导语生成残稿。
+                        if (canOpenAiDetail(detailLoading, article.body)) {
+                            detailAiSheetOpen = true
+                            // 有缓存且 sourceKey 未变时 VM 会直接复用；正文/模型变了才重新请求。
+                            if (aiConfigured) vm.generateAiDetail(article)
+                        }
+                    },
+                    onRetryDetail = { detailReloadKey++ },
+                    onBack = {
+                        detailAiSheetOpen = false
+                        backScope.launch {
+                            detailBackProgress.animateTo(1f, tween(160))
+                            onDetailArticleChange(null)
+                        }
+                    },
+                    onOpenOriginal = openOriginal,
+                )
+            }
+            LaunchedEffect(article.id, detailReloadKey) {
+                if (article.body.isNotBlank()) {
+                    detailLoading = false
+                    return@LaunchedEffect
+                }
+                detailLoading = true
+                detailError = null
+                try {
+                    val loaded = vm.detail(article)
+                    // 用户在请求期间已经返回时，不能把详情重新打开。
+                    if (detailArticle?.id == article.id) {
+                        onDetailArticleChange(loaded)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (detailArticle?.id == article.id) {
+                        detailError = e.message ?: "正文加载失败"
+                    }
+                } finally {
+                    if (detailArticle?.id == article.id) {
+                        detailLoading = false
+                    }
+                }
+            }
+        }
+        if (detailAiSheetOpen && displayedArticle != null) {
+            val sheetAi = aiDetails[displayedArticle.id]
+            NewsAiDetailSheet(
+                summary = sheetAi?.text,
+                loading = sheetAi?.loading == true,
+                error = sheetAi?.error,
+                model = sheetAi?.model.orEmpty(),
+                at = sheetAi?.at ?: 0,
+                configured = aiConfigured,
+                onGenerate = { vm.generateAiDetail(displayedArticle, force = true) },
+                onOpenSettings = {
+                    detailAiSheetOpen = false
+                    onOpenAiProvider()
+                },
+                onOpenOriginal = { openOriginal(displayedArticle.url) },
+                onDismiss = { detailAiSheetOpen = false },
+            )
+        }
+    }
+    // 系统返回键/手势与页面返回按钮一致：先退回资讯列表，而不是直接退出雷达。
+    // 手势进度驱动详情右移缩小；松手完成关闭，取消则弹回。
+    PredictiveBackHandler(enabled = detailArticle != null && !detailAiSheetOpen) { events ->
+        try {
+            events.collect { detailBackProgress.snapTo(it.progress) }
+            detailBackProgress.animateTo(1f, tween(120))
+            onDetailArticleChange(null)
+        } catch (e: CancellationException) {
+            backScope.launch {
+                detailBackProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                )
+            }
+            throw e
+        }
+    }
+}

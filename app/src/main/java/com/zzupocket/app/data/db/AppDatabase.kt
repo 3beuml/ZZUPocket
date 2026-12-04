@@ -53,6 +53,30 @@ data class KvCacheEntity(
     val ttlSeconds: Long,
 )
 
+/**
+ * 资讯雷达的本地快照。
+ *
+ * 打开页面先读它再后台刷新；[body]、[keyPoints] 也缓存，避免每次点进详情都重新抓。
+ * 只存公开网页内容，不含任何登录态或个人信息。
+ */
+@Entity(tableName = "news_articles")
+data class NewsArticleEntity(
+    @androidx.room.PrimaryKey val id: String,
+    val title: String,
+    val url: String,
+    val publishedAt: String,
+    val section: String,
+    val publisher: String,
+    val excerpt: String,
+    val body: String,
+    val category: String,
+    /** JSON 字符串；为空时表示没有结构化要点 */
+    val keyPoints: String,
+    val eventDate: String?,
+    val eventPlace: String?,
+    val fetchedAt: Long,
+)
+
 // ── DAO ────────────────────────────────────────────────────────────────
 
 @Dao
@@ -111,6 +135,22 @@ interface KvCacheDao {
     suspend fun remove(key: String)
 }
 
+@Dao
+interface NewsArticleDao {
+
+    @Query("SELECT * FROM news_articles")
+    suspend fun all(): List<NewsArticleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<NewsArticleEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: NewsArticleEntity)
+
+    @Query("DELETE FROM news_articles")
+    suspend fun clear()
+}
+
 // ── 数据库 ──────────────────────────────────────────────────────────────
 
 @Database(
@@ -128,8 +168,9 @@ interface KvCacheDao {
         TimetableSyncEntity::class,
         RoomOccupancyEntity::class,
         DisplayOverrideEntity::class,
+        NewsArticleEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -146,6 +187,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun timetableSyncDao(): TimetableSyncDao
     abstract fun roomOccupancyDao(): RoomOccupancyDao
     abstract fun displayOverrideDao(): DisplayOverrideDao
+    abstract fun newsArticleDao(): NewsArticleDao
 
     companion object {
         @Volatile
@@ -315,6 +357,52 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v12：资讯雷达本地快照。新表，不动旧数据。
+         *
+         * v11 在 main 上是学习记录重构（focus_sessions 加四列）；本分支的资讯表
+         * 顺延到 11→12。
+         *
+         * 开发机上的 124 包是「v11 + news 表、但没有 main 的四列」的混合库
+         * （它基于 0.36.7），所以这里除了建 news 表，还要按需补齐 focus 四列；
+         * 正式用户的 main v11 已经有这四列，会直接跳过。两边的建表都用
+         * IF NOT EXISTS，保证 main v11（无 news）和旧 v11（已有 news）都能升到 v12。
+         */
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val focusColumns = linkedMapOf(
+                    "placeKind" to "TEXT NOT NULL DEFAULT ''",
+                    "placeDetail" to "TEXT NOT NULL DEFAULT ''",
+                    "isBackfilled" to "INTEGER NOT NULL DEFAULT 0",
+                    "pausedTotalMs" to "INTEGER NOT NULL DEFAULT 0",
+                )
+                focusColumns.forEach { (name, ddl) ->
+                    if (!db.hasColumn("focus_sessions", name)) {
+                        db.execSQL("ALTER TABLE `focus_sessions` ADD COLUMN `$name` $ddl")
+                    }
+                }
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `news_articles` (" +
+                        "`id` TEXT NOT NULL, `title` TEXT NOT NULL, `url` TEXT NOT NULL, " +
+                        "`publishedAt` TEXT NOT NULL, `section` TEXT NOT NULL, `publisher` TEXT NOT NULL, " +
+                        "`excerpt` TEXT NOT NULL, `body` TEXT NOT NULL, `category` TEXT NOT NULL, " +
+                        "`keyPoints` TEXT NOT NULL, `eventDate` TEXT, `eventPlace` TEXT, " +
+                        "`fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                )
+            }
+        }
+
+        /** SQLite 没有 ADD COLUMN IF NOT EXISTS，用 PRAGMA 判断（迁移里的兼容分支用）。 */
+        private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Boolean {
+            query("PRAGMA table_info(`$table`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIndex) == column) return true
+                }
+            }
+            return false
+        }
+
+        /**
          * v8：course_sessions 加 `experiment` 列（issue #7）——print-data 补全的实验/见习排课
          * 要和 micro-server 主数据区分开。全是新列默认 0，不动旧数据。
          */
@@ -354,6 +442,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_8_9,
                 MIGRATION_9_10,
                 MIGRATION_10_11,
+                MIGRATION_11_12,
             )
                 .build()
                 .also { instance = it }

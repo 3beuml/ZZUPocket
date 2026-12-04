@@ -48,6 +48,19 @@ enum class DarkMode { SYSTEM, LIGHT, DARK }
 enum class DarkContrast { STANDARD, MEDIUM, HIGH }
 
 /**
+ * 底栏第三格放什么。
+ *
+ * 记录与资讯雷达都是完整功能，但不必都占底栏：默认保留记录（和 0.36.x 一致），
+ * 想看资讯的可以换成资讯雷达，或者都不要（底栏收成三格）。两者不被选中时仍然能
+ * 从「更多」进入，所以 [NONE] 不会把任何功能藏死。
+ */
+enum class DockThirdSlot {
+    FOCUS,
+    NEWS,
+    NONE,
+}
+
+/**
  * 全应用配色预设。
  *
  * [DYNAMIC] = 跟随系统壁纸的动态取色（最接近原生 Android 的默认观感）；
@@ -115,8 +128,8 @@ data class UiPrefs(
      * 这类补充信息。空态、错误、数值、状态不属于描述，任何情况下都不受它影响。
      */
     val showDescriptions: Boolean = true,
-    /** dock 上是否保留「专注」这一格 */
-    val showFocusInDock: Boolean = true,
+    /** 底栏第三格：记录 / 资讯雷达 / 不显示（见 [DockThirdSlot]） */
+    val dockThirdSlot: DockThirdSlot = DockThirdSlot.FOCUS,
     /**
      * 课程提醒：是否在上课前推送通知（默认关 —— 主动开启时才申请通知权限，不打扰新用户）。
      * 只弹普通通知，不响铃/不振屏之外的额外打扰；走系统闹钟做按需唤醒，无常驻服务。
