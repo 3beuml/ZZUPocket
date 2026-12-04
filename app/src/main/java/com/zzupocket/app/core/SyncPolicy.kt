@@ -20,8 +20,18 @@ object SyncPolicy {
      * @param now 现在（毫秒）
      * @param lastFetchedAt 上次**成功**抓取的时间；null / <= 0 = 从没成功过
      * @param ttlMs 有效期
+     * @param isComplete 上次抓到的数据是否完整。分页/分批抓取时可能只落了一部分
+     *   （见空教室 0.36.1/0.36.6 两次事故），这种"看起来新鲜、实际缺内容"的快照
+     *   必须刷，否则用户出了校门才发现按楼筛选是空的。
      */
-    fun shouldRefresh(now: Long, lastFetchedAt: Long?, ttlMs: Long = TTL_MS): Boolean {
+    fun shouldRefresh(
+        now: Long,
+        lastFetchedAt: Long?,
+        ttlMs: Long = TTL_MS,
+        isComplete: Boolean = true,
+    ): Boolean {
+        // 数据不完整优先于时间判断：TTL 再新也补不回缺的那几页。
+        if (!isComplete) return true
         if (lastFetchedAt == null || lastFetchedAt <= 0L) return true
         // 系统时间被往回调过：当过期处理，免得"永远新鲜"
         if (now < lastFetchedAt) return true

@@ -1,5 +1,6 @@
 package com.zzupocket.app.data.repo
 
+import com.zzupocket.app.core.SyncPolicy
 import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.KvCacheEntity
@@ -82,10 +83,20 @@ class RoomRepository(
     /**
      * 读落盘字典。[requireFresh] = 只拿未过期的（正常路径，省一次网络）；
      * false = 过期也返回（网络失败时的降级兜底——慢变字典的旧数据仍远好过没有）。
+     *
+     * 过期判定走 [SyncPolicy]，顺带获得「系统时间被回拨也算过期」的保护：
+     * 早先这里手写 `now - fetchedAt > ttl`，时钟回拨后差值为负，字典会永远显得新鲜。
      */
     private suspend inline fun <reified T> persistedDict(key: String, requireFresh: Boolean): T? {
         val row = db.kvCacheDao().get(key) ?: return null
-        if (requireFresh && System.currentTimeMillis() - row.fetchedAt > row.ttlSeconds * 1000) return null
+        if (requireFresh && SyncPolicy.shouldRefresh(
+                now = System.currentTimeMillis(),
+                lastFetchedAt = row.fetchedAt,
+                ttlMs = row.ttlSeconds * 1000L,
+            )
+        ) {
+            return null
+        }
         return runCatching { dictJson.decodeFromString<T>(row.payload) }.getOrNull()
     }
 

@@ -48,4 +48,30 @@ class SyncPolicyTest {
         assertFalse(SyncPolicy.shouldRefresh(now, lastFetchedAt = now - 30 * 60 * 1000L, ttlMs = hour))
         assertTrue(SyncPolicy.shouldRefresh(now, lastFetchedAt = now - hour, ttlMs = hour))
     }
+
+    @Test
+    fun `数据不完整时即使刚抓过也要刷新`() {
+        val now = 100 * hour
+        // 快照只落了一部分（分页中断 / 分批没跑完）：TTL 再新也补不回缺的那几页。
+        assertTrue(
+            SyncPolicy.shouldRefresh(now, lastFetchedAt = now - 1, isComplete = false),
+        )
+        // 完整性正常时不改变原有判定。
+        assertFalse(
+            SyncPolicy.shouldRefresh(now, lastFetchedAt = now - 1, isComplete = true),
+        )
+    }
+
+    @Test
+    fun `完整性优先于从未抓过和其它判定`() {
+        val now = 100 * hour
+        // 从未抓过 + 不完整，本来就该刷；这里确认两条规则不打架。
+        assertTrue(
+            SyncPolicy.shouldRefresh(now, lastFetchedAt = null, isComplete = false),
+        )
+        // 时钟回拨 + 不完整，同样成立。
+        assertTrue(
+            SyncPolicy.shouldRefresh(now, lastFetchedAt = now + hour, isComplete = false),
+        )
+    }
 }
