@@ -146,11 +146,18 @@ internal fun NewsAiDetailSheet(
     }
 }
 
-/** 速览正文生成后筛选/排序又变了：旧正文仍可读，但必须提示更新。 */
+/**
+ * 速览正文生成后筛选/排序又变了：旧正文仍可读，但必须提示更新。
+ *
+ * 旧版本缓存没有 filterKey（空串）；那时无法判断筛选是否变化，
+ * 不能一律误报“筛选已变化”。
+ */
 internal fun isOverviewFilterStale(
     overview: NewsAiOverviewUi,
     currentFilterKey: String,
-): Boolean = overview.text != null && overview.filterKey != currentFilterKey
+): Boolean = overview.text != null &&
+    overview.filterKey.isNotBlank() &&
+    overview.filterKey != currentFilterKey
 
 /** 列表顶栏「AI 速览」弹层；结果与开关分开，关闭只收起。 */
 @OptIn(ExperimentalMaterial3Api::class)

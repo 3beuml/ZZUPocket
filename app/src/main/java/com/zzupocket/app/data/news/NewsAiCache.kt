@@ -42,7 +42,8 @@ data class NewsAiOverviewCache(
 fun overviewFilterKey(filter: NewsFeedFilter): String {
     val normalized = filter.normalized()
     val topics = normalized.topics.sortedBy { it.name }.joinToString(",") { it.name }
-    val onlyFollowed = if (normalized.onlyFollowed) "1" else "0"
+    // 没有关注主题时「只看关注」不会收窄列表，不应因此判为筛选变化。
+    val onlyFollowed = if (normalized.topics.isNotEmpty() && normalized.onlyFollowed) "1" else "0"
     return "v1|topics=$topics|only=$onlyFollowed|sort=${normalized.effectiveSortMode.name}"
 }
 

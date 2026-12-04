@@ -629,6 +629,7 @@ private fun NewsRadarHost(
     val aiDetails by vm.aiDetails.collectAsStateWithLifecycle()
     val aiOverview by vm.aiOverview.collectAsStateWithLifecycle()
     val aiOverviewOpen by vm.aiOverviewOpen.collectAsStateWithLifecycle()
+    val aiOverviewFilterKey by vm.aiOverviewFilterKey.collectAsStateWithLifecycle()
     var detailLoading by remember { mutableStateOf(false) }
     var detailError by remember { mutableStateOf<String?>(null) }
     var detailReloadKey by remember { mutableStateOf(0) }
@@ -683,6 +684,7 @@ private fun NewsRadarHost(
             isTab = isTab,
             aiOverview = aiOverview,
             aiOverviewOpen = aiOverviewOpen,
+            aiOverviewFilterKey = aiOverviewFilterKey,
             aiConfigured = aiConfigured,
             onAiOverview = { vm.openAiOverview() },
             onRegenerateAiOverview = { vm.generateAiOverview() },

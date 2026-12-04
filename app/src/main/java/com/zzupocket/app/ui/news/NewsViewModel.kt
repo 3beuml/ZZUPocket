@@ -27,6 +27,7 @@ import com.zzupocket.app.domain.news.NewsSortMode
 import com.zzupocket.app.domain.news.NewsTopic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -94,17 +95,10 @@ class NewsViewModel(
     private fun currentArticles(): List<NewsArticle> =
         articlesOverride?.invoke() ?: state.value.articles
 
-    /** 当前筛选（含尚未写回 DataStore 的本地覆盖）；速览签名以它为准。 */
-    private fun currentFilter(): NewsFeedFilter =
-        filterOverride.value ?: latestFilter.value
-
     private val repository: NewsRepository by lazy {
         repositoryFactory?.invoke() ?: AppGraph.newsRepository
     }
     private val filterOverride = MutableStateFlow<NewsFeedFilter?>(null)
-
-    /** 已持久化的当前筛选；独立于页面 state，避免只为读筛选就触发仓库初始化。 */
-    private val latestFilter = MutableStateFlow(NewsFeedFilter())
 
     /** 后台预取任务；用户点开任一详情时取消，避免正文排队。 */
     private var prefetchJob: Job? = null
@@ -112,8 +106,11 @@ class NewsViewModel(
     /** AI 速览请求；关闭弹层或重新生成时取消，避免完成后把弹层重新打开。 */
     private var aiOverviewJob: Job? = null
 
-    /** 两份缓存都从 DataStore 读完前，先不要判断「有没有缓存」。 */
-    private val aiCacheReady = CompletableDeferred<Unit>()
+    /**
+     * 两份缓存都从 DataStore 读完前，先不要判断「有没有缓存」。
+     * 测试可见，用来在门控 DataStore 下等待缓存真正读完。
+     */
+    internal val aiCacheReady = CompletableDeferred<Unit>()
     private var detailCacheLoaded = false
     private var overviewCacheLoaded = false
 
@@ -148,6 +145,20 @@ class NewsViewModel(
 
     private val filter = combine(prefs.filter, filterOverride) { saved, local -> local ?: saved }
 
+    /**
+     * 速览生成与 UI 共用的筛选签名。
+     *
+     * 统一从 [filter] 派生，避免生成用一份快照、UI 用 `state.filter` 另一份快照，
+     * 刚生成完就因两路 Flow 的短暂时差显示“筛选已变化”。
+     */
+    val aiOverviewFilterKey: StateFlow<String> = filter
+        .map { overviewFilterKey(it) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            overviewFilterKey(NewsFeedFilter()),
+        )
+
     val state: StateFlow<NewsUiState> by lazy {
         combine(
             base,
@@ -172,7 +183,6 @@ class NewsViewModel(
 
     init {
         observeAiCaches()
-        observeFilter()
         observeAiConfiguration()
         if (startFeed) {
             viewModelScope.launch {
@@ -253,13 +263,6 @@ class NewsViewModel(
                     }
                 }
             }
-        }
-    }
-
-    /** 速览签名需要「当前筛选」，但不应为此触发整页 state/仓库初始化。 */
-    private fun observeFilter() {
-        viewModelScope.launch {
-            filter.collect { latestFilter.value = it }
         }
     }
 
@@ -455,7 +458,15 @@ class NewsViewModel(
      */
     fun openAiOverview() {
         _aiOverviewOpen.value = true
-        if (_aiOverview.value.text != null || _aiOverview.value.loading) return
+        val current = _aiOverview.value
+        if (current.text != null) {
+            // 上次失败留下的 error 只属于那一次请求；重开展示旧缓存时清掉。
+            if (current.error != null) {
+                _aiOverview.update { it.copy(error = null) }
+            }
+            return
+        }
+        if (current.loading) return
         viewModelScope.launch {
             aiCacheReady.await()
             if (_aiOverviewOpen.value &&
@@ -468,14 +479,26 @@ class NewsViewModel(
         }
     }
 
-    /** 弹层底部「更新速览 / 重新生成」：无论有没有缓存都重新请求。 */
+    /**
+     * 弹层底部「更新速览 / 重新生成」：无论有没有缓存都重新请求。
+     *
+     * 等待磁盘缓存读完的阶段也是一个可取消 Job：用户关掉弹层时不能
+     * 等缓存读完又偷偷发出请求。
+     */
     fun generateAiOverview() {
-        viewModelScope.launch {
-            // 和 openAiOverview 一样，先等磁盘缓存读完；冷启动时避免把
-            // 「正在读缓存」误判成「没有缓存」而多发一次请求。
+        aiOverviewJob?.cancel()
+        // LAZY 保证先挂上 aiOverviewJob 再开始执行；否则缓存已就绪时
+        // startOverviewGeneration 可能先完成，把 Job 引用覆盖回等待 Job。
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             aiCacheReady.await()
+            if (!_aiOverviewOpen.value) return@launch
+            // 请求 Job 由 startOverviewGeneration 重新挂；先清掉自己，
+            // 避免它在开头 cancel 掉正在执行的当前协程。
+            aiOverviewJob = null
             startOverviewGeneration(currentArticles())
         }
+        aiOverviewJob = job
+        job.start()
     }
 
     /** 关闭弹层：可取消进行中的请求，但保留已经生成/缓存的速览。 */
@@ -516,17 +539,11 @@ class NewsViewModel(
         // 生成时整份筛选列表的 id，最多 300 条；列表已按时间倒序，保留最新。
         val feedIds = trimFeedIds(articles.map { it.id })
         val topIds = targets.map { it.id }
-        val filterKey = overviewFilterKey(currentFilter())
-        val previous = _aiOverview.value
+        val filterKey = aiOverviewFilterKey.value
 
-        _aiOverview.update {
-            it.copy(
-                loading = true,
-                error = null,
-                model = config.effectiveModel,
-                filterKey = filterKey,
-            )
-        }
+        // 请求开始只进入 loading；旧的 text/model/filterKey/at/feedIds/topIds
+        // 全部原样保留。成功才一次性写入新快照，失败/取消自然回到旧快照。
+        _aiOverview.update { it.copy(loading = true, error = null) }
         aiOverviewJob?.cancel()
         aiOverviewJob = viewModelScope.launch {
             try {
@@ -554,14 +571,11 @@ class NewsViewModel(
                 throw e
             } catch (e: Exception) {
                 _aiOverview.update {
-                    // 失败时如果还留着旧速览，filterKey/model 也要回到旧值，
-                    // 否则旧正文会被标成新筛选/新模型的结果。
-                    val keepsPrevious = previous.text != null
+                    // loading 开始时没有覆盖旧快照，这里只落 error；
+                    // 旧 text/model/filterKey/at/feedIds/topIds 保持原样。
                     it.copy(
                         loading = false,
                         error = e.message ?: "AI 速览生成失败",
-                        model = if (keepsPrevious) previous.model else config.effectiveModel,
-                        filterKey = if (keepsPrevious) previous.filterKey else filterKey,
                     )
                 }
             }
