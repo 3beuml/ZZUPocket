@@ -45,6 +45,12 @@ class ScheduleRepository(
     private val auth: AuthRepository,
 ) {
 
+    /**
+     * 空教室快照已拆到 [RoomSnapshotRepository]。这里保留同名方法做转发，
+     * 调用点（RoomViewModel / RoomPrefetch / 测试）不用改。
+     */
+    private val roomSnapshots = RoomSnapshotRepository(db)
+
     // ── 同步 ─────────────────────────────────────────────────────────────
 
     /** 拉学期列表；如果服务端给了当前学期就标记它，否则按日期推断 */
@@ -742,152 +748,35 @@ class ScheduleRepository(
         weeks: List<Int>?,
     ) = "$semesterId|$courseCode|$KIND_ROOM|$weekday|$startUnit|" + (weeks?.joinToString(",") ?: "all")
 
-    // ── 空教室快照（只缓存当天；跨天即失效）────────────────────────────
+    // ── 空教室快照（已拆到 RoomSnapshotRepository，这里只做转发）────────────
 
-    /** 写某一天、某校区的教室占用快照（覆盖写，并顺手清掉更早的） */
     suspend fun saveRoomSnapshot(
         date: String,
         campusId: Long,
         rows: List<RoomCacheRow>,
         fetchedAt: Long = System.currentTimeMillis(),
         replace: Boolean = true,
-    ) {
-        db.withTransaction {
-            // replace = 全量替换（该日期+校区的新一轮抓取）；append = 翻页累积——
-            // 旧实现预取分页时每页都 replace，**每页互相删**，最终快照只剩最后一页
-            // 的教室（2026-11-11 用户实测：12/13 日快照同形、部分日期缺楼）。
-            if (replace) db.roomOccupancyDao().deleteByDateAndCampus(date, campusId)
-            db.roomOccupancyDao().upsertAll(
-                rows.map { r ->
-                    RoomOccupancyEntity(
-                        date = date,
-                        roomId = r.roomId,
-                        campusId = campusId,
-                        code = r.code,
-                        buildingId = r.buildingId,
-                        buildingName = r.buildingName,
-                        campusName = r.campusName,
-                        occupations = r.occupations.joinToString(",") {
-                            "${it.startTime}-${it.endTime}"
-                        },
-                        fetchedAt = fetchedAt,
-                    )
-                },
-            )
-            // 保留窗口：**昨天 ~ 今天+5**，共 7 天（2026-11-05 用户拍定：昨天 1 天 +
-            // 今天起 6 天）。昨天也要留 —— 断网时翻回去能看"昨天此时"的占用。
-            // ⚠️ 必须按**今天**算，不能按"这次抓取的日期"算 —— 否则切到未来某天抓一次，
-            // 会把今天的快照顺手删掉（旧实现正是这样）。
-            pruneOutsideRetentionWindow()
-        }
-    }
+    ) = roomSnapshots.saveRoomSnapshot(date, campusId, rows, fetchedAt, replace)
 
-    /** 保留窗口清理：只保留 [昨天, 今天+ROOM_KEEP_DAYS-2]；调用方须在事务内 */
-    private suspend fun pruneOutsideRetentionWindow() {
-        val today = java.time.LocalDate.now()
-        db.roomOccupancyDao().pruneOutside(
-            minDate = today.minusDays(1).toString(),
-            maxDate = today.plusDays(ROOM_KEEP_DAYS - 2L).toString(),
-        )
-    }
-
-    /**
-     * 分批落库：某一天、某校区、**某一批楼栋**的占用快照（全量分批管线用）。
-     *
-     * ⚠️ 事务内只删/写**本批楼栋**的行 —— 整天 replace 会把其他批已落库的行删掉，
-     * 2026-11-11"预取每页互相覆盖"的教训在批粒度上同样成立。各批都落库后
-     * 该天就是完整快照；中途断网时已完成批（核心楼在最前）保留。
-     *
-     * 空结果不写：把好数据删了又没有替代行等于误删（空响应多为瞬态），
-     * 该批留给调用方标成"未完成"、下次重试。
-     */
     suspend fun saveRoomSnapshotBatch(
         date: String,
         campusId: Long,
         buildingIds: List<Long>,
         rows: List<RoomCacheRow>,
         fetchedAt: Long = System.currentTimeMillis(),
-    ) {
-        if (buildingIds.isEmpty() || rows.isEmpty()) return
-        db.withTransaction {
-            db.roomOccupancyDao().deleteByDateCampusBuildings(date, campusId, buildingIds)
-            db.roomOccupancyDao().upsertAll(
-                rows.map { r ->
-                    RoomOccupancyEntity(
-                        date = date,
-                        roomId = r.roomId,
-                        campusId = campusId,
-                        code = r.code,
-                        buildingId = r.buildingId,
-                        buildingName = r.buildingName,
-                        campusName = r.campusName,
-                        occupations = r.occupations.joinToString(",") {
-                            "${it.startTime}-${it.endTime}"
-                        },
-                        fetchedAt = fetchedAt,
-                    )
-                },
-            )
-            pruneOutsideRetentionWindow()
-        }
-    }
+    ) = roomSnapshots.saveRoomSnapshotBatch(date, campusId, buildingIds, rows, fetchedAt)
 
-    /** 读某一天、某校区的快照；没有返回 null（调用方据此决定"没数据可用"） */
-    suspend fun cachedRoomSnapshot(date: String, campusId: Long): CachedRoomSnapshot? {
-        val rows = db.roomOccupancyDao().byDateAndCampus(date, campusId)
-        return rowsToSnapshot(date, rows)
-    }
+    suspend fun cachedRoomSnapshot(date: String, campusId: Long): CachedRoomSnapshot? =
+        roomSnapshots.cachedRoomSnapshot(date, campusId)
 
-    /** 某天某校区快照里各楼栋最后一次抓取时间（楼栋 → max(fetchedAt)）；没有该楼行则不在 map 里 */
     suspend fun roomSnapshotFetchedAtByBuilding(date: String, campusId: Long): Map<Long, Long> =
-        db.roomOccupancyDao().byDateAndCampus(date, campusId)
-            .groupBy { it.buildingId }
-            .mapValues { (_, rows) -> rows.maxOf { it.fetchedAt } }
+        roomSnapshots.roomSnapshotFetchedAtByBuilding(date, campusId)
 
-    /** 本地快照清单（诊断页"空教室本地快照"卡）：哪几天有、各存了多少间/多少栋 */
     suspend fun roomSnapshotSummary(): List<com.zzupocket.app.data.db.RoomSnapshotSummary> =
-        db.roomOccupancyDao().summary()
+        roomSnapshots.roomSnapshotSummary()
 
-    /**
-     * 读某一天的快照，**不指定校区**（多校区时取最近抓取的那组）。
-     *
-     * 断网时 `campuses()` 拿不到列表、推不出 campusId —— 空教室页的快照渲染
-     * 不能被校区字典卡住（2026-11-05 用户蜂窝实测：明明有快照却整页红条）。
-     * 返回的 [CachedRoomSnapshot.campusId] 让调用方知道该信哪一校区。
-     */
-    suspend fun cachedRoomSnapshotAnyCampus(date: String): CachedRoomSnapshot? {
-        val rows = db.roomOccupancyDao().byDate(date)
-        if (rows.isEmpty()) return null
-        val best = rows.groupBy { it.campusId }
-            .maxByOrNull { (_, group) -> group.maxOf { it.fetchedAt } }
-            ?: return null
-        return rowsToSnapshot(date, best.value)
-    }
-
-    private suspend fun rowsToSnapshot(date: String, rows: List<RoomOccupancyEntity>): CachedRoomSnapshot? {
-        if (rows.isEmpty()) return null
-        val campusId = rows.first().campusId
-        val at = db.roomOccupancyDao().fetchedAt(date, campusId) ?: return null
-        return CachedRoomSnapshot(
-            fetchedAt = at,
-            campusId = campusId,
-            rows = rows.map { e ->
-                RoomCacheRow(
-                    roomId = e.roomId,
-                    code = e.code,
-                    buildingId = e.buildingId,
-                    buildingName = e.buildingName,
-                    campusName = e.campusName,
-                    occupations = e.occupations.split(',')
-                        .mapNotNull { part ->
-                            val a = part.substringBefore('-').toIntOrNull()
-                            val b = part.substringAfter('-', "").toIntOrNull()
-                            if (a != null && b != null) RoomOccupation(a, b) else null
-                        },
-                )
-            },
-        )
-    }
+    suspend fun cachedRoomSnapshotAnyCampus(date: String): CachedRoomSnapshot? =
+        roomSnapshots.cachedRoomSnapshotAnyCampus(date)
 
     companion object {
         /** 本科教务来源名；约定本体在 domain（见 `ScheduleSources.kt`），这里保留转发避免调用点大改 */
