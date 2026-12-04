@@ -79,14 +79,15 @@ class NewsDigestExtractorTest {
 
     @Test
     fun `联系方式标题下的人名电话提取为电话`() {
+        // 夹具用假号：避免任何可能对应真人的号码进仓库。
         val digest = NewsDigestExtractor.extract(
             """十、联系方式
-            |陈老师：18510120524
-            |沈老师：18501132847
+            |张老师：13800000000
+            |李老师：13800000001
             """.trimMargin(),
         )
-        assertTrue(digest.keyPoints.any { it == "电话：18510120524" })
-        assertTrue(digest.keyPoints.none { it.contains("陈老师") })
+        assertTrue(digest.keyPoints.any { it == "电话：13800000000" })
+        assertTrue(digest.keyPoints.none { it.contains("张老师") })
     }
 
     @Test

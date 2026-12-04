@@ -69,7 +69,7 @@ private const val SLOW_HINT_MS = 4_000L
 internal fun canOpenAiDetail(loading: Boolean, body: String): Boolean =
     !(loading && body.isBlank())
 
-/** 正文由主 agent 更新到 article.body；加载失败时保留已有正文。 */
+/** 正文由主流程更新到 article.body；加载失败时保留已有正文。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewsDetailScreen(
