@@ -110,7 +110,72 @@ log "5/6 建 GitHub Release 并上传 APK"
 [[ -f "$TOKEN_FILE" ]] || die "未找到 PAT：$TOKEN_FILE（需 Contents write 权限）"
 TOKEN="$(tr -d '\r\n' < "$TOKEN_FILE")"
 
-BODY="见 CHANGELOG.md 中「${VERSION_NAME}」条目。"
+# Release 正文：从 CHANGELOG.md 的对应条目里提炼**要点**，不整段照搬。
+#
+# 取舍：CHANGELOG 是完整账本（含技术细节、子项、内部重构）；Release 页是给用户看的，
+# 只要「这一版带来什么 + 装之前要知道什么」。所以：
+#   - 只取顶层 `- ` 条目（缩进的子项属于细节，不放进 Release）
+#   - 跳过「内部」开头的条目（重构、测试数这类与用户无关）
+#   - 升级提示（Room 迁移 / 数据保留）单独提到最前
+# Release 正文：从 CHANGELOG.md 的对应条目里提炼要点，不整段照搬。
+#
+# 取舍：CHANGELOG 是完整账本（含技术细节、子项、内部重构）；Release 页是给用户看的,
+# 只要「这一版带来什么 + 装之前要知道什么」。所以只取顶层条目、跳过「内部」、
+# 把升级提示（Room 迁移 / 数据保留）单独提到最前面。
+BODY="$(python - "$VERSION_NAME" CHANGELOG.md <<'PY'
+import re
+import sys
+
+version, path = sys.argv[1], sys.argv[2]
+try:
+    text = open(path, encoding="utf-8").read()
+except OSError:
+    print(f"见 CHANGELOG.md 中「{version}」条目。")
+    raise SystemExit
+
+pattern = re.compile(
+    r"^## " + re.escape(version) + r".*?$(.*?)(?=^## |\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+match = pattern.search(text)
+section = match.group(1).strip() if match else ""
+if not section:
+    print(f"见 CHANGELOG.md 中「{version}」条目。")
+    raise SystemExit
+
+# 顶层条目：行首没有缩进的 `- `。子项（两个空格起）连同其续行一起跳过。
+top_level = []
+current = None
+for line in section.splitlines():
+    if re.match(r"^- ", line):
+        if current:
+            top_level.append(current)
+        current = line[2:].strip()
+    elif current and re.match(r"^  +\S", line):
+        continue  # 子项 / 续行：Release 正文不要
+    elif current and line.strip():
+        current += " " + line.strip()
+if current:
+    top_level.append(current)
+
+upgrade = next(
+    (t for t in top_level
+     if any(k in t for k in ("Room", "数据库", "数据保留", "覆盖安装"))),
+    "",
+)
+
+# 「内部」条目写给维护者，升级提示已单独提前，两者都不进「本次更新」。
+highlights = [t for t in top_level if not t.startswith("内部") and t != upgrade]
+
+parts = ["> 下载下方 APK 直接覆盖安装（Android 12+），数据保留。"]
+if upgrade:
+    parts += ["", "**升级**：" + upgrade]
+if highlights:
+    parts += ["", "**本次更新**", ""]
+    parts += ["- " + t for t in highlights]
+print("\n".join(parts))
+PY
+)"
 create_resp="$(curl -s -X POST "https://api.github.com/repos/${OWNER_REPO}/releases" \
   -H "Authorization: token ${TOKEN}" \
   -H "Accept: application/vnd.github+json" \

@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/3beuml/ZZUPocket?style=flat&label=release)](../../releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#构建)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-677-brightgreen?style=flat)](#构建)
+[![Tests](https://img.shields.io/badge/unit%20tests-679-brightgreen?style=flat)](#构建)
 
 > ⚠️ 本项目是非官方项目。
 > 接口来自公开网页的协议整理与社区项目经验，**随时可能失效或被学校调整**；
@@ -52,20 +52,21 @@
 
 ## 更新记录
 
-**0.37.0（2026-12-02）**
+**0.38.0（2026-12-05）**
 
-- **「专注」改名为「学习记录」**：去掉番茄钟的预设时长、短休/长休等概念，改为纯正计时；「到点轻震」移到计时区
-- **统计次数修正**：首页与统计页的「N 次」改按「一次学习」计算（换科目相邻段算一次），不再数走完的番茄
-- **通知权限加固**（Android 13+）：课程提醒、计时、到点提醒发通知前先检查权限，避免个别设备抛异常
-- **课内安排**（issue #26）：课表已上课的节次可排自己的事，反色计数角标 + 叠层页签展示
-- 单测 452 → 546，无 Room 迁移，覆盖安装数据保留
+- **校园资讯雷达**（来自社区贡献者 @Wuuee 的 PR #29）：底栏第三格改为「学习记录 / 资讯雷达 / 不显示」三选一，
+  默认仍是学习记录；两个功能不被选中时仍能从「更多」进入。读学校官网五个公开栏目，不登录、不携带账号凭据。
+- **AI 摘要（可选，默认关闭）**：入口在「更多 → 账号 → AI 提供商」，只支持 OpenAI 兼容服务（默认 DeepSeek）。
+  Key 加密存储且排除云备份；只在点「AI 提炼 / AI 速览」时才发请求，不配置也能用全部资讯功能。
+- **空教室字典过期判定修复**：系统时间被往回调过时原先会「永远新鲜、再也不刷新」，改用统一判定。
+- 单测 546 → 679，**Room v11 → v12 迁移**，覆盖安装数据保留。
 
 完整历史版本见 [CHANGELOG.md](CHANGELOG.md)。
 
 
 ## 下载安装
 
-到 [Releases](../../releases) 下载最新的 `ZZUPocket-<版本号>.apk`（当前为 `0.37.0`），在手机上安装即可
+到 [Releases](../../releases) 下载最新的 `ZZUPocket-<版本号>.apk`（当前为 `0.38.0`），在手机上安装即可
 （Android 12 / API 31 及以上）。
 
 - 装在手机上会走系统的"未知来源应用"授权；Flyme / MIUI 这类系统还需要在
