@@ -97,15 +97,12 @@ private const val TAG = "LibraryWeb"
  */
 private var cachedWebView: WebView? = null
 
-/** 进入页面时的校园网预检结果 */
-private enum class NetCheck { CHECKING, OK, FAIL }
-
 /**
  * 预检图书馆系统可达性（2.5 秒超时）。
  *
- * 为什么要有：预约系统**只能校内访问**（校外 443 被校园网边界拒，app 只能走明文
- * HTTP:80，见 network_security_config）——不在校园网时 WebView 会白屏加载很久
- * 最后报一个模糊的错。先探再进，把"换环境"变成一句明确提示。
+ * **只作参考，不阻塞加载**：页面会立刻开始加载，只有「页面确实打不开」时
+ * 才用它的结果来解释原因（区分网络/校外问题与学校系统自身故障）。
+ * 早期版本用它做前置拦截，既白等一次往返，又把「校外其实能打开」的情况误判成不可达。
  */
 private suspend fun checkLibReachable(): Boolean = withContext(Dispatchers.IO) {
     try {
@@ -290,68 +287,26 @@ fun LibraryScreen(
     /** 非空时顶栏显示「记录」入口（原生预约记录 + 热力图页） */
     onOpenRecords: (() -> Unit)? = null,
 ) {
-    // ── 校园网预检：先探再进，把"校外白屏很久→模糊报错"变成一句明确提示 ──
-    // 有缓存的 WebView（上次进来过且进程没死）就不必预检了——直接秒开，探测反而添乱。
-    var netCheck by remember { mutableStateOf(if (cachedWebView != null) NetCheck.OK else NetCheck.CHECKING) }
+    // ── 校园网预检：**只作参考，不阻塞加载** ──
+    //
+    // 早先的实现是「先 HEAD 探一次（最长 2.5s 超时）→ 成功才创建 WebView」，
+    // 于是校内也要白等一次往返，校外更要等到超时才看到提示。
+    // 更糟的是：这条预检曾把「校外其实能打开」的情况判成不可达，直接把用户拦在门外
+    // （虽然留了「仍要尝试」出口，但用户会以为坏了）。
+    //
+    // 现在改成：**立刻开始加载页面**；预检在后台同时跑，只在「页面确实加载失败」时
+    // 用来解释原因（区分「校外/网络问题」与「学校系统自身故障」）。
+    var reachable by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
-        if (netCheck == NetCheck.CHECKING) {
-            netCheck = if (checkLibReachable()) NetCheck.OK else NetCheck.FAIL
+        if (cachedWebView == null) {
+            reachable = checkLibReachable()
+        } else {
+            // 有缓存的 WebView = 上次进来成功过，不必再探
+            reachable = true
         }
     }
-    // 用户点了「仍要尝试」：跳过预检结论继续走（校内偶尔误判时留个出口）
-    var forceStart by remember { mutableStateOf(false) }
-    if (netCheck == NetCheck.CHECKING) {
-        // 预检通常 <1s（校内）/ 2.5s 超时（校外），给个轻提示就行
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Color(0xFF2F6BDF))
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "正在检查图书馆系统可达性…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF49454F),
-                )
-            }
-        }
-        return
-    }
-    if (netCheck == NetCheck.FAIL && !forceStart) {
-        // 校外（或网络不通）时的明确提示卡：别让用户对着 WebView 白屏猜
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "图书馆预约系统目前无法访问",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color(0xFF1C1B1F),
-                )
-                Text(
-                    "它只对**校园网内**开放（校外访问被学校网络边界拦截，这是学校侧限制）。\n" +
-                        "请连接校园网后重试；如果已在校园网内，可能是网络波动。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF49454F),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 16.dp)) {
-                    Button(
-                        onClick = {
-                            netCheck = NetCheck.CHECKING
-                            forceStart = false
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF2F6BDF),
-                            contentColor = Color.White,
-                        ),
-                    ) { Text("重新检查") }
-                    TextButton(onClick = { forceStart = true }) { Text("仍要尝试打开") }
-                }
-            }
-        }
-        return
-    }
+
+    // 页面真的加载失败时（error 非空）才显示诊断卡；只有预检也失败才归因为「校外/网络」。
 
     var webView by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
@@ -652,6 +607,9 @@ fun LibraryScreen(
                 ErrorPane(
                     message = message,
                     lastUrl = lastUrl,
+                    // 预检结果只用来**解释原因**：预检也失败 ⇒ 大概率校外/网络问题；
+                    // 预检成功但页面打不开 ⇒ 学校系统自身的问题。不再用它拦截用户。
+                    reachable = reachable,
                     onRetry = { restart() },
                 )
             }
@@ -706,7 +664,13 @@ private fun LoadingVeil(progress: Int, showSkip: Boolean, onSkip: () -> Unit) {
 }
 
 @Composable
-private fun ErrorPane(message: String, lastUrl: String?, onRetry: () -> Unit) {
+private fun ErrorPane(
+    message: String,
+    lastUrl: String?,
+    /** 预检结果：null = 还没探完；true = 服务器可达（那问题在学校侧）；false = 不可达（大概率校外/网络） */
+    reachable: Boolean?,
+    onRetry: () -> Unit,
+) {
     // 同 LoadingVeil：底强制白，色全部钉浅色系，不吃全局深色主题。
     Column(
         modifier = Modifier
@@ -722,9 +686,15 @@ private fun ErrorPane(message: String, lastUrl: String?, onRetry: () -> Unit) {
             color = Color(0xFFB3261E),
             textAlign = TextAlign.Center,
         )
+        // 归因文案按预检结果分开写：让用户一眼知道该做什么，而不是一律怪"校外"。
+        val hint = when (reachable) {
+            false -> "看起来连不上图书馆服务器。它不是只限校园网，也可能只是网络波动；" +
+                "可以先换网络（校园网/移动数据）再试。"
+            true -> "能连上图书馆服务器，但页面没能加载完成 —— 可能是学校系统临时故障，稍后再试一次。"
+            null -> "页面没能加载完成；网络检查还没出结果，可以直接重试。"
+        }
         Text(
-            text = "图书馆系统校外只能走明文 HTTP（学校侧限制），建议连校园网再试。" +
-                (lastUrl?.let { "\n刚尝试的地址：$it" } ?: ""),
+            text = hint + (lastUrl?.let { "\n刚尝试的地址：$it" } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFF49454F),
             textAlign = TextAlign.Center,
