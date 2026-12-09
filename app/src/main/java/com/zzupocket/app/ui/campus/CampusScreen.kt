@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -55,6 +56,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +75,7 @@ import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.AppVersion
 import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UpdatePhase
+import com.zzupocket.app.domain.summaryLine
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.LocalShowDescriptions
@@ -95,6 +98,8 @@ fun CampusScreen(
     onOpenCard: () -> Unit = {},
     onOpenRooms: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    /** 更多 → 考试安排：平时也能查（考试数据本身就只在考前三四周才由教务发布） */
+    onOpenExams: () -> Unit = {},
     /** 「更多」里的固定入口：资讯雷达 / 学习记录。底栏第三格怎么选都不影响它们。 */
     onOpenNews: () -> Unit = {},
     onOpenFocus: () -> Unit = {},
@@ -108,6 +113,16 @@ fun CampusScreen(
     // 从登录页返回时重新读一次：这一页没有自己的 ViewModel，否则会一直显示"登录 / 切换账号"
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         loggedIn = AppGraph.authRepository.isLoggedIn()
+    }
+
+    // 考试入口的副标题：只读本地缓存（不发网络），拿不到就显示空态。
+    // 这一页没有 ViewModel，按 loggedIn 同款方式在 ON_RESUME 时刷新。
+    var examSummary by remember { mutableStateOf("暂无考试安排") }
+    LaunchedEffect(loggedIn) {
+        examSummary = runCatching {
+            val exams = AppGraph.examRepository.cachedExams()
+            exams.summaryLine(java.time.LocalDateTime.now())
+        }.getOrDefault("暂无考试安排")
     }
 
     // ── 检测更新：状态存放在 AppGraph.updateCenter（开屏已静默查过一次）──
@@ -165,6 +180,15 @@ fun CampusScreen(
             EntryCard {
                 Entry(Icons.Filled.MeetingRoom, "教室占用", "按楼查空教室", onOpenRooms)
                 Entry(Icons.Filled.EventSeat, "图书馆座位预约", "学校原版网页", onOpenLibrary)
+                // 考试安排：考试是季节性需求（期末周才密集），所以这里做成**永久入口**
+                // ——低流量页面上的一个入口成本极低，保证「想查什么时候考试」时永远找得到；
+                // 课表页那边则只让它在临考时浮现，不占日常的顶栏。
+                Entry(
+                    Icons.Filled.EventNote,
+                    "考试安排",
+                    examSummary,
+                    onOpenExams,
+                )
                 Entry(
                     Icons.Filled.NotificationsActive,
                     "课程提醒",

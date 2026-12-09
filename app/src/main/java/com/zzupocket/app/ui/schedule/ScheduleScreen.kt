@@ -38,10 +38,13 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -160,6 +163,20 @@ fun ScheduleScreen(
                     }
                 },
                 actions = {
+                    // 考试图标**只在临考时才出现**（最近一场在 7 天内）：考试是季节性需求，
+                    // 平时占着顶栏会挤掉日常操作；临考那几天它自己浮出来，本身就是提醒。
+                    // 平时想查考试走「更多 → 考试安排」，那边是永久入口。
+                    if (state.examNearby) {
+                        IconButton(onClick = { showExams = true }) {
+                            BadgedBox(
+                                badge = {
+                                    Badge { Text("${state.exams.size}") }
+                                },
+                            ) {
+                                Icon(Icons.Filled.EventNote, contentDescription = "考试安排")
+                            }
+                        }
+                    }
                     if (!state.gradMode) {
                         IconButton(onClick = { vm.openPlanEditor() }) {
                             Icon(Icons.Filled.Add, contentDescription = "添加日程")

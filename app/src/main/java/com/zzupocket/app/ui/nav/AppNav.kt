@@ -153,6 +153,7 @@ private const val ROUTE_APPEARANCE = "appearance"
 private const val ROUTE_WIDGET_SETTINGS = "widget_settings"
 private const val ROUTE_AI_PROVIDER = "ai_provider"
 private const val ROUTE_CLASS_REMINDER = "class_reminder"
+private const val ROUTE_EXAMS = "exams"
 
 /** "重新裁剪"时用这个占位值代替相册 URI */
 private const val CROP_SOURCE_SAVED = "saved"
@@ -348,6 +349,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenCard = { navController.navigate(ROUTE_CARD) },
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
                         onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
+                        onOpenExams = { navController.navigate(ROUTE_EXAMS) },
                         onOpenNews = { navController.navigate(AppRoutes.NEWS_FROM_MORE) },
                         onOpenFocus = { navController.navigate(AppRoutes.FOCUS_FROM_MORE) },
                         onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
@@ -371,6 +373,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 }
                 composable(ROUTE_CLASS_REMINDER) {
                     ClassReminderSettingsScreen(onBack = { navController.popBackStack() })
+                }
+                composable(ROUTE_EXAMS) {
+                    com.zzupocket.app.ui.exam.ExamListScreen(
+                        onBack = { navController.popBackStack() },
+                    )
                 }
                 composable(ROUTE_ABOUT) {
                     AboutScreen(onBack = { navController.popBackStack() })

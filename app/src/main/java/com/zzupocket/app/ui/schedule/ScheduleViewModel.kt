@@ -12,6 +12,7 @@ import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.Exam
+import com.zzupocket.app.domain.hasExamWithin
 import com.zzupocket.app.domain.ConflictDisplayChoice
 import com.zzupocket.app.domain.GRAD_SEMESTER_ID
 import com.zzupocket.app.domain.GradLesson
@@ -180,6 +181,16 @@ data class ScheduleUiState(
     val weekCount: Int get() = weeks.size
 
     fun sessionsOf(week: Int): List<Session> = allSessions.filter { it.weekIndex == week }
+
+    /**
+     * 顶栏要不要为考试让出一个图标位。
+     *
+     * 只在「最近一场考试落在 7 天内」时为真：教务通常考前三四周就发布安排，
+     * 若一发布就占顶栏，考前一个月都要被这个图标挤占；真正需要它的是临考那几天。
+     * 平时该干什么还是什么，考试本身仍可从「更多 → 考试安排」查到。
+     */
+    val examNearby: Boolean
+        get() = exams.hasExamWithin(days = 7, now = java.time.LocalDateTime.now())
 
     /**
      * 第 [week] 教学周的第一天（按用户的每周起始日算）；算不出来返回 null。

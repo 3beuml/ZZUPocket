@@ -98,3 +98,38 @@ fun List<Exam>.nextUpcoming(now: java.time.LocalDateTime): Exam? =
     }.minByOrNull { exam ->
         java.time.LocalDateTime.of(exam.date!!, exam.startTime!!)
     }
+
+/**
+ * 考试是否「临近」—— 决定课表页顶栏要不要为它让出一个图标位。
+ *
+ * 为什么不「有考试就显示」：教务通常在考前三四周才发布安排，若一发布就占顶栏，
+ * 考前一个月的日常使用都会被这个图标挤占；而真正需要它的是临考那几天。
+ * 所以只在**最近一场考试落在 [days] 天内**时浮现，平时顶栏保持原样。
+ *
+ * 未排定时间的考试不参与判定（它没有日期，无法算「多近」，放在「更多」页里查）。
+ */
+fun List<Exam>.hasExamWithin(days: Long, now: java.time.LocalDateTime): Boolean {
+    val nearest = nextUpcoming(now) ?: return false
+    val date = nearest.date ?: return false
+    val start = nearest.startTime ?: return false
+    val gap = java.time.Duration.between(now, java.time.LocalDateTime.of(date, start))
+    return !gap.isNegative && gap.toDays() <= days
+}
+
+/**
+ * 「更多」页入口的副标题：不点进去也能看到最关心的那点信息。
+ *
+ * 刻意写得极短（这一行只有一行的宽度）：有考试就给「最近一场 + 日期」，
+ * 全都没排定就给「已发布 N 场，时间待定」，完全没有就是一句空态。
+ */
+fun List<Exam>.summaryLine(now: java.time.LocalDateTime): String {
+    if (isEmpty()) return "暂无考试安排"
+    val nearest = nextUpcoming(now)
+    if (nearest != null) {
+        val month = nearest.date!!.monthValue
+        val day = nearest.date!!.dayOfMonth
+        return "最近 ${month}月${day}日 ${nearest.courseName}"
+    }
+    val pending = count { it.date == null }
+    return if (pending > 0) "已发布 ${size} 场 · 时间待定" else "本学期 ${size} 场"
+}
