@@ -3,6 +3,7 @@ package com.zzupocket.app.domain
 import com.zzupocket.app.core.LibRecordParse
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * 图书馆预约记录的**展示模型**（从原始 JsonObject 提取，字段以 2026-10-31 真机 dump 为准）：
@@ -63,7 +64,7 @@ data class LibRecord(
         }
 
         private fun text(raw: JsonObject, key: String): String? =
-            (raw[key] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            (raw[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
     }
 }
 
