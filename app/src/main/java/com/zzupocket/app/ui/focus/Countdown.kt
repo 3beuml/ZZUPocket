@@ -34,6 +34,7 @@ import com.zzupocket.app.domain.Countdown
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -154,7 +155,7 @@ internal fun CountdownManageDialog(
             confirmButton = {
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { ms ->
-                        pickedDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+                        pickedDate = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
                     }
                     showPicker = false
                 }) { Text("确定") }

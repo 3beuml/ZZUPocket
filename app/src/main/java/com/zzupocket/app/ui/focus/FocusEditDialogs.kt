@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -176,7 +177,7 @@ internal fun ManualRecordDialog(
             confirmButton = {
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { ms ->
-                        pickedDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+                        pickedDate = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
                     }
                     showPicker = false
                 }) { Text("确定") }
