@@ -13,6 +13,8 @@ import com.zzupocket.app.data.auth.TokenStore
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.data.ecard.EcardClient
+import com.zzupocket.app.data.gms.GmsClient
+import com.zzupocket.app.data.gms.GmsScheduleMapper
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.Session
@@ -102,7 +104,7 @@ class ScheduleConflictRefreshTest {
 
     @Test fun oldCacheForcesRefreshWithoutDuplicatingTheoryOrExperiment() = runBlocking {
         seedLegacyCache()
-        assertEquals(4, ScheduleRepository.CACHE_VERSION)
+        assertTrue(ScheduleRepository.CACHE_VERSION > 3)
         assertNull(repo.lastFetchedAt("eas", 194))
         assertTrue(SyncPolicy.shouldRefresh(System.currentTimeMillis(), repo.lastFetchedAt("eas", 194)))
         assertTrue(repo.hasCourseData(194)) // 版本过期仍保留可显示的离线数据。
@@ -132,6 +134,53 @@ class ScheduleConflictRefreshTest {
         assertNull(repo.lastFetchedAt("eas", 194))
         assertEquals(3, db.timetableSyncDao().get("eas", 194)?.cacheVersion)
         assertEquals(1, requests.get())
+    }
+
+    @Test fun gradRefreshRecoversOverwrittenGroupsAndKeepsLocalChoices() = runBlocking {
+        val source = "gms"
+        val semesterId = GmsScheduleMapper.GRAD_SEMESTER_ID
+        val entries = listOf("北1201", "北1202").flatMap { room ->
+            (1..2).map { period ->
+                GmsClient.WeekEntry(7, 1, period, "高等数学", "A", null, "教师甲", room)
+            }
+        }
+        val sessions = GmsScheduleMapper.toSessions(entries)
+        val legacy = sessions.map { it.copy(id = "gms:7:1:1-2:A") }
+        repo.saveTimetable(source, semesterId, legacy, GmsScheduleMapper.toCourses(legacy))
+        val oldRows = db.courseSessionDao().bySemesterAndSource(semesterId, source)
+        assertEquals(1, oldRows.size)
+        db.courseSessionDao().upsertAll(listOf(oldRows.single().copy(
+            id = "custom-stays", courseKey = "$semesterId:P-test", source = "custom",
+            startUnit = 5, endUnit = 6,
+        )))
+        val sync = requireNotNull(db.timetableSyncDao().get(source, semesterId))
+        db.timetableSyncDao().upsert(sync.copy(cacheVersion = 4))
+        assertNull(repo.lastFetchedAt(source, semesterId))
+        assertEquals(1, repo.cachedSessions(source, semesterId).size) // 重拉前仍能离线显示。
+
+        val chosen = sessions.single { it.roomText == "北1202" }
+        repeat(3) { attempt ->
+            val refreshed = if (attempt % 2 == 0) sessions else sessions.reversed()
+            repo.saveTimetable(source, semesterId, refreshed, GmsScheduleMapper.toCourses(refreshed))
+            val rows = db.courseSessionDao().bySemesterAndSource(semesterId, source)
+            assertEquals(sessions.map { it.id }.toSet(), rows.map { it.id }.toSet())
+            assertEquals(2, rows.size)
+            assertEquals(1, db.courseSessionDao().bySemesterAndSource(semesterId, "custom").size)
+            assertNotNull(repo.lastFetchedAt(source, semesterId))
+            if (attempt == 0) {
+                val block = scheduleBlocks(repo.cachedSessions(source, semesterId)).single()
+                repo.saveConflictDisplay(block, setOf(7), block.sessionKeyOf(chosen))
+                repo.saveDisplayNameOverride(semesterId, "A", "自定义课名")
+                repo.saveDisplayRoomOverride(semesterId, "A", 1, 1, null, "自定义教室")
+            }
+            val displayed = scheduleBlocks(
+                repo.cachedSessions(source, semesterId), repo.conflictDisplayChoices(semesterId),
+            ).single()
+            assertEquals(chosen.id, displayed.selectedSession!!.id)
+            assertEquals("自定义课名", displayed.selectedSession!!.courseName)
+            assertEquals("自定义教室", displayed.selectedSession!!.roomText)
+        }
+        assertEquals(0, requests.get())
     }
 
     private companion object {

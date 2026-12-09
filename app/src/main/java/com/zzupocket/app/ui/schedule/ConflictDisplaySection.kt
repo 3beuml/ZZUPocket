@@ -44,7 +44,6 @@ import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.Session
-import com.zzupocket.app.domain.conflictDisplayKey
 
 /** 窄格使用对称的两行标题，不为塞进一行而缩小「课程冲突」。 */
 @Composable
@@ -131,7 +130,7 @@ internal fun ConflictDisplaySection(
     val block = detail.block
     var editing by remember(block.conflictKey, block.weekIndex) { mutableStateOf(false) }
     var selectedKey by remember(block.conflictKey, block.weekIndex, block.selectedSessionKey) {
-        mutableStateOf(block.selectedSession?.conflictDisplayKey())
+        mutableStateOf(block.selectedSession?.let { block.sessionKeyOf(it) })
     }
     var weeks by remember(block.conflictKey, block.weekIndex) { mutableStateOf(setOf(block.weekIndex)) }
     LaunchedEffect(notice) { if (notice != null) editing = false }
@@ -195,7 +194,7 @@ internal fun ConflictDisplaySection(
         Text("刷新课表后可设置本学期的显示方式", style = MaterialTheme.typography.bodySmall)
     } else if (!editing) {
         FilledTonalButton(onClick = {
-            selectedKey = block.selectedSession?.conflictDisplayKey()
+            selectedKey = block.selectedSession?.let { block.sessionKeyOf(it) }
             weeks = setOf(block.weekIndex)
             editing = true
         }, enabled = !saving) { Text("更改显示") }
@@ -203,8 +202,14 @@ internal fun ConflictDisplaySection(
         Text("显示方式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         ConflictDisplayOption("保留课程冲突占位", selectedKey == null, !saving) { selectedKey = null }
         block.sessions.forEach { session ->
-            val key = session.conflictDisplayKey()
-            val label = "显示${session.courseName}" + if (session.experiment) "（实验/见习）" else ""
+            val key = block.sessionKeyOf(session)
+            val sameName = block.sessions.count { it.courseName == session.courseName && it.experiment == session.experiment } > 1
+            val qualifier = if (sameName) {
+                listOfNotNull(session.teacherName, ScheduleText.tidyPlace(session.roomText))
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+            } else ""
+            val label = "显示${session.courseName}" + (if (session.experiment) "（实验/见习）" else "") +
+                (if (qualifier.isNotEmpty()) " · $qualifier" else "")
             ConflictDisplayOption(label, selectedKey == key, !saving) { selectedKey = key }
         }
         Text("适用教学周", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

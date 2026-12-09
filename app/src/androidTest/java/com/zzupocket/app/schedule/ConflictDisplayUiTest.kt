@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -23,6 +25,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.zzupocket.app.data.gms.GmsClient
+import com.zzupocket.app.data.gms.GmsScheduleMapper
 import com.zzupocket.app.data.prefs.GridDensity
 import com.zzupocket.app.data.prefs.BlockBorder
 import com.zzupocket.app.data.prefs.CourseColorMode
@@ -161,6 +165,38 @@ class ConflictDisplayUiTest {
         compose.onNodeWithContentDescription("课程冲突：工程制图、探索人体的奥秘，当前显示探索人体的奥秘，点击更改显示").performClick()
         compose.runOnIdle { assertEquals(2, clicked!!.sessions.size) }
         screenshot("conflict-grid-chosen-dark")
+    }
+
+    @Test fun sameCourseGroupsHaveDistinctOptionsAndSaveTheSelectedGroup() {
+        val rows = GmsScheduleMapper.toSessions(listOf(
+            GmsClient.WeekEntry(7, 1, 1, "高等数学", "A", null, "教师甲", "北1201"),
+            GmsClient.WeekEntry(7, 1, 1, "高等数学", "A", null, "教师甲", "北1202"),
+        ))
+        val block = scheduleBlocks(rows, scopeKey = "20261").single()
+        val detail = ConflictDetails(block, listOf(block))
+        var saved: Pair<String?, Set<Int>>? = null
+        compose.setContent {
+            ZZUPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.AMBER) {
+                CourseDetailSheet(
+                    course = GmsScheduleMapper.toCourses(rows).single(),
+                    onDismiss = {},
+                    onApplyEdits = { _, _, _ -> },
+                    beforeDetails = {
+                        ConflictDisplaySection(detail, false, null, null, {}, { key, weeks -> saved = key to weeks })
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("更改显示").performClick()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand))
+            .performSemanticsAction(SemanticsActions.Expand) { it() }
+        compose.onNodeWithText("显示高等数学 · 教师甲 · 北1202").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("显示高等数学 · 教师甲 · 北1201").assertIsNotSelected()
+        compose.onNodeWithText("保存显示").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(block.sessionKeyOf(rows.single { it.roomText == "北1202" }), saved!!.first)
+            assertEquals(setOf(7), saved!!.second)
+        }
     }
 
     private fun screenshot(name: String, inDialog: Boolean = false) {

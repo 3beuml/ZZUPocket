@@ -1,5 +1,8 @@
 package com.zzupocket.app.data.gms
 
+import com.zzupocket.app.domain.ConflictDisplayChoice
+import com.zzupocket.app.domain.conflictDisplayKey
+import com.zzupocket.app.domain.scheduleBlocks
 import com.zzupocket.app.domain.Period
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,6 +29,95 @@ class GmsScheduleMapperTest {
         teacher = teacher,
         room = room,
     )
+
+    @Test
+    fun `同码冲突可逐项选择且跨周和显示覆盖保持选择`() {
+        val sessions = GmsScheduleMapper.toSessions((7..8).flatMap { week ->
+            listOf(entry(week, 1, 1), entry(week, 1, 1, room = "北1202"))
+        })
+        val blocks = scheduleBlocks(sessions)
+        val first = blocks.first()
+        assertEquals(2, first.sessions.size)
+        assertEquals(first.conflictKey, blocks.last().conflictKey)
+        assertEquals(2, first.sessions.map { first.sessionKeyOf(it) }.toSet().size)
+        for (chosen in first.sessions) {
+            val choice = ConflictDisplayChoice(
+                chosen.semesterId, first.conflictKey, 8, first.sessionKeyOf(chosen),
+            )
+            val renamed = sessions.reversed().map {
+                it.copy(courseName = "自定义课名", roomText = "自定义教室")
+            }
+            val displayed = scheduleBlocks(renamed, listOf(choice))
+            assertTrue(displayed.first().showPlaceholder)
+            val selected = displayed.last().selectedSession!!
+            val expected = sessions.single { it.weekIndex == 8 && it.roomText == chosen.roomText }
+            assertEquals(expected.id, selected.id)
+        }
+    }
+
+    @Test
+    fun `普通研究生冲突沿用旧缓存的选择键`() {
+        val sessions = GmsScheduleMapper.toSessions(listOf(
+            entry(7, 1, 1, code = "A"),
+            entry(7, 1, 1, code = "B", name = "数值分析"),
+        ))
+        val legacy = sessions.map {
+            it.copy(id = "gms:${it.weekIndex}:${it.weekday}:${it.startUnit}-${it.endUnit}:${it.courseCode}")
+        }
+        val oldBlock = scheduleBlocks(legacy).single()
+        val block = scheduleBlocks(sessions).single()
+        assertEquals(oldBlock.conflictKey, block.conflictKey)
+        block.sessions.forEach { assertEquals(it.conflictDisplayKey(), block.sessionKeyOf(it)) }
+        val chosen = oldBlock.sessions.last()
+        val choice = ConflictDisplayChoice(chosen.semesterId, oldBlock.conflictKey, 7, chosen.conflictDisplayKey())
+        assertEquals(chosen.courseCode, scheduleBlocks(sessions, listOf(choice)).single().selectedSession!!.courseCode)
+    }
+
+    @Test
+    fun `空教师和教室继续与null归为同组`() {
+        val sessions = GmsScheduleMapper.toSessions(listOf(
+            entry(7, 1, 1, teacher = null, room = null),
+            entry(7, 1, 2, teacher = "", room = ""),
+        ))
+        assertEquals(1, sessions.size)
+        assertEquals(1..2, sessions.single().let { it.startUnit..it.endUnit })
+    }
+
+    @Test
+    fun `同课程同节不同教师或教室保留独立记录`() {
+        val entries = listOf(
+            entry(7, 1, 1), entry(7, 1, 2),
+            entry(7, 1, 1, room = "北1202"), entry(7, 1, 2, room = "北1202"),
+            entry(7, 1, 1, teacher = "李老师"), entry(7, 1, 2, teacher = "李老师"),
+        )
+        val sessions = GmsScheduleMapper.toSessions(entries)
+        assertEquals(3, sessions.size)
+        assertEquals(3, sessions.map { it.id }.toSet().size)
+        assertTrue(sessions.all { it.startUnit == 1 && it.endUnit == 2 })
+        assertEquals(3, com.zzupocket.app.domain.scheduleBlocks(sessions).single().sessions.size)
+    }
+
+    @Test
+    fun `身份字段含分隔符时仍保留不同分组`() {
+        val sessions = GmsScheduleMapper.toSessions(listOf(
+            entry(7, 1, 1, teacher = "张:李", room = "北1201"),
+            entry(7, 1, 1, teacher = "张", room = "李:北1201"),
+        ))
+        assertEquals(2, sessions.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun `条目乱序和重复不改变分组身份`() {
+        val entries = listOf(
+            entry(7, 1, 1), entry(7, 1, 2),
+            entry(7, 1, 1, room = "北1202"), entry(7, 1, 2, room = "北1202"),
+            entry(8, 1, 1, code = null, name = "无课程号"),
+        )
+        val expected = GmsScheduleMapper.toSessions(entries).map { it.id }.toSet()
+        val actual = GmsScheduleMapper.toSessions(entries.reversed() + entries).map { it.id }
+        assertEquals(expected, actual.toSet())
+        assertEquals(expected.size, actual.size)
+    }
 
     @Test
     fun `连续节次合并成一个块`() {
