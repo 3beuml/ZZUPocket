@@ -70,11 +70,17 @@ import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.Enrollment
 import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.domain.NestedDisplayMode
+import com.zzupocket.app.domain.SOURCE_PLAN
+import com.zzupocket.app.domain.Semester
+import com.zzupocket.app.domain.Session
 import com.zzupocket.app.domain.BlockBorder
 import com.zzupocket.app.domain.CourseColorMode
 import com.zzupocket.app.domain.CourseTextMode
 import com.zzupocket.app.domain.GridDensity
 import com.zzupocket.app.domain.UiPrefs
+import com.zzupocket.app.data.calendar.CalendarExportPrefs
+import com.zzupocket.app.data.calendar.CalendarExportPrefsStore
+import com.zzupocket.app.data.calendar.CalendarSyncRepository
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.SharingStarted
@@ -125,6 +131,61 @@ class DisplaySettingsViewModel : ViewModel() {
     /** 「课程总览」要打开的学期：优先当前学期，退而求其次第一个 */
     suspend fun currentSemesterId(): Int? =
         scheduleRepo.currentSemester()?.id ?: scheduleRepo.semesters().firstOrNull()?.id
+
+    /** 供「日历与导出」面板组装数据（见 [calendarExportFactory]） */
+    fun currentSemesterIdOnce(): Int = 0
+
+    /**
+     * 组装日历导出 VM：它需要「当前学期 + 周次参数 + 全量 Session」——
+     * 这些都从 [scheduleRepo] 现取，本类不缓存课表数据。
+     */
+    fun calendarExportFactory(): androidx.lifecycle.ViewModelProvider.Factory =
+        object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                val context = AppGraph.appContextOrNull() ?: error("App 尚未初始化")
+                val semester: Semester = kotlinx.coroutines.runBlocking {
+                    scheduleRepo.currentSemester()
+                        ?: scheduleRepo.semesters().firstOrNull()
+                        ?: error("没有可用学期：先同步一次课表")
+                }
+                val semesterId = semester.id
+                @Suppress("UNCHECKED_CAST")
+                return CalendarExportViewModel(
+                    semester = semester,
+                    weekSettings = kotlinx.coroutines.runBlocking { store.weekSettings(semesterId) },
+                    exportSessions = {
+                        val courses = scheduleRepo.sessionsOfSemester(semesterId)
+                        // 日程按周展开在 domain 层做，这里把 Plan 还原成每周一条 Session
+                        val plans = scheduleRepo.customPlans(semesterId).flatMap { plan ->
+                            plan.weeks.map { week ->
+                                Session(
+                                    id = "$semesterId:${plan.code}-$week-${plan.weekday}-${plan.startUnit}",
+                                    semesterId = semesterId,
+                                    source = SOURCE_PLAN,
+                                    courseCode = plan.code,
+                                    courseName = plan.name,
+                                    weekIndex = week,
+                                    weekday = plan.weekday,
+                                    startUnit = plan.startUnit,
+                                    endUnit = plan.endUnit,
+                                    date = null,
+                                    startTime = null,
+                                    endTime = null,
+                                    teacherName = plan.teacherName,
+                                    roomText = plan.roomText,
+                                    campusText = null,
+                                    color = plan.colorKey,
+                                )
+                            }
+                        }
+                        courses + plans
+                    },
+                    syncRepository = CalendarSyncRepository(context),
+                    prefsStore = CalendarExportPrefsStore(context),
+                ) as T
+            }
+        }
     fun setBlockBorder(v: BlockBorder) = viewModelScope.launch { store.setBlockBorder(v) }
     fun setTextMode(v: CourseTextMode) = viewModelScope.launch { store.setCourseTextMode(v) }
     fun setDensity(v: GridDensity) = viewModelScope.launch { store.setDensity(v) }
@@ -287,6 +348,13 @@ fun DisplaySettingsScreen(
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val week by vm.week.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showCalendarExport by remember { mutableStateOf(false) }
+    // 日历导出用独立的 VM：它要的数据（当前学期 + 全量 sessions）经 displaySettings VM 转交，
+    // 不塞进已经 1500 行的 ScheduleViewModel。
+    val calendarExportVm: CalendarExportViewModel = viewModel(
+        key = "calendar-export-${vm.currentSemesterIdOnce()}",
+        factory = vm.calendarExportFactory(),
+    )
     val background = rememberScheduleBackground(
         context = context,
         path = prefs.backgroundPath,
@@ -328,6 +396,15 @@ fun DisplaySettingsScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("课程总览（本学期课程与我的日程）") }
+
+            // 「日历与导出」入口：把本学期课程与日程写入系统日历（面板里选目标日历与提醒）
+            if (showCalendarExport) {
+                CalendarExportSheet(viewModel = calendarExportVm, onDismiss = { showCalendarExport = false })
+            }
+            OutlinedButton(
+                onClick = { showCalendarExport = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("日历与导出（写入系统日历）") }
 
             // 教学周放在最上面：周次对不对，比"好不好看"重要得多
             WeekSettingsCard(
