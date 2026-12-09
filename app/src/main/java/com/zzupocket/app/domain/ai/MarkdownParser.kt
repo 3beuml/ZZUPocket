@@ -39,7 +39,7 @@ object MarkdownParser {
                         i++
                     }
                     if (i < lines.size) i++ // 跳过收尾的 ```
-                    blocks += MarkdownBlock.Code(language, code.joinToString("\n").trim())
+                    blocks += MarkdownBlock.Code(language, code.joinToString("\n"))
                 }
 
                 HEADING.matches(trimmed) -> {
