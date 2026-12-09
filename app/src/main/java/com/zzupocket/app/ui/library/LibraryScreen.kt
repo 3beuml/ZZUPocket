@@ -2,7 +2,10 @@ package com.zzupocket.app.ui.library
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -121,6 +124,113 @@ private suspend fun checkLibReachable(): Boolean = withContext(Dispatchers.IO) {
 
 /** 不需要、且国内直连不稳定的第三方域名（拦掉，避免拖死页面） */
 private val BLOCKED_HOSTS = listOf("unpkg.com", "cdn.jsdelivr.net", "fonts.googleapis.com")
+
+/** 拦掉国外 CDN：连不上又一直等，正是页面卡住的常见原因。 */
+private fun blockCdn(request: WebResourceRequest?): WebResourceResponse? {
+    val url = request?.url?.toString().orEmpty()
+    if (BLOCKED_HOSTS.any { url.contains(it) }) {
+        Log.i(TAG, "blocked $url")
+        return WebResourceResponse(
+            "application/javascript",
+            "utf-8",
+            ByteArrayInputStream(ByteArray(0)),
+        )
+    }
+    return null
+}
+
+/** WebView 的固定配置（冷启动与预热共用一份，避免两处配置漂移）。 */
+private fun WebView.applyLibrarySettings() {
+    // debug 包打开 WebView 远程调试（chrome://inspect / 直接用 CDP 进页面查），
+    // release 包保持关闭 —— 开着它等于把页面内容暴露给任何能连 adb 的人。
+    if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = true
+    settings.databaseEnabled = true
+    settings.useWideViewPort = true
+    settings.loadWithOverviewMode = true
+    settings.cacheMode = WebSettings.LOAD_DEFAULT
+    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+    // 这个网页没有深色主题，别让系统/ROM 给它套"强制深色"
+    @Suppress("DEPRECATION")
+    runCatching { settings.forceDark = WebSettings.FORCE_DARK_OFF }
+    setBackgroundColor(android.graphics.Color.WHITE)
+    CookieManager.getInstance().setAcceptCookie(true)
+    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+}
+
+/** 预热是否已经把页面加载到可展示状态（供复用分支决定要不要直接揭掉遮罩）。 */
+private var prewarmedReady = false
+
+/**
+ * 在「更多」页出现时**提前**把图书馆 WebView 建好并开始加载。
+ *
+ * 为什么值得：实测（MEIZU 21 Note）从点进到内容就绪约 2.1 秒，其中
+ * **1.26 秒是学校 SPA 自己的加载**——这段只能靠提前加载来省，其余环节（创建 15ms、
+ * 换票 170ms、票据 302 跳转 460ms）都很小。
+ *
+ * ⚠️ 必须给它**真实尺寸**再加载：0 高视口会让页面的百分比/vh 高度链塌成 0，
+ * 那正是文档里记的「灰屏」根因。这里按屏幕像素先 measure+layout 出视口，
+ * 之后再被 Compose 重新布局时内容已在正确尺寸下渲染好。
+ *
+ * 预热失败（打不开/换票失败）就把实例丢掉，正式进入时走原来的冷启动路径 ——
+ * 只会「没有收益」，不会「更差」。
+ */
+internal fun prewarmLibrary(context: Context) {
+    if (cachedWebView != null) return
+    val app = context.applicationContext
+    val dm = app.resources.displayMetrics
+    val w = dm.widthPixels
+    val h = dm.heightPixels
+    if (w <= 0 || h <= 0) return
+    prewarmedReady = false
+    val view = WebView(app).apply {
+        applyLibrarySettings()
+        webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse? = blockCdn(request)
+
+            override fun onPageFinished(v: WebView?, url: String?) {
+                v?.evaluateJavascript(VH_FIX_JS) { r -> Log.i(TAG, "prewarm vhfix -> $r") }
+                // 落到 /h5/ 的任意路由即视为可用（#/cas/ 是登录中转，#/mo/home 是首页）
+                if (url?.contains("/h5/") == true) {
+                    prewarmedReady = true
+                    Log.i(TAG, "prewarmed ready: $url")
+                }
+            }
+
+            override fun onReceivedError(
+                v: WebView?,
+                request: WebResourceRequest?,
+                err: WebResourceError?,
+            ) {
+                if (request?.isForMainFrame == true) {
+                    Log.w(TAG, "prewarm failed: ${err?.description}")
+                    if (cachedWebView === v) cachedWebView = null
+                }
+            }
+        }
+        // 先撑出真实视口再加载（见上面的灰屏说明）
+        measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+        )
+        layout(0, 0, w, h)
+    }
+    cachedWebView = view
+    Log.i(TAG, "prewarm start ${w}x$h viewport")
+    CoroutineScope(Dispatchers.Main).launch {
+        val ticketUrl = runCatching {
+            com.zzupocket.app.AppGraph.authRepository.libraryReservationTicketUrl()
+        }.getOrNull()
+        // 预热期间用户可能已经进了正式页面（实例被换掉），此时别再往旧实例上加载
+        if (cachedWebView !== view) return@launch
+        view.loadUrl(ticketUrl ?: LIBRARY_URL)
+        Log.i(TAG, "prewarm load=${if (ticketUrl != null) "ticket" else "bare"}")
+    }
+}
 
 /**
  * 页面状态检测 + 立即自愈（加载期每 0.25 秒一次，稳定后每 2 秒当看门狗）。
@@ -310,6 +420,11 @@ fun LibraryScreen(
 
     // 页面真的加载失败时（error 非空）才显示诊断卡；只有预检也失败才归因为「校外/网络」。
 
+    // 预热好的实例进来时页面**早就在正确尺寸下渲染完了**，不必再让用户看遮罩走一遍探测
+    // （实测：探测循环在 contentReady 后按 2 秒节拍跑，白等 2 秒才揭遮罩）。
+    // 这里在组合期就直接判定可见，探测循环随即转入"看门狗"角色守着后续路由切换。
+    val reusedPrewarmed = remember { cachedWebView != null && prewarmedReady }
+
     var webView by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -319,7 +434,7 @@ fun LibraryScreen(
     val ticketScope = rememberCoroutineScope()
 
     /** 页面真正渲染出内容之前，盖一层"正在打开"的提示，别让用户对着一片空白猜 */
-    var contentReady by remember { mutableStateOf(false) }
+    var contentReady by remember { mutableStateOf(reusedPrewarmed) }
     var loadStartedAt by remember { mutableLongStateOf(0L) }
     /**
      * 每次"重新加载"都 +1，用来**重新武装**下面的内容探测器。
@@ -467,30 +582,16 @@ fun LibraryScreen(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
-                    // 复用上次留下的 WebView（进程未死时）：SPA 会话/资源全在，二次进入秒开
+                    // 复用上次留下的 WebView（进程未死时）：SPA 会话/资源全在，二次进入秒开。
+                    // 预热装好的实例也走这里（prewarmedReady 时页面已经在加载/加载完了）。
                     cachedWebView?.let { old ->
                         (old.parent as? ViewGroup)?.removeView(old)
-                        Log.i(TAG, "reuse cached WebView")
+                        Log.i(TAG, "reuse cached WebView (prewarmedReady=$prewarmedReady)")
                         return@AndroidView old
                     }
                     // ⚠️ 用 applicationContext 创建：实例会跨页面存活，挂 Activity 会泄漏
                     WebView(context.applicationContext).apply {
-                        // debug 包打开 WebView 远程调试（chrome://inspect / 直接用 CDP 进页面查），
-                        // release 包保持关闭 —— 开着它等于把页面内容暴露给任何能连 adb 的人。
-                        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.databaseEnabled = true
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        // 这个网页没有深色主题，别让系统/ROM 给它套"强制深色"
-                        @Suppress("DEPRECATION")
-                        runCatching { settings.forceDark = WebSettings.FORCE_DARK_OFF }
-                        setBackgroundColor(android.graphics.Color.WHITE)
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        applyLibrarySettings()
 
                         // ⚠️ 必须在视图被测量出高度之后再 loadUrl。
                         // 否则页面会在"视口高度=0"时完成首屏布局，整条高度链塌成 0：
@@ -573,18 +674,7 @@ fun LibraryScreen(
                             override fun shouldInterceptRequest(
                                 view: WebView?,
                                 request: WebResourceRequest?,
-                            ): WebResourceResponse? {
-                                val url = request?.url?.toString().orEmpty()
-                                if (BLOCKED_HOSTS.any { url.contains(it) }) {
-                                    Log.i(TAG, "blocked $url")
-                                    return WebResourceResponse(
-                                        "application/javascript",
-                                        "utf-8",
-                                        ByteArrayInputStream(ByteArray(0)),
-                                    )
-                                }
-                                return null
-                            }
+                            ): WebResourceResponse? = blockCdn(request)
                         }
 
                         webChromeClient = object : WebChromeClient() {

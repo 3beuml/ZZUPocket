@@ -92,6 +92,18 @@ class MainActivity : ComponentActivity() {
         // 开屏顺便问一次 GitHub 有没有新 release（更多页「检测更新」与 dock 角标用）。
         // 失败无声：红点不误报、不弹打扰；详见 data.update.UpdateCenter。失败也无所谓。
         runCatching { com.zzupocket.app.data.update.UpdateCenter.checkSilently() }
+
+        // 后台预热图书馆 WebView：实测点进到内容就绪约 2.1 秒，其中 1.26 秒是学校 SPA
+        // 自己的加载，只能靠提前加载来省。延迟 3 秒再动手，不跟冷启动抢资源；
+        // 且仅在已登录时预热（没登录换不到票，打开还是要登，预热没意义）。
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(3_000)
+            runCatching {
+                if (AppGraph.authRepository.isLoggedIn()) {
+                    com.zzupocket.app.ui.library.prewarmLibrary(this@MainActivity)
+                }
+            }
+        }
     }
 
     /**
