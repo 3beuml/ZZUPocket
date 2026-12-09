@@ -11,6 +11,7 @@ import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
+import com.zzupocket.app.domain.Exam
 import com.zzupocket.app.domain.ConflictDisplayChoice
 import com.zzupocket.app.domain.GRAD_SEMESTER_ID
 import com.zzupocket.app.domain.GradLesson
@@ -166,12 +167,35 @@ data class ScheduleUiState(
     val conflictSaving: Boolean = false,
     val conflictError: String? = null,
     val conflictNotice: String? = null,
+    /**
+     * 待考安排（尚未结束的考试）。
+     *
+     * 考试是**一次性、精确时刻**的事件，不参与课表的「教学周 × 星期 × 节次」网格；
+     * 这里只作为附带数据，供「本周考试」摘要条与考试清单使用。
+     */
+    val exams: List<Exam> = emptyList(),
 ) {
     /** 该学期有哪些教学周（升序） */
     val weeks: List<Int> get() = selectedSemester?.weekIndices.orEmpty()
     val weekCount: Int get() = weeks.size
 
     fun sessionsOf(week: Int): List<Session> = allSessions.filter { it.weekIndex == week }
+
+    /**
+     * 第 [week] 教学周的第一天（按用户的每周起始日算）；算不出来返回 null。
+     *
+     * 与网格表头、日历导出共用同一套周次换算（[com.zzupocket.app.core.WeekMath]），
+     * 保证「网格显示哪一周」与「考试摘要按哪一周过滤」永远一致。
+     */
+    fun weekStartDate(week: Int): java.time.LocalDate? {
+        val start = weekStart ?: return null
+        return com.zzupocket.app.core.WeekMath.dateOf(
+            weekOneStart = start,
+            week = week,
+            weekday = weekStartDay.isoDay,
+            startDay = weekStartDay,
+        )
+    }
 
     /** 研究生视图有哪些教学周（升序） */
     val gmsWeeks: List<Int> get() = gmsSemester?.weekIndices.orEmpty()
@@ -215,6 +239,8 @@ class ScheduleViewModel(
     private val auth = AppGraph.authRepository
     private val gmsSource = AppGraph.gmsScheduleSource
     private val gmsMapper = AppGraph.gmsScheduleMapper
+    /** 考试是课表页的附加信息，失败不影响课表本身（见 [loadExams]）。 */
+    private val examRepository = AppGraph.examRepository
 
     private val _state = MutableStateFlow(ScheduleUiState())
     val state: StateFlow<ScheduleUiState> = _state.asStateFlow()
@@ -731,7 +757,28 @@ cacheNoticeNeedsLogin = expired,
      * 例外：**本地完全没有数据**（新装/清数据）时必须同步才能画，失败直接报错
      * （2026-11-12 修的"无限转圈"保持不变）。
      */
+    /**
+     * 加载待考安排。
+     *
+     * 与课表**解耦**：考试拉取失败不影响课表渲染（它只是课表页上的附加信息），
+     * 所以这里全程 runCatching，失败就保留缓存里的旧值。
+     */
+    private suspend fun loadExams(force: Boolean = false) {
+        val loaded = runCatching {
+            if (force) examRepository.refresh(force = true) else examRepository.cachedExams()
+        }.getOrElse { cause ->
+            Log.w("ScheduleVM", "读取考试安排失败（不影响课表）", cause)
+            emptyList()
+        }
+        if (loaded.isNotEmpty()) {
+            _state.update { it.copy(exams = loaded) }
+        }
+    }
+
     private suspend fun loadSemester(semester: Semester, loggedIn: Boolean, forceSync: Boolean) {
+        // 考试与课表解耦：先拉一次缓存值（不发网络），命中就立刻上屏；
+        // 真正的刷新放在后面的同步分支里，避免多一次阻塞式网络请求拖慢课表首屏。
+        loadExams(force = false)
         val fetchedAt = runCatching {
             repo.lastFetchedAt(SOURCE_EAS, semester.id)
         }.getOrNull()
@@ -1444,6 +1491,8 @@ cacheNoticeNeedsLogin = expired,
                 sel != null && sel.id != cachedSel?.id ->
                     loadSemester(sel, true, forceSync = false)
             }
+            // 手动刷新顺带更新考试（用户点刷新时期望「所有东西都最新」）
+            loadExams(force = true)
             } finally {
                 _state.update { it.copy(syncing = false) }
             }

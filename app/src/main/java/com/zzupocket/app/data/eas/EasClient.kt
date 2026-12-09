@@ -135,6 +135,38 @@ class EasClient(
         val segmentIndex: Int = 0,
     )
 
+    /**
+     * 考试安排（`/exam/student/exam`）。
+     *
+     * 与课表的结构差异：考试是**一次性、精确时刻**（`date` + `startTime/endTime`），
+     * 不是「教学周 × 星期 × 节次」。未排定时 `date` / `startTime` 都可能为空，
+     * 所以这些字段一律可空 —— 界面必须能表达「待排定」。
+     */
+    @Serializable
+    data class ExamDto(
+        val id: Long? = null,
+        val courseCode: String? = null,
+        /** 课程中文名；字段名对齐上游 `courseNameZh` */
+        val courseNameZh: String = "",
+        val courseNameEn: String? = null,
+        val classCode: String? = null,
+        /** 考试类别：期末考试 / 期中考试 / 补考 / 缓考…；上游是 `{id, nameZh}` 对象 */
+        val examType: NamedDto? = null,
+        val cultivateType: NamedDto? = null,
+        /** 考试日期 `yyyy-MM-dd`；未排定时为空 */
+        val date: String? = null,
+        /** 星期 1..7；`date` 存在时与之匹配 */
+        val weekday: Int? = null,
+        /** 开始时刻；上游给的是带时区的 RFC 9557 串或 `HH:mm`，这里宽松存字符串 */
+        val startTime: String? = null,
+        val endTime: String? = null,
+        /** 考场地点；未排定时为空 */
+        val place: String? = null,
+        val placeEn: String? = null,
+        /** 座位号（上游独立提供时才有） */
+        val seatNumber: String? = null,
+    )
+
     /** 课表里的一节课（已扁平化，直接用） */
     data class Session(
         val courseCode: String,
@@ -169,6 +201,13 @@ class EasClient(
     /** 节次时刻表（作息）。有了它，"第 3 节"才知道是几点几分。 */
     suspend fun fetchPeriods(userToken: String): List<PeriodDto> =
         getData(PERIODS_URL, userToken, "节次表")
+
+    /**
+     * 待考安排。**只返回尚未结束的考试**（已结束的历史考试不在移动端接口范围内），
+     * 未排定日期/时刻的考试也会返回，`date`/`startTime` 为空 —— 界面要能表达「待排定」。
+     */
+    suspend fun fetchExams(userToken: String): List<ExamDto> =
+        getData(EXAMS_URL, userToken, "考试安排")
 
     /**
      * 原始调用：给「教室接口自检」用。
@@ -573,5 +612,8 @@ class EasClient(
         private const val COURSE_URL = "$JWXT/eams-micro-server/api/v1/lesson/student/course-table"
         private const val CURRENT_SEMESTER_URL = "$JWXT/eams-micro-server/api/v1/semester/current-semester"
         private const val PERIODS_URL = "$JWXT/eams-micro-server/api/v1/room/system/course-units"
+
+        /** 考试安排：只返回「尚未结束的待考安排」，不吃学期参数。 */
+        private const val EXAMS_URL = "$MICRO/exam/student/exam"
     }
 }

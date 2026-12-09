@@ -118,6 +118,7 @@ import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.Semester
 import com.zzupocket.app.domain.Session
+import com.zzupocket.app.domain.inWeek
 import com.zzupocket.app.domain.toSlotLines
 import java.time.LocalDate
 import java.time.LocalTime
@@ -137,6 +138,7 @@ fun ScheduleScreen(
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     var showSemesters by remember { mutableStateOf(false) }
     var showWeekPicker by remember { mutableStateOf(false) }
+    var showExams by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
@@ -335,6 +337,23 @@ fun ScheduleScreen(
                         confirmed = state.weekConfirmed,
                         onOpenSettings = onOpenDisplaySettings,
                     )
+                    // 本周考试摘要：考试是一次性精确时刻的事件，不进节次网格，
+                    // 这里只告知「这周有几场」并作为详情入口（点开看时间/地点/座位）。
+                    val shownWeek = if (pagerState != null && pagerState.isScrollInProgress) {
+                        state.weeks.getOrNull(pagerState.currentPage) ?: state.weekIndex
+                    } else {
+                        state.weekIndex
+                    }
+                    val examWeekStart = state.weekStartDate(shownWeek)
+                    if (examWeekStart != null) {
+                        val weekExams = state.exams.inWeek(examWeekStart)
+                        if (weekExams.isNotEmpty()) {
+                            ExamWeekBanner(
+                                exams = weekExams,
+                                onClick = { showExams = true },
+                            )
+                        }
+                    }
                     if (pagerState != null) {
                         WeekPager(
                             pagerState = pagerState,
@@ -384,6 +403,14 @@ fun ScheduleScreen(
                 showWeekPicker = false
             },
             onDismiss = { showWeekPicker = false },
+        )
+    }
+
+    if (showExams) {
+        ExamListSheet(
+            title = "考试安排",
+            exams = state.exams,
+            onDismiss = { showExams = false },
         )
     }
 

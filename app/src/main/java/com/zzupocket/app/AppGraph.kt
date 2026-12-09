@@ -230,6 +230,14 @@ object AppGraph {
     }
 
     /**
+     * 待考安排。缓存复用 `kv_cache`（零 Room 迁移），
+     * 网络失败时退回上次缓存 —— 考试信息旧一点也远好过看不到。
+     */
+    val examRepository: com.zzupocket.app.data.exam.ExamRepository by lazy {
+        com.zzupocket.app.data.exam.ExamRepository(easClient, authRepository, db, json)
+    }
+
+    /**
      * 检测更新的进程内状态中心（「更多」页入口、更新弹窗、dock 角标共用）。
      *
      * 放在组装根上，ui 就能 `AppGraph.updateCenter` 取到它，不必 import `data.update`
