@@ -55,6 +55,31 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun `日期小数和版本号不会被当作列表编号`() {
+        listOf("2026.12.09 报名截止", "3.5 小时", "1.2.3 版本更新").forEach { text ->
+            assertEquals(text, listOf(MarkdownBlock.Paragraph(text)), MarkdownParser.parse(text))
+        }
+    }
+
+    @Test
+    fun `无序列表中的小数续行保留完整数字`() {
+        val blocks = MarkdownParser.parse("- 时长\n  3.5 小时\n- 地点：图书馆")
+        assertEquals(
+            listOf(MarkdownBlock.Bullet(listOf("时长 3.5 小时", "地点：图书馆"))),
+            blocks,
+        )
+    }
+
+    @Test
+    fun `有序列表保留空白分隔和紧凑括号顿号写法`() {
+        val blocks = MarkdownParser.parse("1. 第一步\n2)第二步\n3、第三步\n4.\t第四步")
+        assertEquals(
+            listOf(MarkdownBlock.Numbered(listOf("第一步", "第二步", "第三步", "第四步"))),
+            blocks,
+        )
+    }
+
+    @Test
     fun `普通段落合并连续行`() {
         val blocks = MarkdownParser.parse("第一行\n第二行\n\n下一段")
         assertEquals(2, blocks.size)
