@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import com.zzupocket.app.core.LIB_COOKIE_URL
 import com.zzupocket.app.core.LIB_TOKEN_JS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
@@ -313,6 +315,9 @@ fun LibraryScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var lastUrl by remember { mutableStateOf<String?>(null) }
 
+    /** 换 CAS 票据用的协程作用域（跟随本页生命周期，页面销毁即取消） */
+    val ticketScope = rememberCoroutineScope()
+
     /** 页面真正渲染出内容之前，盖一层"正在打开"的提示，别让用户对着一片空白猜 */
     var contentReady by remember { mutableStateOf(false) }
     var loadStartedAt by remember { mutableLongStateOf(0L) }
@@ -497,7 +502,18 @@ fun LibraryScreen(
                             started = true
                             loadStartedAt = System.currentTimeMillis()
                             Log.i(TAG, "loadUrl($how) view=${width}x$height")
-                            loadUrl(LIBRARY_URL)
+                            // 先在后台换一张 CAS 服务票据：带票据打开 = 进去就是登录态，
+                            // 用户不必在网页里再登一次（TeishuCan 点开即进就是这么做）。
+                            // 换票失败/未登录则退回裸地址，行为与优化前一致。
+                            ticketScope.launch {
+                                val ticketUrl = runCatching {
+                                    com.zzupocket.app.AppGraph.authRepository
+                                        .libraryReservationTicketUrl()
+                                }.getOrNull()
+                                val target = ticketUrl ?: LIBRARY_URL
+                                Log.i(TAG, "load target=${if (ticketUrl != null) "ticket" else "bare"}")
+                                loadUrl(target)
+                            }
                         }
                         addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
                             Log.i(TAG, "view size ${right - left}x${bottom - top}")

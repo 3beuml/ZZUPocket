@@ -70,6 +70,23 @@ class AuthRepository(
     fun requireCasToken(): String =
         currentCasToken() ?: throw AppError.ReLoginRequired()
 
+    /**
+     * 用当前 CAS 登录态换一张**服务票据地址**，用于让内嵌网页「打开即已登录」。
+     *
+     * 背景：图书馆预约那类学校自建 H5 认的是 CAS 的浏览器会话票据，不认我们手里的
+     * userToken；直接打开裸地址会跳登录页，用户得在里面再登一次（TeishuCan 之所以
+     * 点开就进去，就是因为它先换了票再打开）。
+     *
+     * @return 带 ticket 的地址；未登录或换票失败时返回 null —— 调用方应退回裸地址，
+     *   行为与优化前一致，不会更差。
+     */
+    suspend fun libraryReservationTicketUrl(): String? = runCatching {
+        cas.serviceTicketUrl(requireCasToken(), CasClient.SERVICE_LIBRARY_RESERVATION)
+    }.getOrElse { cause ->
+        android.util.Log.w("CasTicket", "图书馆换票失败", cause)
+        null
+    }
+
     // ── 登录编排（账密 → 可能再要短信码 → 换令牌）─────────────────────
 
     suspend fun beginLogin(account: String, password: String): LoginStep {

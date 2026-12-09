@@ -3,6 +3,7 @@ package com.zzupocket.app.data.auth
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.domain.MfaChallenge
 import com.zzupocket.app.core.crypto.Crypto
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -232,6 +233,49 @@ class CasClient(
     private fun attestUrl(challenge: MfaChallenge, path: String): String =
         challenge.attestBaseUrl.trimEnd('/') + "/" + path.trimStart('/')
 
+    /**
+     * 用 `userToken` 向 CAS 换一张**服务票据（service ticket）**，返回带票据的完整跳转地址。
+     *
+     * 为什么需要：图书馆那类学校自建 H5 认的是 **CAS 的浏览器会话票据**，不认我们手里的
+     * `userToken`。直接打开裸地址，页面会认为「没登录」并跳登录页——用户得在里面再登一次。
+     * 拿 token 去 `/cas/a/login?service=...` 换一张一次性票据，把返回的 Location 直接交给
+     * WebView，打开时就已经是登录态（TeishuCan / libzzu 的做法）。
+     *
+     * @param service 目标系统在 CAS 注册的 service 地址（必须与学校侧登记的完全一致）
+     * @return 带 ticket 的重定向地址；拿不到时返回 null（调用方据此退回裸地址，不比原来差）
+     */
+    suspend fun serviceTicketUrl(userToken: String?, service: String): String? =
+        withContext(Dispatchers.IO) {
+            if (service.isBlank() || userToken.isNullOrBlank()) return@withContext null
+            val url = "$BASE/cas/a/login".toHttpUrl().newBuilder()
+                .addQueryParameter("service", service)
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", UA_APP)
+                // 与 libzzu 一致：Cookie 与头都带一份，服务端对两种读法都认
+                .header("Cookie", "X-Id-Token=$userToken")
+                .header("X-Id-Token", userToken)
+                .get()
+                .build()
+            runCatching {
+                // 必须**不跟随重定向**：票据就在 302 的 Location 里
+                noRedirectClient().newCall(request).execute().use { response ->
+                    val location = response.header("Location")
+                    if (location.isNullOrBlank()) {
+                        Log.w(TAG, "换票无 Location：HTTP ${response.code} service=${service.take(60)}")
+                        null
+                    } else {
+                        Log.i(TAG, "换票成功 HTTP ${response.code} → ${location.take(120)}")
+                        location
+                    }
+                }
+            }.getOrElse { cause ->
+                Log.w(TAG, "换票失败 service=${service.take(60)}", cause)
+                null
+            }
+        }
+
     private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
         val response = try {
             client.newCall(request).execute()
@@ -266,8 +310,28 @@ class CasClient(
         const val APP_ID = "com.supwisdom.zzu"
         const val OS_TYPE = "android"
 
+        private const val TAG = "CasTicket"
+
         private val UA_APP = "$APP_VERSION()"
         private const val UA_PUBLIC_KEY = "okhttp/3.12.1"
+
+        /** 图书馆空间预约在 CAS 注册的 service 地址（与 libzzu 的 LIBRARY_RESERVATION_URL 一致）。 */
+        const val SERVICE_LIBRARY_RESERVATION = "http://order.lib.zzu.edu.cn/v4/login/cas"
+
+        /**
+         * 换票专用 client：**必须关闭自动重定向**，否则 OkHttp 会把 302 跟到底，
+         * 票据所在的 Location 头就取不到了。
+         */
+        private val redirectlessClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .build()
+        }
+
+        internal fun noRedirectClient(): OkHttpClient = redirectlessClient
 
         private const val BASE = "https://cas.s.zzu.edu.cn"
         private const val PUBLIC_KEY_URL = "$BASE/token/jwt/publicKey"
