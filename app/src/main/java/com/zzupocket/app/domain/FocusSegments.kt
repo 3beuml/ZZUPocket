@@ -78,9 +78,12 @@ object FocusSegments {
         if (overlapMs <= 0L) return null
         val wallSpanMs = record.endedAt - record.startedAt
         val actual = record.actualSeconds.coerceAtLeast(0)
-        val clippedSeconds = (actual * (overlapMs.toDouble() / wallSpanMs.toDouble()))
-            .roundToInt()
-            .coerceIn(0, actual)
+        // 对原始记录的累计秒数取差，避免相邻窗口独立舍入后总时长增减。
+        fun cumulativeSeconds(at: Long): Int =
+            (actual * ((at - record.startedAt).toDouble() / wallSpanMs.toDouble()))
+                .roundToInt()
+                .coerceIn(0, actual)
+        val clippedSeconds = cumulativeSeconds(overlapEnd) - cumulativeSeconds(overlapStart)
         return record.copy(
             startedAt = overlapStart,
             endedAt = overlapEnd,

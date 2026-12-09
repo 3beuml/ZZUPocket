@@ -213,6 +213,29 @@ class FocusSegmentsTest {
     }
 
     @Test
+    fun `奇数秒跨四点裁剪不会多计一秒`() {
+        // 一小时墙钟扣除一秒暂停，两个半小时不能都舍入成 1800 秒。
+        val r = focus(startedAt = at(3, mi = 30), endedAt = at(4, mi = 30), actualSeconds = 3599)
+        val prevDay = FocusSegments.clipAcrossDay(r, at(4, d = 27), at(4))!!
+        val today = FocusSegments.clipAcrossDay(r, at(4), at(4, d = 29))!!
+        assertEquals(1800, prevDay.actualSeconds)
+        assertEquals(1799, today.actualSeconds)
+        assertEquals(r.actualSeconds, prevDay.actualSeconds + today.actualSeconds)
+    }
+
+    @Test
+    fun `跨三个日窗裁剪不会少计一秒`() {
+        // 33 小时墙钟扣除五秒暂停，逐窗独立舍入会少计一秒。
+        val r = focus(startedAt = at(23, d = 27), endedAt = at(8, d = 29), actualSeconds = 118795)
+        val days = (27..29).map { day ->
+            FocusSegments.clipAcrossDay(r, at(4, d = day), at(4, d = day + 1))!!
+        }
+        assertEquals(r.actualSeconds, days.sumOf { it.actualSeconds })
+        val lastTwoDays = FocusSegments.clipAcrossDay(r, at(4), at(4, d = 30))!!
+        assertEquals(lastTwoDays.actualSeconds, days.drop(1).sumOf { it.actualSeconds })
+    }
+
+    @Test
     fun `actualSeconds 为零但墙钟有跨度时返回零秒记录`() {
         val r = focus(startedAt = at(10), endedAt = at(11), actualSeconds = 0)
         val clipped = FocusSegments.clipAcrossDay(r, at(4), at(4, d = 29))
