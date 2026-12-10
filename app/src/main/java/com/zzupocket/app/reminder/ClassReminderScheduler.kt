@@ -94,14 +94,27 @@ object ClassReminderScheduler {
     private suspend fun doReschedule(context: Context) {
         val store = AppGraph.uiPrefsStore
         val prefs = runCatching { store.flow.first() }.getOrNull()
-        if (prefs == null || !prefs.classReminderEnabled) {
+        if (prefs == null) {
+            cancel(context)
+            return
+        }
+        // 课程与考试共用**同一枚闹钟**，所以任一方开着就要继续排程；
+        // 两个都关掉才撤销闹钟（不留后台唤醒）。
+        val anyEnabled = prefs.classReminderEnabled || prefs.examReminderEnabled
+        if (!anyEnabled) {
             cancel(context)
             return
         }
 
         val now = System.currentTimeMillis()
         val lastKey = runCatching { store.classReminderLastKey() }.getOrNull()
-        val plan = peekNext(now, prefs.classReminderLeadMinutes, lastKey)
+        val plan = peekNext(
+            now = now,
+            leadMinutes = prefs.classReminderLeadMinutes,
+            excludeKey = lastKey,
+            courseEnabled = prefs.classReminderEnabled,
+            examEnabled = prefs.examReminderEnabled,
+        )
         if (plan == null) {
             cancel(context)
             return
@@ -114,22 +127,40 @@ object ClassReminderScheduler {
         now: Long = System.currentTimeMillis(),
         leadMinutes: Int,
         excludeKey: String? = null,
-    ): ClassReminderPlan? = computePlan(now, leadMinutes, excludeKey)
+        courseEnabled: Boolean = true,
+        examEnabled: Boolean = false,
+    ): ClassReminderPlan? = computePlan(now, leadMinutes, excludeKey, courseEnabled, examEnabled)
 
-    private suspend fun computePlan(now: Long, leadMinutes: Int, excludeKey: String?): ClassReminderPlan? {
+    private suspend fun computePlan(
+        now: Long,
+        leadMinutes: Int,
+        excludeKey: String?,
+        courseEnabled: Boolean,
+        examEnabled: Boolean,
+    ): ClassReminderPlan? {
         val repo = AppGraph.scheduleRepository
         val prefs = AppGraph.uiPrefsStore
         // 课表计算是 suspend，先同步取好未来 N 天的数据，再交给纯函数 planner 挑下一节
         val zone = ZoneId.systemDefault()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val periods = runCatching { repo.periods() }.getOrDefault(emptyList())
-        val days = (0 until ClassReminderPlanner.DEFAULT_SCAN_DAYS).associate { offset ->
-            val date = today.plusDays(offset.toLong())
-            val entries = runCatching {
-                val sessions = TodayTimetable.sessionsOn(repo, prefs, date)
-                TodayTimeline.courseEntries(TodayTimetable.displayBlocks(repo, sessions), periods)
-            }.getOrDefault(emptyList())
-            date to entries
+        val days = if (courseEnabled) {
+            (0 until ClassReminderPlanner.DEFAULT_SCAN_DAYS).associate { offset ->
+                val date = today.plusDays(offset.toLong())
+                val entries = runCatching {
+                    val sessions = TodayTimetable.sessionsOn(repo, prefs, date)
+                    TodayTimeline.courseEntries(TodayTimetable.displayBlocks(repo, sessions), periods)
+                }.getOrDefault(emptyList())
+                date to entries
+            }
+        } else {
+            emptyMap()
+        }
+        // 考试只读本地缓存（不发网络）：闹钟重排可能在开机/后台发生，不该在这里等网络。
+        val exams = if (examEnabled) {
+            runCatching { AppGraph.examRepository.cachedExams() }.getOrDefault(emptyList())
+        } else {
+            emptyList()
         }
         return ClassReminderPlanner.planNext(
             today = today,
@@ -137,6 +168,8 @@ object ClassReminderScheduler {
             leadMinutes = leadMinutes,
             excludeKey = excludeKey,
             entriesOn = { date -> days[date].orEmpty() },
+            exams = exams,
+            examReminderEnabled = examEnabled,
         )
     }
 

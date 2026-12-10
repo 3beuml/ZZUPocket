@@ -33,6 +33,18 @@ class ClassReminderNotifications(private val context: Context) {
                 setShowBadge(false)
             },
         )
+        // 考试单独一个频道：考试迟到/走错的后果比缺一节课严重得多，
+        // 用户可能想「上课提醒关掉、考试提醒保留」（或反过来）。分开才能各自控制。
+        manager.createNotificationChannel(
+            NotificationChannel(
+                EXAM_CHANNEL_ID,
+                "考试提醒",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "考前一天与考前一小时提醒（含考场与座位号）"
+                setShowBadge(true)
+            },
+        )
     }
 
     /**
@@ -55,28 +67,39 @@ class ClassReminderNotifications(private val context: Context) {
             Log.w(TAG, "通知未发出：全局通知权限关闭 · $nowMillis")
             return false
         }
+        val isExam = plan.kind == ReminderKind.EXAM
+        val channelId = if (isExam) EXAM_CHANNEL_ID else CHANNEL_ID
+        val notifId = if (isExam) EXAM_NOTIF_ID else NOTIF_ID
+        // 渠道被用户关掉时先自查：否则 notify 静默不显示，会被误判成"发成功了"从而写去重键。
         val channel = context.getSystemService(NotificationManager::class.java)
-            ?.getNotificationChannel(CHANNEL_ID)
+            ?.getNotificationChannel(channelId)
         if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
-            Log.w(TAG, "通知未发出：课程提醒渠道被关闭 · $nowMillis")
+            Log.w(TAG, "通知未发出：提醒渠道被关闭（$channelId） · $nowMillis")
             return false
         }
 
-        // 冲突通知标题写明是冲突；普通课加「下节：」前缀，一眼知道这是下一节课的提醒
-        val title = if (plan.isConflict) "课程冲突 · 请查看课表" else "下节：${plan.title}"
+        // 冲突通知标题写明是冲突；考试沿用 plan 自带的标题（"明天考试 · 高数"）；
+        // 普通课加「下节：」前缀，一眼知道这是下一节课的提醒
+        val title = when {
+            isExam -> plan.title
+            plan.isConflict -> "课程冲突 · 请查看课表"
+            else -> "下节：${plan.title}"
+        }
         val body = buildString {
             append(plan.subtitle.ifBlank { "点开查看课程详情" })
             if (plan.isConflict) append(" · 到点有多个课未选择显示")
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_class)
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(openAppIntent())
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(
+                if (isExam) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT,
+            )
             .setWhen(plan.startAt)
             .setShowWhen(true)
             .build()
@@ -84,7 +107,7 @@ class ClassReminderNotifications(private val context: Context) {
         // 没给通知权限时 notify 会抛 SecurityException（API 33+）；被 ROM 拦截时也可能静默失败。
         // 这里只吞异常、如实返回 false，绝不让提醒把进程搞崩。
         return runCatching {
-            manager.notify(NOTIF_ID, notification)
+            manager.notify(notifId, notification)
             true
         }.getOrElse {
             Log.w(TAG, "通知未发出：notify 抛异常 · $nowMillis", it)
@@ -131,7 +154,11 @@ class ClassReminderNotifications(private val context: Context) {
     companion object {
         private const val TAG = "ClassReminderNotif"
         const val CHANNEL_ID = "class_reminder"
+        /** 考试提醒独立频道（IMPORTANCE_HIGH）：可与课程提醒分开开关 */
+        const val EXAM_CHANNEL_ID = "exam_reminder"
         /** 固定 ID：同一时刻只保留一条，重复触发直接覆盖，不叠一叠通知 */
         const val NOTIF_ID = 2101
+        /** 考试通知用另一个固定 ID：与课程通知互不覆盖 */
+        const val EXAM_NOTIF_ID = 2102
     }
 }

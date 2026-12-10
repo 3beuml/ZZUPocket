@@ -139,6 +139,14 @@ data class UiPrefs(
     val classReminderLeadMinutes: Int = 15,
     /** 迟到超过这个分钟数才丢弃（默认 5，0..60）；0 = 课一开始就丢 */
     val classReminderLateMinutes: Int = 5,
+    /**
+     * 考试提醒：是否在考前推送通知（默认关，跟随「课程提醒」的做法）。
+     *
+     * 考试与课程**共用同一枚闹钟**（同一时刻只允许一个 PendingIntent），
+     * 所以两者都没开时才撤销闹钟；只开考试提醒同样能工作。
+     * 每场考试有两个提醒点：前一天 20:00 与考前 1 小时。
+     */
+    val examReminderEnabled: Boolean = false,
     /** 小组件时间显示为节次（「第3-4节」）；false（默认）= 时刻（10:10-11:50） */
     val widgetTimeAsPeriod: Boolean = false,
     /**

@@ -101,14 +101,20 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
         scope.launch {
             nextPlan = runCatching {
                 AppGraph.uiPrefsStore.classReminderLastKey().let { last ->
-                    ClassReminderScheduler.peekNext(leadMinutes = prefs.classReminderLeadMinutes, excludeKey = last)
+                    ClassReminderScheduler.peekNext(
+                        leadMinutes = prefs.classReminderLeadMinutes,
+                        excludeKey = last,
+                        // 预览要跟实际排程口径一致：只把开着的来源算进来
+                        courseEnabled = prefs.classReminderEnabled,
+                        examEnabled = prefs.examReminderEnabled,
+                    )
                 }
             }.getOrNull()
         }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshState() }
-    LaunchedEffect(prefs.classReminderEnabled, savedLead) { refreshState() }
+    LaunchedEffect(prefs.classReminderEnabled, prefs.examReminderEnabled, savedLead) { refreshState() }
     // 外部改了提前分钟（比如设置页重进）→ 同步回输入框
     LaunchedEffect(savedLead) {
         if (leadText.toIntOrNull() != savedLead) leadText = savedLead.toString()
@@ -148,10 +154,20 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    fun setExamEnabled(v: Boolean) {
+        scope.launch {
+            AppGraph.uiPrefsStore.setExamReminderEnabled(v)
+            ClassReminderScheduler.reschedule(context)
+        }
+        if (v && !hasNotif) {
+            notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("课程提醒") },
+                title = { Text("课程与考试提醒") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -174,6 +190,26 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
                     supportingContent = { DescriptionText("在上课前弹出一条通知") },
                     trailingContent = {
                         Switch(checked = prefs.classReminderEnabled, onCheckedChange = { setEnabled(it) })
+                    },
+                )
+            }
+
+            // 考试提醒：与课程提醒**共用同一枚闹钟**（同一时刻只允许一个 PendingIntent），
+            // 所以两者各自独立开关，任一方开着都能工作；关掉一个不会连带关掉另一个。
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                ListItem(
+                    headlineContent = { Text("考试提醒") },
+                    supportingContent = {
+                        DescriptionText(
+                            "考前一天 20:00 与考前 1 小时各提醒一次，含考场与座位号。" +
+                                "考试安排由教务发布，没发布时不会有提醒。",
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = prefs.examReminderEnabled,
+                            onCheckedChange = { setExamEnabled(it) },
+                        )
                     },
                 )
             }

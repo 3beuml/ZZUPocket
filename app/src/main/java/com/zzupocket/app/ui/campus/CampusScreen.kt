@@ -191,11 +191,15 @@ fun CampusScreen(
                 )
                 Entry(
                     Icons.Filled.NotificationsActive,
-                    "课程提醒",
-                    if (prefs.classReminderEnabled) {
-                        "已开启 · 课前 ${prefs.classReminderLeadMinutes} 分钟通知"
-                    } else {
-                        "上课前弹一条通知（默认关）"
+                    "课程与考试提醒",
+                    when {
+                        prefs.classReminderEnabled && prefs.examReminderEnabled ->
+                            "课程与考试提醒均已开启"
+                        prefs.classReminderEnabled ->
+                            "课程提醒已开启 · 课前 ${prefs.classReminderLeadMinutes} 分钟通知"
+                        prefs.examReminderEnabled ->
+                            "考试提醒已开启 · 考前一天与考前 1 小时"
+                        else -> "上课前与考试前弹通知（默认关）"
                     },
                     onOpenClassReminder,
                 )
