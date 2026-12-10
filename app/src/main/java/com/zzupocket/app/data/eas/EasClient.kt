@@ -15,6 +15,8 @@ import com.zzupocket.app.domain.RoomType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
@@ -138,33 +140,42 @@ class EasClient(
     /**
      * 考试安排（`/exam/student/exam`）。
      *
-     * 与课表的结构差异：考试是**一次性、精确时刻**（`date` + `startTime/endTime`），
-     * 不是「教学周 × 星期 × 节次」。未排定时 `date` / `startTime` 都可能为空，
-     * 所以这些字段一律可空 —— 界面必须能表达「待排定」。
+     * 与课表的结构差异：考试是**一次性、精确时刻**，不是「教学周 × 星期 × 节次」。
+     * 未排定时 `examDate` / 时刻都可能缺失，所以这些字段一律可空 —— 界面必须能表达「待排定」。
+     *
+     * ⚠️ 字段名与形态都是**实测**确定的（2026-12-10 抓包，字段名与直觉不同）：
+     *  - 日期是 `examDate`（不是 `date`），格式 `yyyy-MM-dd`；
+     *  - 星期是 `weekDay`（不是 `weekday`）；
+     *  - `startTime` / `endTime` 是**数字**的 HHMM（`1600` = 16:00，与节次表 `PeriodDto.startTime`
+     *    同一套编码），也可能是带时区的字符串 —— 所以用 [JsonElement] 接，交给映射层宽容解析。
+     *    早先声明成 `String?` 时数字直接被判为「无值」，导致明明有时间的考试显示成「时间待定」。
      */
     @Serializable
     data class ExamDto(
         val id: Long? = null,
+        val studentCode: String? = null,
         val courseCode: String? = null,
         /** 课程中文名；字段名对齐上游 `courseNameZh` */
         val courseNameZh: String = "",
         val courseNameEn: String? = null,
         val classCode: String? = null,
-        /** 考试类别：期末考试 / 期中考试 / 补考 / 缓考…；上游是 `{id, nameZh}` 对象 */
+        /** 考试类别：期末考试 / 期中考试 / 补考 / 缓考…；上游是带 nameZh 的对象 */
         val examType: NamedDto? = null,
         val cultivateType: NamedDto? = null,
-        /** 考试日期 `yyyy-MM-dd`；未排定时为空 */
-        val date: String? = null,
-        /** 星期 1..7；`date` 存在时与之匹配 */
-        val weekday: Int? = null,
-        /** 开始时刻；上游给的是带时区的 RFC 9557 串或 `HH:mm`，这里宽松存字符串 */
-        val startTime: String? = null,
-        val endTime: String? = null,
-        /** 考场地点；未排定时为空 */
+        /** 考试日期 `yyyy-MM-dd`（上游字段名是 `examDate`）；未排定时为空 */
+        @SerialName("examDate")
+        val examDate: String? = null,
+        /** 星期 1..7（上游字段名是 `weekDay`）；`examDate` 存在时与之匹配 */
+        @SerialName("weekDay")
+        val weekDay: Int? = null,
+        /** 开始时刻：可能是 HHMM 数字（1600）或带时区字符串，见类注释 */
+        val startTime: JsonElement? = null,
+        val endTime: JsonElement? = null,
+        /** 考场地点；未排定时为空。注意上游会给出字面量的 "null null null" 占位串 */
         val place: String? = null,
         val placeEn: String? = null,
         /** 座位号（上游独立提供时才有） */
-        val seatNumber: String? = null,
+        val seatNumber: JsonElement? = null,
     )
 
     /** 课表里的一节课（已扁平化，直接用） */

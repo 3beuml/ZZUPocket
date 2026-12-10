@@ -35,6 +35,24 @@ data class Exam(
         get() = date != null && startTime != null && endTime != null
 
     /**
+     * 这场考试是否已经考完。
+     *
+     * 为什么需要：教务的待考接口**并不保证只返回未结束的考试**（实测 2026-12-10：
+     * 一场 12-03 已考完的期末考试仍在列表里）。一直留着会让人怀疑「是不是还有一场没考」。
+     *
+     * 判断口径：有结束时刻就用它；只有日期就用当天结束（24:00）；两者都没有（待排定）
+     * 无法判断，**返回 false** —— 宁可多留一场待排定的，也不要把还没考的误删。
+     */
+    fun isFinished(now: java.time.LocalDateTime): Boolean {
+        val d = date ?: return false
+        val endOfExam = endTime?.let { java.time.LocalDateTime.of(d, it) }
+            ?: startTime?.let { java.time.LocalDateTime.of(d, it).plusHours(3) }
+            // 只有日期：按当天结束算，避免把「今天还有一场」误判成已结束
+            ?: d.plusDays(1).atStartOfDay()
+        return now.isAfter(endOfExam)
+    }
+
+    /**
      * 排入日历时的 uid：前缀与课程事件区分开（`exam` vs `session`），
      * 这样「移除已导入」时两类事件各自独立认领，不会互相误删。
      */

@@ -48,7 +48,12 @@ class ExamRepository(
         }
         try {
             val token = auth.requireCasToken()
-            val fetched = eas.fetchExams(token).map { it.toDomain() }.distinctBy { it.key }
+            val fetched = eas.fetchExams(token).map { it.toDomain() }
+                // 接口**不保证只返回未结束的考试**（实测 2026-12-10：已考完的期末考试仍在
+                // 返回列表里）。已结束的考试还留在列表里会让人以为「是不是还有一场没考」，
+                // 按结束时刻过滤掉；没有具体时刻的（待排定）无法判断，一律保留。
+                .filterNot { it.isFinished(now = java.time.LocalDateTime.now()) }
+                .distinctBy { it.key }
             writeCache(fetched)
             fetched
         } catch (cause: Exception) {
