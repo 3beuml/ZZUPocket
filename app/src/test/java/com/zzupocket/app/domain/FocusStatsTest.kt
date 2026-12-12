@@ -283,6 +283,25 @@ class FocusStatsTest {
     }
 
     @Test
+    fun `跨四点奇数秒记录的逐日与区间汇总保持一致`() {
+        val r = focus(seconds = 3599, startedAt = at(2026, 11, 28, 3, 30))
+            .copy(endedAt = at(2026, 11, 28, 4, 30))
+        val records = listOf(r)
+        val byDay = FocusStats.secondsByDay(records, zone)
+        assertEquals(
+            mapOf(LocalDate.of(2026, 11, 27) to 1800, LocalDate.of(2026, 11, 28) to 1799),
+            byDay,
+        )
+        assertEquals(FocusStats.totals(records, zone).seconds, byDay.values.sum())
+        byDay.forEach { (day, seconds) ->
+            val totals = FocusStats.totalsBetween(
+                records, FocusStats.dayStart(day, zone), FocusStats.dayEnd(day, zone), zone,
+            )
+            assertEquals(seconds, totals.seconds)
+        }
+    }
+
+    @Test
     fun `区间汇总对跨四点记录只算窗口内的占比`() {
         val r = FocusRecord(
             id = 98, tagId = null, tagName = "", phase = Phase.FOCUS,
