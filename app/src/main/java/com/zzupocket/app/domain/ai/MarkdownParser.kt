@@ -111,6 +111,7 @@ object MarkdownParser {
 
     private val HEADING = Regex("^(#{1,6})\\s+(.+)$")
     private val BULLET = Regex("^\\s*(?:[-*+]|•)\\s+(.+)$")
-    private val NUMBERED = Regex("^\\s*\\d+[.)、]\\s*(.+)$")
+    // 点号后需要空白，避免把日期、小数和版本号当成列表。
+    private val NUMBERED = Regex("^\\s*\\d+(?:\\.\\s+|[)、]\\s*)(.+)$")
     private val DIVIDER = Regex("^\\s*([-*_]\\s*){3,}$")
 }
