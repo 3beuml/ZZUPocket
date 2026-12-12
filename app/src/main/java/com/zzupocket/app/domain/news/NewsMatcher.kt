@@ -37,16 +37,17 @@ object NewsMatcher {
         val interests = profile.interests.map(String::trim).filter(String::isNotEmpty)
         val normalizedTitle = normalize(title)
         val normalizedBody = normalize(body)
+        val normalizedPublisher = normalize(publisher)
         val reasons = mutableListOf<String>()
         var score = 0
 
         interests.forEach { interest ->
             val key = normalize(interest)
             val aliases = aliases(key)
-            if (aliases.any(normalizedTitle::contains)) {
+            if (aliases.any { containsKeyword(title, normalizedTitle, it) }) {
                 score += 40
                 reasons += "命中兴趣：$interest（标题）"
-            } else if (aliases.any(normalizedBody::contains)) {
+            } else if (aliases.any { containsKeyword(body, normalizedBody, it) }) {
                 score += 20
                 reasons += "命中兴趣：$interest"
             }
@@ -71,7 +72,7 @@ object NewsMatcher {
                 reasons += "近 30 天发布"
             }
         }
-        if (publisher.isNotBlank() && interests.any { normalize(publisher).contains(normalize(it)) }) {
+        if (publisher.isNotBlank() && interests.any { containsKeyword(publisher, normalizedPublisher, normalize(it)) }) {
             score += 10
             reasons += "信息来源与兴趣相关"
         }
@@ -86,18 +87,18 @@ object NewsMatcher {
         category: NewsCategory,
         topics: Set<NewsTopic>,
     ): Set<NewsTopic> {
-        val text = normalize("$title\n$excerpt\n$body")
+        val text = "$title\n$excerpt\n$body"
+        val normalizedText = normalize(text)
         return topics.filterTo(mutableSetOf()) { topic ->
             topic.category == category || topic.aliases.any { alias ->
-                val normalized = normalize(alias)
-                if (normalized == "ai") {
-                    AI_TOKEN.containsMatchIn(text)
-                } else {
-                    text.contains(normalized)
-                }
+                containsKeyword(text, normalizedText, normalize(alias))
             }
         }
     }
+
+    // AI 必须在原文匹配，去空白会丢失英文词边界。
+    private fun containsKeyword(text: String, normalizedText: String, keyword: String): Boolean =
+        if (keyword == "ai") AI_TOKEN.containsMatchIn(text) else normalizedText.contains(keyword)
 
     private fun parseDate(value: String): LocalDate? = try {
         LocalDate.parse(value.trim())
@@ -117,5 +118,5 @@ object NewsMatcher {
     }
 
     private val WHITESPACE = Regex("\\s+")
-    private val AI_TOKEN = Regex("(?<![a-z0-9])ai(?![a-z0-9])")
+    private val AI_TOKEN = Regex("(?<![a-z0-9])ai(?![a-z0-9])", RegexOption.IGNORE_CASE)
 }

@@ -98,6 +98,40 @@ class NewsFeedPolicyTest {
     }
 
     @Test
+    fun `严格模式保留标题正文和摘要中的英文 AI 词组`() {
+        val inTitle = other.copy(id = "title", title = "AI for Science", publishedAt = "")
+        val inBody = other.copy(
+            id = "body", title = "方法分享", body = "Trustworthy aI research", publishedAt = "",
+        )
+        val inExcerpt = other.copy(
+            id = "excerpt", title = "研究进展", excerpt = "Advances in AI research", publishedAt = "",
+        )
+        val result = NewsFeedPolicy.build(
+            listOf(inTitle, inBody, inExcerpt, other),
+            NewsFeedFilter(setOf(NewsTopic.AI), onlyFollowed = true),
+        )
+        assertEquals(setOf("title", "body", "excerpt"), result.map(NewsArticle::id).toSet())
+        assertTrue(result.all { NewsTopic.AI in it.matchedTopics })
+    }
+
+    @Test
+    fun `关注优先不会让英文子串超过真正的 AI 内容`() {
+        val unrelated = other.copy(
+            id = "training", title = "English training and chair information", publishedAt = "",
+        )
+        val related = other.copy(
+            id = "related", title = "学术分享", body = "介绍人工智能", publishedAt = "",
+        )
+        val result = NewsFeedPolicy.build(
+            listOf(unrelated, related),
+            NewsFeedFilter(setOf(NewsTopic.AI), sortMode = NewsSortMode.RELEVANCE),
+        )
+        assertEquals(listOf("related", "training"), result.map(NewsArticle::id))
+        assertTrue(result.last().matchedTopics.isEmpty())
+        assertTrue(result.last().matchReasons.none { it.startsWith("命中兴趣") })
+    }
+
+    @Test
     fun `旧兴趣映射到统一主题且清空不复活默认值`() {
         assertEquals(
             setOf(NewsTopic.COMPETITION, NewsTopic.POSTGRADUATE, NewsTopic.LECTURE, NewsTopic.CAREER),
