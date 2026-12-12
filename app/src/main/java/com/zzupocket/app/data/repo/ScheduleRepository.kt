@@ -17,7 +17,6 @@ import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
 import com.zzupocket.app.domain.ScheduleBlock
-import com.zzupocket.app.domain.conflictDisplayKey
 import com.zzupocket.app.domain.nestPlansIntoCourse
 import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.Plan
@@ -634,7 +633,7 @@ class ScheduleRepository(
      */
     suspend fun saveConflictDisplay(block: ScheduleBlock, weeks: Set<Int>, sessionKey: String?) {
         require(block.isConflict && weeks.isNotEmpty() && weeks.all { it > 0 })
-        require(sessionKey == null || block.sessions.any { it.conflictDisplayKey() == sessionKey })
+        require(sessionKey == null || block.sessions.any { block.sessionKeyOf(it) == sessionKey })
         db.withTransaction {
             weeks.forEach { week ->
                 val id = "${block.semesterId}|$KIND_CONFLICT|${block.conflictKey}|$week"
@@ -866,7 +865,8 @@ class ScheduleRepository(
          * 旧缓存仍先显示（内容哈希没变的界面纹丝不动，变了才更新）。
          */
         // v4：同课程同时间的理论/实验使用不同主键，重拉一次恢复旧版本被覆盖的记录。
-        const val CACHE_VERSION = 4
+        // v5：研究生同码同节的不同教师/教室使用独立主键，重拉恢复被覆盖的分组。
+        const val CACHE_VERSION = 5
 
         /** 空教室快照保留天数（昨天 1 天 + 今天起 6 天） */
         const val ROOM_KEEP_DAYS = 7

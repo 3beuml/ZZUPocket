@@ -30,7 +30,7 @@ data class ScheduleBlock(
     val weekday: Int get() = sessions.first().weekday
     val isConflict: Boolean get() = sessions.size > 1
     val selectedSession: Session?
-        get() = sessions.firstOrNull { it.conflictDisplayKey() == selectedSessionKey }
+        get() = sessions.firstOrNull { sessionKeyOf(it) == selectedSessionKey }
     val showPlaceholder: Boolean get() = isConflict && selectedSession == null
     val displaySession: Session get() = selectedSession ?: sessions.first()
 
@@ -56,11 +56,22 @@ data class ScheduleBlock(
     @Suppress("unused")
     val showCourseTitle: Boolean get() = true
 
+    /** 同码同节的研究生分组按原始身份区分；普通课程沿用既有选择键。 */
+    fun sessionKeyOf(session: Session): String {
+        val key = session.conflictDisplayKey()
+        if (session.source != SOURCE_GMS || !session.id.startsWith("gms2:") ||
+            sessions.count { it.conflictDisplayKey() == key } < 2
+        ) return key
+        // ID 中的原始教师/教室不受显示覆盖影响，去掉周次后可跨周应用同一选择。
+        val identity = session.id.split(':', limit = 5).last()
+        return stableKey(listOf(key, identity))
+    }
+
     /** 不含周次、日期、课程名/教室等显示文本；重命名、重新同步和接口排序不影响选择。 */
     val conflictKey: String
         get() = stableKey(
             listOf("conflict-v1", semesterId.toString(), scopeKey.orEmpty(), weekday.toString(), startUnit.toString(), endUnit.toString()) +
-                sessions.map { it.conflictDisplayKey() }.sorted(),
+                sessions.map { sessionKeyOf(it) }.sorted(),
         )
 }
 

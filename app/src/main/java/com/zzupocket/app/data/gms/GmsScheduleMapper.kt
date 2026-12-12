@@ -61,12 +61,15 @@ object GmsScheduleMapper {
         for (group in groups.values) {
             val first = group.first()
             val key = first.courseCode?.takeIf(String::isNotBlank) ?: first.courseName.trim()
+            // 主键与分组使用同一身份；长度前缀避免教师/教室中的分隔符造成碰撞。
+            val identity = listOf(key, first.teacher.orEmpty(), first.room.orEmpty())
+                .joinToString("") { "${it.length}:$it" }
             val units = group.map { it.period }.distinct().sorted()
             for (run in consecutiveRuns(units)) {
                 val start = periods.firstOrNull { it.indexNo == run.first }
                 val end = periods.firstOrNull { it.indexNo == run.last }
                 out += Session(
-                    id = "gms:${first.weekIndex}:${first.weekday}:${run.first}-${run.last}:$key",
+                    id = "gms2:${first.weekIndex}:${first.weekday}:${run.first}-${run.last}:$identity",
                     semesterId = GRAD_SEMESTER_ID,
                     source = GmsScheduleSource.SOURCE,
                     courseCode = key,

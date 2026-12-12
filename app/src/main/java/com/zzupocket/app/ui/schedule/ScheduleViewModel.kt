@@ -22,7 +22,6 @@ import com.zzupocket.app.domain.KIND_ROOM
 import com.zzupocket.app.domain.SOURCE_EAS
 import com.zzupocket.app.domain.SOURCE_GMS
 import com.zzupocket.app.domain.SOURCE_PLAN
-import com.zzupocket.app.domain.conflictDisplayKey
 import com.zzupocket.app.domain.isNestablePlan
 import com.zzupocket.app.domain.scheduleBlocks
 import com.zzupocket.app.domain.Period
@@ -1242,7 +1241,7 @@ cacheNoticeNeedsLogin = expired,
     fun saveConflictDisplay(sessionKey: String?, weeks: Set<Int>) {
         val detail = _state.value.detailConflict ?: return
         if (_state.value.conflictSaving || !detail.editable || weeks.isEmpty() || !detail.weeks.containsAll(weeks)) return
-        if (sessionKey != null && detail.block.sessions.none { it.conflictDisplayKey() == sessionKey }) return
+        if (sessionKey != null && detail.block.sessions.none { detail.block.sessionKeyOf(it) == sessionKey }) return
         _state.update { it.copy(conflictSaving = true, conflictError = null, conflictNotice = null) }
         viewModelScope.launch {
             try {
