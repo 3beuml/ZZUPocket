@@ -50,9 +50,9 @@ object FocusCsv {
     private fun time(epochMs: Long, zone: ZoneId): String =
         Instant.ofEpochMilli(epochMs).atZone(zone).format(fmt)
 
-    /** 含逗号/引号/换行的字段加引号，内部引号翻倍（RFC 4180） */
+    /** 含逗号/引号/CR/LF 的字段加引号，内部引号翻倍（RFC 4180） */
     private fun escape(field: String): String =
-        if (field.contains(',') || field.contains('"') || field.contains('\n')) {
+        if (field.contains(',') || field.contains('"') || field.contains('\n') || field.contains('\r')) {
             "\"" + field.replace("\"", "\"\"") + "\""
         } else {
             field

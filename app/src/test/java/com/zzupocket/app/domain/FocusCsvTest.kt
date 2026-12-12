@@ -69,6 +69,24 @@ class FocusCsvTest {
     }
 
     @Test
+    fun `仅含回车的字段保留内容和后续记录边界`() {
+        val first = record(note = "第一行\r第二行").copy(placeDetail = "北1\r101")
+        val csv = FocusCsv.export(listOf(first, record(id = 2)), zone)
+        assertEquals(
+            FocusCsv.HEADER.joinToString(",") + "\n" +
+                "1,1970-01-01 08:00:01,1970-01-01 08:00:02,专注,高数,7,图书馆,\"北1\r101\",1400,1500,60,是,否,\"第一行\r第二行\",\n" +
+                "2,1970-01-01 08:00:01,1970-01-01 08:00:02,专注,高数,7,图书馆,北1 101,1400,1500,60,是,否,,\n",
+            csv,
+        )
+    }
+
+    @Test
+    fun `CRLF与逗号引号混合时按原样保留字段内容`() {
+        val csv = FocusCsv.export(listOf(record(note = "含\"引号\",第一行\r\n第二行")), zone)
+        assertTrue(csv.contains(",\"含\"\"引号\"\",第一行\r\n第二行\",\n"))
+    }
+
+    @Test
     fun `补录与暂停秒数正确落列`() {
         val line = FocusCsv.export(listOf(record(isBackfilled = true)), zone).trimEnd().split("\n")[1]
         assertTrue(line.endsWith(",是,,"))
