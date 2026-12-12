@@ -6,12 +6,34 @@
 [![Release](https://img.shields.io/github/v/release/3beuml/ZZUPocket?style=flat&label=release)](../../releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#构建)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-679-brightgreen?style=flat)](#构建)
+[![Tests](https://img.shields.io/badge/unit%20tests-758-brightgreen?style=flat)](#构建)
 
 > ⚠️ 本项目是非官方项目。
 > 接口来自公开网页的协议整理与社区项目经验，**随时可能失效或被学校调整**；
 
+## 界面预览
 
+<p align="center">
+  <img src="docs/screenshots/appearance.png" width="200" alt="外观设置：8 套配色与深色模式">
+  <img src="docs/screenshots/widget-settings.png" width="200" alt="小组件设置">
+  <img src="docs/screenshots/about.png" width="200" alt="关于页：数据来源与隐私边界">
+</p>
+
+<p align="center">
+  <sub>外观（8 套配色 + 深浅色）· 小组件设置 · 关于（数据来源与隐私边界）</sub>
+</p>
+
+**桌面小组件**
+
+<p align="center">
+  <img src="docs/screenshots/widget-next-class.png" width="180" alt="下一节课小组件（2×2）">
+  <img src="docs/screenshots/widget-today-classes.png" width="380" alt="今明课表小组件（4×2）">
+  <img src="docs/screenshots/widget-energy-card.png" width="380" alt="电量与校园卡小组件（4×2）">
+</p>
+
+<p align="center">
+  <sub>下一节课（2×2）· 今明课表（4×2）· 电量与校园卡（4×2）</sub>
+</p>
 
 ## 功能特性
 
@@ -52,21 +74,30 @@
 
 ## 更新记录
 
-**0.38.0（2026-12-05）**
+**0.40.0（2026-12-12）**
 
-- **校园资讯雷达**（来自社区贡献者 @Wuuee 的 PR #29）：底栏第三格改为「学习记录 / 资讯雷达 / 不显示」三选一，
-  默认仍是学习记录；两个功能不被选中时仍能从「更多」进入。读学校官网五个公开栏目，不登录、不携带账号凭据。
-- **AI 摘要（可选，默认关闭）**：入口在「更多 → 账号 → AI 提供商」，只支持 OpenAI 兼容服务（默认 DeepSeek）。
-  Key 加密存储且排除云备份；只在点「AI 提炼 / AI 速览」时才发请求，不配置也能用全部资讯功能。
-- **空教室字典过期判定修复**：系统时间被往回调过时原先会「永远新鲜、再也不刷新」，改用统一判定。
-- 单测 546 → 679，**Room v11 → v12 迁移**，覆盖安装数据保留。
+- **课表导出到系统日历**：课程与自定义日程可写进手机日历，课前提醒交给日历 App，不依赖本应用常驻。
+  支持直接写系统日历或导出 `.ics`；重复导入不产生重复事件，「移除已导入」只删本应用写入的日程；
+  没登录云账号时可自建本机日历。日期与课表网格同源，调课调休按教务真实日期。
+- **考试安排**：教务发布后，「更多 → 学习 → 考试安排」列出已排定与待排定的考试（含考场、座位号）。
+  课表页这一周有考试时出现横条，顶栏图标只在最近一场考试 7 天内显示。
+  考试提醒两个时间点：前一天 20:00、考前 1 小时，与课程提醒共用同一枚闹钟。
+- **图书馆免登录**：点开就是已登录状态，不用在网页里再登一次；同时去掉进页前的可达性探测，
+  加载更快，校外误判一并修正。
+- **诊断工具收进开发者模式**：连点版本号 7 次开启，之后「应用」组出现「开发者工具」
+  （8 项接口自检、登录状态与数据）。任何包都能临时开启，报障不必再装 debug 版。
+- **「更多」页整理**：分组从 7 个改为 6 个，资讯雷达独立成组，顶部新增账号状态条。
+- **社区贡献修复**（@LIghtJUNction 的 9 个 PR）：学习记录 CSV 转义补 `\r`、跨日裁剪舍入、
+  AI 摘要保留日期小数与代码块缩进、图书馆记录 JSON 空值、资讯关键词词边界、
+  倒计时管理入口常驻、倒计时与补录日期时区、研究生同课同节分组。
+- 单测 679 → 758，无 Room 迁移，覆盖安装数据保留。
 
 完整历史版本见 [CHANGELOG.md](CHANGELOG.md)。
 
 
 ## 下载安装
 
-到 [Releases](../../releases) 下载最新的 `ZZUPocket-<版本号>.apk`（当前为 `0.38.0`），在手机上安装即可
+到 [Releases](../../releases) 下载最新的 `ZZUPocket-<版本号>.apk`（当前为 `0.40.0`），在手机上安装即可
 （Android 12 / API 31 及以上）。
 
 - 装在手机上会走系统的"未知来源应用"授权；Flyme / MIUI 这类系统还需要在
