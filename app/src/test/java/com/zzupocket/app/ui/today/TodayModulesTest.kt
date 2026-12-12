@@ -64,6 +64,9 @@ class TodayModulesTest {
                 TodayModules.TODAY_MODULE_SCHEDULE,
                 TodayModules.TODAY_MODULE_LIBRARY,
                 TodayModules.TODAY_MODULE_ROOMS,
+                // 用户表是旧版本存的、没有充电桩 → 按规则追加到末尾，
+                // 而不是插进默认位置：不能因为升级就把用户已经调好的版式重排。
+                TodayModules.TODAY_MODULE_CHARGE,
             ),
             layout.map { it.first },
         )

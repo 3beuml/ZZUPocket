@@ -36,15 +36,18 @@ object TodayModules {
     const val TODAY_MODULE_SCHEDULE = "customSchedule"
     const val TODAY_MODULE_LIBRARY = "library"
     const val TODAY_MODULE_ROOMS = "rooms"
+    /** 充电桩：**外链**入口（用系统浏览器打开第三方站点），不取数据、不需要网络权限之外的任何东西 */
+    const val TODAY_MODULE_CHARGE = "charge"
     const val TODAY_MODULE_ELECTRICITY = "electricity"
     const val TODAY_MODULE_CARD = "card"
 
-    /** 默认顺序（= 0.36.x 的固定版式） */
+    /** 默认顺序（= 0.36.x 的固定版式；充电桩紧跟「空教室查询」，同属一行式外链入口） */
     val DEFAULT_ORDER = listOf(
         TODAY_MODULE_TIMELINE,
         TODAY_MODULE_SCHEDULE,
         TODAY_MODULE_LIBRARY,
         TODAY_MODULE_ROOMS,
+        TODAY_MODULE_CHARGE,
         TODAY_MODULE_ELECTRICITY,
         TODAY_MODULE_CARD,
     )
@@ -55,6 +58,7 @@ object TodayModules {
         TODAY_MODULE_SCHEDULE to "今天的日程（空时自动隐藏）",
         TODAY_MODULE_LIBRARY to "图书馆 · 座位预约",
         TODAY_MODULE_ROOMS to "空教室查询",
+        TODAY_MODULE_CHARGE to "充电桩（浏览器打开）",
         TODAY_MODULE_ELECTRICITY to "宿舍电量",
         TODAY_MODULE_CARD to "校园卡",
     )
@@ -64,6 +68,7 @@ object TodayModules {
         TODAY_MODULE_SCHEDULE,
         TODAY_MODULE_LIBRARY,
         TODAY_MODULE_ROOMS,
+        TODAY_MODULE_CHARGE,
         TODAY_MODULE_ELECTRICITY,
         TODAY_MODULE_CARD,
     )

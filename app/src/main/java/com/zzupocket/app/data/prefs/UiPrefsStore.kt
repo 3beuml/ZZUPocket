@@ -75,6 +75,7 @@ class UiPrefsStore(context: Context) {
             classReminderLeadMinutes = p[KEY_CLASS_REMINDER_LEAD]?.takeIf { it in 1..60 } ?: 15,
             classReminderLateMinutes = p[KEY_CLASS_REMINDER_LATE]?.takeIf { it in 0..60 } ?: 5,
         examReminderEnabled = p[KEY_EXAM_REMINDER_ENABLED] ?: false,
+        developerModeEnabled = p[KEY_DEVELOPER_MODE] ?: false,
             widgetTimeAsPeriod = p[KEY_WIDGET_TIME_AS_PERIOD] ?: false,
             widgetRowMode = p[KEY_WIDGET_ROW_MODE]?.takeIf { it.isNotBlank() } ?: "auto",
             widgetShowPlace = p[KEY_WIDGET_SHOW_PLACE] ?: true,
@@ -180,6 +181,9 @@ class UiPrefsStore(context: Context) {
     suspend fun setClassReminderEnabled(v: Boolean) = store.edit { p -> p[KEY_CLASS_REMINDER_ENABLED] = v }
 
     suspend fun setExamReminderEnabled(v: Boolean) = store.edit { p -> p[KEY_EXAM_REMINDER_ENABLED] = v }
+
+    /** 开发者模式：开启后关于页出现「开发者工具」入口（连点版本号 7 次触发） */
+    suspend fun setDeveloperModeEnabled(v: Boolean) = store.edit { p -> p[KEY_DEVELOPER_MODE] = v }
 
     suspend fun setClassReminderLeadMinutes(v: Int) = store.edit { p ->
         p[KEY_CLASS_REMINDER_LEAD] = v.coerceIn(1, 60)
@@ -348,6 +352,7 @@ class UiPrefsStore(context: Context) {
         val KEY_CLASS_REMINDER_LATE = intPreferencesKey("class_reminder_late_minutes")
         val KEY_CLASS_REMINDER_LAST_KEY = stringPreferencesKey("class_reminder_last_key")
         val KEY_EXAM_REMINDER_ENABLED = booleanPreferencesKey("exam_reminder_enabled")
+        val KEY_DEVELOPER_MODE = booleanPreferencesKey("developer_mode_enabled")
 
         /** 旧的单槽位房间名（历史遗留）：已不再读写，留着只是没去动老用户的存储 */
         val KEY_LIGHT_ROOM_LABEL = stringPreferencesKey("light_room_label")

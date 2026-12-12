@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ChargingStation
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Login
@@ -90,6 +91,8 @@ fun TodayScreen(
     onOpenCard: () -> Unit,
     onOpenLibrary: () -> Unit = {},
     onOpenRooms: () -> Unit = {},
+    /** 充电桩：用系统浏览器打开第三方站点（见 TODAY_MODULE_CHARGE 的注释） */
+    onOpenCharge: () -> Unit = {},
     vm: TodayViewModel = viewModel(),
     timelineVm: TodayTimelineViewModel = viewModel(),
     cardVm: TodayCardViewModel = viewModel(),
@@ -178,6 +181,18 @@ fun TodayScreen(
                             title = "空教室查询",
                             subtitle = "按楼看每间教室哪节有课",
                             onOpen = onOpenRooms,
+                        )
+
+                    TodayModules.TODAY_MODULE_CHARGE ->
+                        // 充电桩：**外链**，用系统浏览器打开。不在 App 内 WebView 打开是刻意的：
+                        // 那是第三方站点（zzucharge.cn），站点本身可能随时改版/失效，
+                        // 用浏览器打开能让用户看到完整站点、也能自己判断安全性；
+                        // App 侧只提供入口，不承担渲染与数据准确性。
+                        LibraryEntryCard(
+                            icon = Icons.Filled.ChargingStation,
+                            title = "充电桩空位",
+                            subtitle = "第三方站点 · 浏览器打开",
+                            onOpen = onOpenCharge,
                         )
 
                     TodayModules.TODAY_MODULE_ELECTRICITY ->

@@ -147,6 +147,14 @@ data class UiPrefs(
      * 每场考试有两个提醒点：前一天 20:00 与考前 1 小时。
      */
     val examReminderEnabled: Boolean = false,
+    /**
+     * 开发者模式：开启后「关于」页会出现「开发者工具」入口（接口自检、诊断输出等）。
+     *
+     * 打开方式：在关于页**连点版本号 7 次**（Android 惯例）。
+     * 为什么用这个模式而不是编译期常量：release 包里自检工具原本全被隐藏，
+     * 用户报障时只能塞 debug 包；有了开关，任何包都能临时开启，用完还能关掉。
+     */
+    val developerModeEnabled: Boolean = false,
     /** 小组件时间显示为节次（「第3-4节」）；false（默认）= 时刻（10:10-11:50） */
     val widgetTimeAsPeriod: Boolean = false,
     /**

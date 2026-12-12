@@ -133,6 +133,9 @@ enum class Destination(
 /** 非 tab 的全屏页面：这些路由下不显示底部导航栏 */
 private const val ROUTE_LOGIN = "login"
 private const val ROUTE_DIAGNOSTICS = "diagnostics"
+private const val ROUTE_DEV_TOOLS = "developer_tools"
+/** 只显示自检工具的诊断页（从开发者工具进入） */
+private const val ROUTE_PROBES = "developer_probes"
 private const val ROUTE_OVERVIEW = "course_overview"
 private const val ROUTE_DISPLAY = "display_settings"
 private const val ROUTE_FOCUS_STATS = "focus_stats"
@@ -321,6 +324,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenCard = { navController.navigate(ROUTE_CARD) },
                         onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
+                        onOpenCharge = { openInBrowser(context, com.zzupocket.app.core.ExternalLinks.CHARGE_PILE) },
                     )
                 }
                 composable(Destination.SCHEDULE.route) {
@@ -350,6 +354,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
                         onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
                         onOpenExams = { navController.navigate(ROUTE_EXAMS) },
+                        onOpenCharge = { openInBrowser(context, com.zzupocket.app.core.ExternalLinks.CHARGE_PILE) },
                         onOpenNews = { navController.navigate(AppRoutes.NEWS_FROM_MORE) },
                         onOpenFocus = { navController.navigate(AppRoutes.FOCUS_FROM_MORE) },
                         onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
@@ -357,6 +362,8 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
                         onOpenAppearance = { navController.navigate(ROUTE_APPEARANCE) },
                         onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
+                        // 开发者模式下「更多」页才显示这个入口；路由本身始终注册
+                        onOpenDeveloperTools = { navController.navigate(ROUTE_DEV_TOOLS) },
                     )
                 }
                 composable(ROUTE_GATEWAY) {
@@ -380,7 +387,25 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     )
                 }
                 composable(ROUTE_ABOUT) {
-                    AboutScreen(onBack = { navController.popBackStack() })
+                    AboutScreen(
+                        onBack = { navController.popBackStack() },
+                        // 开发者模式开启时才用得上（AboutScreen 内部也判了 prefs）
+                        onOpenDeveloperTools = { navController.navigate(ROUTE_DEV_TOOLS) },
+                    )
+                }
+                composable(ROUTE_DEV_TOOLS) {
+                    com.zzupocket.app.ui.diag.DeveloperToolsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenProbes = { navController.navigate(ROUTE_PROBES) },
+                        onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
+                    )
+                }
+                composable(ROUTE_PROBES) {
+                    DiagnosticsScreen(
+                        onBack = { navController.popBackStack() },
+                        onLoggedOut = { navController.popBackStack() },
+                        probeOnly = true,
+                    )
                 }
                 composable(ROUTE_AI_PROVIDER) {
                     AiProviderScreen(onBack = { navController.popBackStack() })
@@ -647,9 +672,7 @@ private fun NewsRadarHost(
     val backScope = rememberCoroutineScope()
     // 换文章或关掉详情时把进度归零，避免下一次打开带着上一张卡片的位移。
     LaunchedEffect(detailArticle?.id) { detailBackProgress.snapTo(0f) }
-    val openOriginal: (String) -> Unit = { url ->
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-    }
+    val openOriginal: (String) -> Unit = { url -> openInBrowser(context, url) }
     // 列表的匹配分/分类变化也同步到详情；正文只在切换文章时请求一次。
     // 首屏预取可能比用户点开更快地补上正文/要点；这里合并最新快照，
     // 避免详情页重复请求，也避免"列表已有摘要、详情却是空的"。
@@ -837,5 +860,25 @@ private fun NewsRadarHost(
             }
             throw e
         }
+    }
+}
+
+/**
+ * 用**系统默认浏览器**打开一个外部网址。
+ *
+ * 为什么不内嵌 WebView：外部站点（如第三方充电桩站）随时可能改版、失效或要求登录，
+ * 内嵌就得跟着适配，而且用户看不到地址栏、难以判断"这是不是官方站"。交给浏览器最稳，
+ * App 只负责带路。
+ *
+ * 打不开时给一句 Toast：设备上没有浏览器（极少见但确实存在，如精简 ROM）时
+ * `startActivity` 会抛 ActivityNotFoundException，静默失败用户只会以为"点了没反应"。
+ */
+internal fun openInBrowser(context: android.content.Context, url: String) {
+    val intent = android.content.Intent(
+        android.content.Intent.ACTION_VIEW,
+        android.net.Uri.parse(url),
+    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }.onFailure {
+        android.widget.Toast.makeText(context, "没有找到可用的浏览器", android.widget.Toast.LENGTH_SHORT).show()
     }
 }

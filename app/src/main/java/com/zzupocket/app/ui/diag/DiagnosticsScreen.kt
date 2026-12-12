@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.ui.diag
+package com.zzupocket.app.ui.diag
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,14 +30,19 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.zzupocket.app.ui.components.GlassCard
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -118,6 +124,7 @@ data class DiagState(
     val libSessionAt: Long = 0L,
     /** 自检工具是否展开（默认收起，别挡住日常信息） */
     val probesOpen: Boolean = false,
+
     // ── 小组件几何（2026-11-06 #13 五轮起，面向所有用户的自适配排障数据）────
     /** 桌面上每个组件实例的画布上报值/尺寸通道/字体实测行高；空串 = 还没收集到 */
     val widgetReport: String = "",
@@ -300,6 +307,9 @@ class DiagnosticsViewModel : ViewModel() {
     /** 自检工具展开/收起（默认收起，避免挡住日常信息） */
     fun toggleProbes() = _state.update { it.copy(probesOpen = !it.probesOpen) }
 
+    /** 展开自检工具（自检模式进来时自动调用，用户不必再点一次） */
+    fun expandProbes() = _state.update { it.copy(probesOpen = true) }
+
     fun toggleWidgetCard() = _state.update { it.copy(widgetOpen = !it.widgetOpen) }
 
     /**
@@ -393,21 +403,84 @@ class DiagnosticsViewModel : ViewModel() {
         onDone()
     }
 }
+
+/**
+ * 诊断页。
+ *
+ * 两种用法（同一份实现，避免把 1000+ 行自检代码复制两份）：
+ *  - **完整模式**（默认）：账号信息 + 登录状态 + 数据 + 自检工具。
+ *    从「更多 → 账号」进来，普通用户看到的是这个。
+ *  - **自检模式**（[probeOnly] = true）：只渲染自检工具区，标题改成「接口自检」。
+ *    从「关于 → 开发者工具 → 接口自检」进来，开发者看到的是这个。
+ *
+ * 为什么用参数而不是拆成两个文件：自检区段引用了 26 个 state 字段与 10 个 ViewModel
+ * 方法，物理搬迁极易漏改；同文件内以参数分流是零风险的等价方案。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosticsScreen(
     onBack: () -> Unit,
     onLoggedOut: () -> Unit,
+    /** true = 只显示自检工具（开发者工具入口用），标题变「接口自检」并自动展开 */
+    probeOnly: Boolean = false,
     vm: DiagnosticsViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val status = state.status
     val context = LocalContext.current
 
+    // 自检模式下进来就展开：用户点「接口自检」就是要看工具，不该再点一次「点开」
+    LaunchedEffect(probeOnly) {
+        if (probeOnly) vm.expandProbes()
+    }
+
+    // 「复制结果」的二次确认：部分 ROM（实测魅族）会上传剪贴板内容，
+    // 而诊断报告含脱敏账号信息与上游错误。所以复制必须是**用户知情后的主动动作**，
+    // 不能是自检的默认副作用（默认只写 logcat）。
+    var pendingCopy by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    // 报告一生成就**自动写 logcat**（不碰剪贴板）：这是默认出口，
+    // 开发者在电脑旁用 `adb logcat -s DiagReport` 直接取，用户也不会被隐私问题连累。
+    // 放在 UI 层监听而不是改 7 处 ViewModel：一是不用动各平台自检逻辑，
+    // 二是"生成即输出"本来就是展示层的契约。
+    //
+    // 每个报告一个 LaunchedEffect，key 就是「文本 + 是否进行中」：
+    // 自检结束时 busy=false、text 变为非空 → 触发一次输出。
+    LaunchedEffect(state.probeReport, state.probing) {
+        if (!state.probing && state.probeReport.isNotEmpty()) {
+            DiagReportSink.emit(context, "probe", state.probeReport)
+        }
+    }
+    LaunchedEffect(state.roomReport, state.probingRoom) {
+        if (!state.probingRoom && state.roomReport.isNotEmpty()) {
+            DiagReportSink.emit(context, "room", state.roomReport)
+        }
+    }
+    LaunchedEffect(state.easAuthReport, state.probingEasAuth) {
+        if (!state.probingEasAuth && state.easAuthReport.isNotEmpty()) {
+            DiagReportSink.emit(context, "easAuth", state.easAuthReport)
+        }
+    }
+    LaunchedEffect(state.gmsReport, state.probingGms) {
+        if (!state.probingGms && state.gmsReport.isNotEmpty()) {
+            DiagReportSink.emit(context, "gms", state.gmsReport)
+        }
+    }
+    LaunchedEffect(state.libReport, state.probingLib) {
+        if (!state.probingLib && state.libReport.isNotEmpty()) {
+            DiagReportSink.emit(context, "lib", state.libReport)
+        }
+    }
+    LaunchedEffect(state.libRecordsReport, state.probingLibRecords) {
+        if (!state.probingLibRecords && state.libRecordsReport.isNotEmpty()) {
+            DiagReportSink.emit(context, "libRecords", state.libRecordsReport)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("登录状态") },
+                title = { Text(if (probeOnly) "接口自检" else "登录状态") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -426,15 +499,20 @@ fun DiagnosticsScreen(
         ) {
             Spacer(Modifier.height(4.dp))
 
-            StatusRow(
-                label = "统一身份认证（CAS）",
-                ok = status?.loggedIn == true,
-                detail = when {
-                    status == null -> "读取中…"
-                    status.loggedIn -> "有效期至 ${status.casExpiresAt?.let { FULL_FMT.format(Date(it)) } ?: "未知"}"
-                    else -> "未登录或令牌已过期，需要重新登录"
-                },
-            )
+            // 自检模式下**不渲染**账号/登录状态/数据/退出登录这些区块：
+            // 用户是从「开发者工具 → 接口自检」进来的，只想看工具；
+            // 把账号信息一起摆出来既跑题，又让"接口自检"这个标题名不副实
+            // （最初只改了标题与自动展开，用户反馈"自检工具还是在登录状态里面"，就是这里漏了）。
+            if (!probeOnly) {
+                StatusRow(
+                    label = "统一身份认证（CAS）",
+                    ok = status?.loggedIn == true,
+                    detail = when {
+                        status == null -> "读取中…"
+                        status.loggedIn -> "有效期至 ${status.casExpiresAt?.let { FULL_FMT.format(Date(it)) } ?: "未知"}"
+                        else -> "未登录或令牌已过期，需要重新登录"
+                    },
+                )
             StatusRow(
                 label = "一卡通",
                 ok = (status?.ecardTokenAt ?: 0L) > 0L,
@@ -612,10 +690,16 @@ fun DiagnosticsScreen(
                     }
                 }
             }
+            }  // ← 闭合 if (!probeOnly)：自检模式下到这里为止都不渲染
 
+            // 自检工具**只属于「开发者工具 → 接口自检」**：
+            // 登录状态页（完整模式）不再出现这些排障工具，普通用户看不到任何接口细节。
+            if (probeOnly) {
             // ── 自检工具：默认收起，别挡住日常信息（用户反馈：不要太影响使用）──
-            // 只有 debug 包（或显式打开开关）才出现整个入口，正式包里连这行都不显示
-            if (BuildConfig.DEBUG || SHOW_PROBES_IN_RELEASE) {
+            // 只有 debug 包（或显式打开开关）才出现整个入口，正式包里连这行都不显示。
+            // 自检模式下**不显示这个折叠头**：进来就已经自动展开，再放一个"收起/点开"
+            // 只会让页面多一张多余的卡（用户反馈"自检工具还是在登录状态里面"的同类问题）。
+            if (!probeOnly && (BuildConfig.DEBUG || SHOW_PROBES_IN_RELEASE)) {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable { vm.toggleProbes() }.padding(16.dp),
@@ -631,7 +715,12 @@ fun DiagnosticsScreen(
                 }
             }
 
-            if (state.probesOpen && (BuildConfig.DEBUG || SHOW_PROBES_IN_RELEASE)) {
+            // 自检模式下**恒为展开**：不依赖 state.probesOpen 的异步写入。
+            // 早先用 LaunchedEffect 调 vm.expandProbes() 置位，但首帧渲染时状态还没回来，
+            // 页面会先空一帧；而且 probeOnly 下这个折叠头本来就不显示，没有"收起"的路径，
+            // 所以直接把条件写成「自检模式 或 用户手动展开」最准确。
+            val showProbes = probeOnly || state.probesOpen
+            if (showProbes && (BuildConfig.DEBUG || SHOW_PROBES_IN_RELEASE || probeOnly)) {
                 // 测试通知：与其他自检工具一起收起/展开
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -684,9 +773,8 @@ fun DiagnosticsScreen(
                                 Text(if (state.probing) "自检中…" else "开始自检")
                             }
                             if (state.probeReport.isNotEmpty()) {
-                                val clipboard = LocalClipboardManager.current
                                 OutlinedButton(onClick = {
-                                    clipboard.setText(AnnotatedString(state.probeReport))
+                                    pendingCopy = "probe" to state.probeReport
                                 }) { Text("复制结果") }
                             }
                         }
@@ -743,9 +831,8 @@ fun DiagnosticsScreen(
                                 Text(if (state.probingRoom) "自检中…" else "开始教室自检")
                             }
                             if (state.roomReport.isNotEmpty()) {
-                                val clipboard = LocalClipboardManager.current
                                 OutlinedButton(onClick = {
-                                    clipboard.setText(AnnotatedString(state.roomReport))
+                                    pendingCopy = "room" to state.roomReport
                                 }) { Text("复制结果") }
                             }
                         }
@@ -801,9 +888,8 @@ fun DiagnosticsScreen(
                                 Text(if (state.probingEasAuth) "自检中…" else "开始教务鉴权自检")
                             }
                             if (state.easAuthReport.isNotEmpty()) {
-                                val clipboard = LocalClipboardManager.current
                                 OutlinedButton(onClick = {
-                                    clipboard.setText(AnnotatedString(state.easAuthReport))
+                                    pendingCopy = "easAuth" to state.easAuthReport
                                 }) { Text("复制结果") }
                             }
                         }
@@ -884,9 +970,8 @@ fun DiagnosticsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
                                 )
-                                val clipboard = LocalClipboardManager.current
                                 OutlinedButton(onClick = {
-                                    clipboard.setText(AnnotatedString(state.gmsReport))
+                                    pendingCopy = "gms" to state.gmsReport
                                 }) { Text("复制结果") }
                             }
                             SelectionContainer {
@@ -933,9 +1018,8 @@ fun DiagnosticsScreen(
                                 Text(if (state.probingLib) "自检中…" else "开始图书馆自检")
                             }
                             if (state.libReport.isNotEmpty()) {
-                                val clipboard = LocalClipboardManager.current
                                 OutlinedButton(onClick = {
-                                    clipboard.setText(AnnotatedString(state.libReport))
+                                    pendingCopy = "lib" to state.libReport
                                 }) { Text("复制结果") }
                             }
                         }
@@ -993,9 +1077,8 @@ fun DiagnosticsScreen(
                                 Text(if (state.probingLibRecords) "自检中…" else "开始记录自检")
                             }
                             if (state.libRecordsReport.isNotEmpty()) {
-                                val clipboard = LocalClipboardManager.current
                                 OutlinedButton(onClick = {
-                                    clipboard.setText(AnnotatedString(state.libRecordsReport))
+                                    pendingCopy = "libRecords" to state.libRecordsReport
                                 }) { Text("复制结果") }
                             }
                         }
@@ -1024,16 +1107,46 @@ fun DiagnosticsScreen(
                     }
                 }
             }
+            }  // 自检工具只在 probeOnly 模式渲染
 
-            OutlinedButton(
-                onClick = { vm.logout(onLoggedOut) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("退出登录并清除本地令牌")
+            // 退出登录属于「账号」语义，自检模式下不出现（避免在工具页误触登出）
+            if (!probeOnly) {
+                OutlinedButton(
+                    onClick = { vm.logout(onLoggedOut) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("退出登录并清除本地令牌")
+                }
             }
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    // 「复制结果」的二次确认。报告默认只写 logcat（无剪贴板副作用）；
+    // 用户主动要求复制时才提示一次隐私边界——部分 ROM 会上传剪贴板内容。
+    pendingCopy?.let { (label, text) ->
+        AlertDialog(
+            onDismissRequest = { pendingCopy = null },
+            title = { Text("复制到剪贴板？") },
+            text = {
+                Text(
+                    "报告里含脱敏账号信息与接口返回内容。" +
+                        "部分手机（如魅族）会把剪贴板内容上传到厂商服务器。" +
+                        "只在本机排障时，直接用日志更稳妥：adb logcat -s DiagReport\n\n" +
+                        "仍要复制的话点「复制」。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingCopy = null
+                    DiagReportSink.copyToClipboard(context, label, text)
+                }) { Text("复制") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCopy = null }) { Text("取消") }
+            },
+        )
     }
 }
 
