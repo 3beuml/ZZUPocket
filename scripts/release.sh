@@ -18,9 +18,47 @@
 set -euo pipefail
 
 # ── 参数与路径 ──────────────────────────────────────────────
-VERSION_NAME="${1:-}"
+# 用法：
+#   ./scripts/release.sh 0.40.0                      正文从 CHANGELOG 自动提炼
+#   ./scripts/release.sh 0.40.0 --body-file 路径.md   正文用手写的文件
+#
+# 为什么要两种：自动提炼保证「CHANGELOG 改了 Release 不会忘记跟」，
+# 但 major 版本或功能特别多的版本，往往需要一段叙述（为什么做这个版本、
+# 迁移注意事项、已知问题），这类内容不在于「有哪些改动」，自动提炼表达不了。
+# 所以默认自动，需要时用手写覆盖。
+VERSION_NAME=""
+BODY_FILE=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --body-file)
+      [[ $# -ge 2 ]] || { echo "--body-file 后面要跟文件路径" >&2; exit 1; }
+      BODY_FILE="$2"
+      shift 2
+      ;;
+    --body-file=*)
+      BODY_FILE="${1#--body-file=}"
+      shift
+      ;;
+    -*)
+      echo "未知参数: $1" >&2
+      exit 1
+      ;;
+    *)
+      if [[ -z "$VERSION_NAME" ]]; then
+        VERSION_NAME="$1"
+      else
+        echo "多余的参数: $1" >&2
+        exit 1
+      fi
+      shift
+      ;;
+  esac
+done
+
 if [[ -z "$VERSION_NAME" ]]; then
-  echo "用法: ./scripts/release.sh <versionName>  例如 0.38.0" >&2
+  echo "用法: ./scripts/release.sh <versionName> [--body-file <路径>]" >&2
+  echo "  例如: ./scripts/release.sh 0.40.0" >&2
+  echo "  例如: ./scripts/release.sh 1.0.0 --body-file docs/release-notes/1.0.0.md" >&2
   exit 1
 fi
 TAG_NAME="v${VERSION_NAME}"
@@ -110,18 +148,21 @@ log "5/6 建 GitHub Release 并上传 APK"
 [[ -f "$TOKEN_FILE" ]] || die "未找到 PAT：$TOKEN_FILE（需 Contents write 权限）"
 TOKEN="$(tr -d '\r\n' < "$TOKEN_FILE")"
 
-# Release 正文：从 CHANGELOG.md 的对应条目里提炼**要点**，不整段照搬。
+# Release 正文：默认从 CHANGELOG.md 的对应条目里提炼**要点**，不整段照搬；
+# 传了 --body-file 时用手写文件，完全覆盖自动提炼。
 #
 # 取舍：CHANGELOG 是完整账本（含技术细节、子项、内部重构）；Release 页是给用户看的，
 # 只要「这一版带来什么 + 装之前要知道什么」。所以：
 #   - 只取顶层 `- ` 条目（缩进的子项属于细节，不放进 Release）
 #   - 跳过「内部」开头的条目（重构、测试数这类与用户无关）
 #   - 升级提示（Room 迁移 / 数据保留）单独提到最前
-# Release 正文：从 CHANGELOG.md 的对应条目里提炼要点，不整段照搬。
-#
-# 取舍：CHANGELOG 是完整账本（含技术细节、子项、内部重构）；Release 页是给用户看的,
-# 只要「这一版带来什么 + 装之前要知道什么」。所以只取顶层条目、跳过「内部」、
-# 把升级提示（Room 迁移 / 数据保留）单独提到最前面。
+if [[ -n "$BODY_FILE" ]]; then
+  [[ -f "$BODY_FILE" ]] || die "正文文件不存在: $BODY_FILE"
+  BODY="$(cat "$BODY_FILE")"
+  [[ -n "${BODY// /}" ]] || die "正文文件是空的: $BODY_FILE"
+  log "Release 正文来自手写文件: $BODY_FILE（${#BODY} 字符）"
+else
+  log "Release 正文从 CHANGELOG.md 自动提炼"
 BODY="$(python - "$VERSION_NAME" CHANGELOG.md <<'PY'
 import re
 import sys
@@ -176,6 +217,8 @@ if highlights:
 print("\n".join(parts))
 PY
 )"
+fi  # --body-file / 自动提炼
+
 create_resp="$(curl -s -X POST "https://api.github.com/repos/${OWNER_REPO}/releases" \
   -H "Authorization: token ${TOKEN}" \
   -H "Accept: application/vnd.github+json" \
