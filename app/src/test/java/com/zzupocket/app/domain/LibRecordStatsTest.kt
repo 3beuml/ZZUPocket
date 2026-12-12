@@ -1,6 +1,8 @@
 package com.zzupocket.app.domain
 
 import java.time.LocalDate
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -65,6 +67,45 @@ class LibRecordStatsTest {
         assertEquals("2026-10-30 09:00:00 ~ 2026-10-30 11:00:00", record.range)
         assertNull(record.signInTime)
         assertEquals(LocalDate.of(2026, 10, 30), record.day)
+    }
+
+    @Test
+    fun `座位记录的 JSON null 按缺失处理并回退座位号`() {
+        // 基于正常样例构造的空值变体，不是真机抓取的空值响应。
+        val raw = JsonObject(
+            realSeatRecord + mapOf(
+                "name" to JsonNull,
+                "status_name" to JsonNull,
+                "signInTime" to JsonNull,
+            ),
+        )
+        val record = LibRecord.ofSeat(raw, "普通座位")
+
+        assertEquals("主校区图书馆-三楼-三楼西 · 007", record.title)
+        assertEquals("", record.statusName)
+        assertNull(record.signInTime)
+        assertEquals(LocalDate.of(2026, 10, 29), record.day)
+    }
+
+    @Test
+    fun `空间记录的 JSON null 不参与标题拼接`() {
+        val raw = buildJsonObject {
+            put("nameMerge", JsonNull)
+            put("title", "小组讨论")
+            put("status_name", JsonNull)
+        }
+        val record = LibRecord.ofSpace(raw, "空间")
+        assertEquals("小组讨论", record.title)
+        assertEquals("", record.statusName)
+
+        val venueOnly = buildJsonObject {
+            put("nameMerge", "中心馆-研讨间")
+            put("title", JsonNull)
+        }
+        assertEquals("中心馆-研讨间", LibRecord.ofSpace(venueOnly, "空间").title)
+
+        val emptyTitle = JsonObject(raw + ("title" to JsonNull))
+        assertEquals("", LibRecord.ofSpace(emptyTitle, "空间").title)
     }
 
     @Test
