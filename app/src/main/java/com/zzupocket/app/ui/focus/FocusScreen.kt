@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -199,6 +200,10 @@ fun FocusScreen(
             TopAppBar(
                 title = { Text("学习记录") },
                 actions = {
+                    // 摘要隐藏时仍需能新增、管理或重新开启倒计时。
+                    IconButton(onClick = { showCountdownManager = true }) {
+                        Icon(Icons.Filled.Event, contentDescription = "倒计时管理")
+                    }
                     // 补录提到顶栏：它是时长追踪类产品的"一等公民"（忘了开表是常态），
                     // 原来藏在今日卡右上角一个小字按钮里，很难找。
                     IconButton(onClick = { showManual = true }) {
