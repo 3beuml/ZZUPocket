@@ -36,6 +36,30 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun `围栏代码保留首行缩进并规范化语言标签`() {
+        val blocks = MarkdownParser.parse("``` python \t\n    first()\n    second()\n```")
+
+        assertEquals(
+            listOf(MarkdownBlock.Code("python", "    first()\n    second()")),
+            blocks,
+        )
+    }
+
+    @Test
+    fun `围栏代码保留首尾空行及行内空白`() {
+        val expected = "\n\talpha  \n    beta\t \n\n"
+        val blocks = MarkdownParser.parse("```text\n" + expected + "\n```\n\n代码后的说明。")
+
+        assertEquals(
+            listOf(
+                MarkdownBlock.Code("text", expected),
+                MarkdownBlock.Paragraph("代码后的说明。"),
+            ),
+            blocks,
+        )
+    }
+
+    @Test
     fun `围栏代码原样保留且不吞掉后续段落`() {
         val blocks = MarkdownParser.parse(
             """
