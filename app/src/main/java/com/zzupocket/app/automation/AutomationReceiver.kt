@@ -100,12 +100,14 @@ class AutomationReceiver : BroadcastReceiver() {
                 .getOrDefault(emptyList()).associateBy { it.indexNo }
             val timeText = periods[first.startUnit]?.startText ?: first.startTime.orEmpty()
             val place = first.roomText ?: first.campusText
+            // 标题只放"什么时候"，细节留给正文：锁屏上第一行就能看清几点起
+            val title = if (timeText.isNotBlank()) "明天第一节 $timeText" else "明天第一节"
             val body = listOfNotNull(
-                timeText.takeIf { it.isNotBlank() },
+                first.courseName.takeIf { it.isNotBlank() },
                 place?.takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
+            ).joinToString(" | ")
             AppGraph.automationNotifications.notifyPreview(
-                "明日第一节课 · ${first.courseName}",
+                title,
                 body.ifBlank { "记得查看课表" },
             )
             runCatching { AppGraph.uiPrefsStore.setPreviewLastDate(tomorrow.toEpochDay()) }
