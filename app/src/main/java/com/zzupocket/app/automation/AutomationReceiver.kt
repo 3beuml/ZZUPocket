@@ -1,0 +1,156 @@
+package com.zzupocket.app.automation
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.zzupocket.app.AppGraph
+import com.zzupocket.app.data.repo.TodayTimetable
+import com.zzupocket.app.domain.WakeDayPart
+import com.zzupocket.app.domain.formatMinuteOfDay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * 起床 / 预告 / 免打扰三类闹钟的广播接收器。
+ *
+ * 闹钟触发时进程可能已被杀，统一走 goAsync + 协程，处理完再 finish。
+ * 系统事件（开机 / 时间 / 时区 / 应用更新 / 精确闹钟权限变化）一律触发一次全量重排。
+ */
+class AutomationReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        val appContext = context.applicationContext
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default + SupervisorJob()).launch {
+            try {
+                when (action) {
+                    AutomationScheduler.ACTION_WAKE_FIRE -> fireWake(appContext, intent)
+                    AutomationScheduler.ACTION_PREVIEW_FIRE -> firePreview(appContext)
+                    AutomationScheduler.ACTION_DND_FIRE -> fireDnd(appContext, intent)
+                    else -> AutomationScheduler.reschedule(appContext)
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "处理自动化广播失败: $action", t)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private suspend fun fireWake(context: Context, intent: Intent) {
+        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        val anyTier = prefs.wakeTierSettings.values.any { it.enabled }
+        val part = runCatching { WakeDayPart.valueOf(intent.getStringExtra(AutomationScheduler.EXTRA_PART).orEmpty()) }
+            .getOrNull()
+        // 关掉开关后可能还有旧闹钟：到点也不打扰，顺手撤掉本时段这一枚
+        if (!anyTier && !prefs.examWakeEnabled) {
+            if (part != null) AutomationScheduler.cancelWake(context, part)
+            return
+        }
+
+        val fromExam = intent.getBooleanExtra(AutomationScheduler.EXTRA_FROM_EXAM, false)
+        val what = intent.getStringExtra(AutomationScheduler.EXTRA_WAKE_TITLE).orEmpty()
+        val time = intent.getStringExtra(AutomationScheduler.EXTRA_WAKE_TIME).orEmpty()
+        val place = intent.getStringExtra(AutomationScheduler.EXTRA_WAKE_PLACE).orEmpty()
+
+        val header = when {
+            fromExam -> "考试日 · 该起床了"
+            part == WakeDayPart.AFTERNOON -> "下午的课要开始了"
+            part == WakeDayPart.EVENING -> "晚上的课要开始了"
+            else -> "该起床了"
+        }
+        val detail = listOfNotNull(
+            what.takeIf { it.isNotBlank() },
+            time.takeIf { it.isNotBlank() },
+            place.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+        val body = detail.ifBlank { "按课表推算的起床时间到了" }
+
+        AppGraph.automationNotifications.notifyWake(header, body)
+        AutomationScheduler.reschedule(context)
+    }
+
+    private suspend fun firePreview(context: Context) {
+        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        if (!prefs.tomorrowPreviewEnabled) {
+            AutomationScheduler.cancelPreview(context)
+            return
+        }
+        val zone = ZoneId.systemDefault()
+        val tomorrow = LocalDate.now(zone).plusDays(1)
+        // 同一晚重排可能重复触发：按「是否已发过今天的预告」去重
+        if (runCatching { AppGraph.uiPrefsStore.previewLastDate() }.getOrNull() == tomorrow.toEpochDay()) {
+            AutomationScheduler.reschedule(context)
+            return
+        }
+        val sessions = runCatching {
+            TodayTimetable.sessionsOn(AppGraph.scheduleRepository, AppGraph.uiPrefsStore, tomorrow)
+        }.getOrDefault(emptyList())
+        val first = sessions.filter { it.startUnit in 1..10 }.minByOrNull { it.startUnit }
+        if (first != null) {
+            val periods = runCatching { AppGraph.scheduleRepository.periods() }
+                .getOrDefault(emptyList()).associateBy { it.indexNo }
+            val timeText = periods[first.startUnit]?.startText ?: first.startTime.orEmpty()
+            val place = first.roomText ?: first.campusText
+            val body = listOfNotNull(
+                timeText.takeIf { it.isNotBlank() },
+                place?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            AppGraph.automationNotifications.notifyPreview(
+                "明日第一节课 · ${first.courseName}",
+                body.ifBlank { "记得查看课表" },
+            )
+            runCatching { AppGraph.uiPrefsStore.setPreviewLastDate(tomorrow.toEpochDay()) }
+        }
+        AutomationScheduler.reschedule(context)
+    }
+
+    private suspend fun fireDnd(context: Context, intent: Intent) {
+        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        val controller = AppGraph.dndController
+        val store = AppGraph.uiPrefsStore
+        if (!prefs.dndAutoEnabled || !controller.hasAccess()) {
+            if (runCatching { store.dndOwned() }.getOrDefault(false) && controller.isDndOn()) {
+                controller.restoreTo(store.dndPrevFilter())
+            }
+            runCatching { store.setDndOwned(false) }
+            AutomationScheduler.reschedule(context)
+            return
+        }
+        val turnOn = intent.getBooleanExtra(AutomationScheduler.EXTRA_TURN_ON, false)
+        if (turnOn) {
+            // 只有当前不在勿扰时我们才「接管」；已经在勿扰（用户自己开的）就不据为己有，
+            // 这样下课时不会把用户手动开的勿扰关掉。
+            if (!controller.isDndOn()) {
+                val prev = controller.currentFilter()
+                if (controller.enable()) {
+                    runCatching {
+                        store.setDndPrevFilter(prev)
+                        store.setDndOwned(true)
+                    }
+                }
+            } else {
+                runCatching { store.setDndOwned(false) }
+            }
+        } else {
+            // 下课边界：若仍是我们开的勿扰 → 还原；若已被用户改过 → 尊重用户，不还原
+            if (runCatching { store.dndOwned() }.getOrDefault(false)) {
+                if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
+                runCatching { store.setDndOwned(false) }
+            }
+        }
+        AutomationScheduler.reschedule(context)
+    }
+
+    private companion object {
+        const val TAG = "AutomationReceiver"
+    }
+}

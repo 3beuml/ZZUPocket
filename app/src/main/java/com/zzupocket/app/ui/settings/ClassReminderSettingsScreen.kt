@@ -6,18 +6,12 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,11 +37,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -55,27 +44,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.automation.AutomationScheduler
 import com.zzupocket.app.domain.UiPrefs
-import com.zzupocket.app.reminder.ClassReminderPlan
+import com.zzupocket.app.domain.formatMinuteOfDay
 import com.zzupocket.app.reminder.ClassReminderScheduler
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.GlassCard
-import com.zzupocket.app.ui.components.HintText
-import com.zzupocket.app.ui.today.TodayTimeline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
- * 「更多 → 学习空间 → 课程提醒」设置页。
+ * 「更多 → 通知与提醒 → 课程与考试提醒」设置页。
  *
- * 只弹普通通知（默认提示音）
- * 开关默认关；打开时按需申请通知权限，并提示定时权限的授权状态。
+ * 只弹普通通知（默认提示音）。开关默认关；打开时按需申请通知权限，
+ * 并在底部如实显示定时权限的授权状态。时间与分钟数改动都延迟落盘，停下来才重排闹钟。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,42 +66,26 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
 
-    var nextPlan by remember { mutableStateOf<ClassReminderPlan?>(null) }
     var hasNotif by remember { mutableStateOf(ClassReminderScheduler.hasNotificationPermission(context)) }
     var canExact by remember { mutableStateOf(ClassReminderScheduler.canScheduleExact(context)) }
 
-    // 提前分钟：表盘拖动 / 输入框共用的草稿，停下来后才写盘 + 重排（避免拖动时反复扫课表）
+    // 两个分钟数共用一个草稿策略：输入期间只改文本，稳定 350ms 后再写盘（避免每敲一位就扫一次课表）
     val savedLead = prefs.classReminderLeadMinutes
     var leadText by remember { mutableStateOf(savedLead.toString()) }
-    val draftLead = leadText.toIntOrNull()?.coerceIn(1, 60) ?: savedLead
     val savedLate = prefs.classReminderLateMinutes
     var lateText by remember { mutableStateOf(savedLate.toString()) }
 
-    fun refreshState() {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasNotif = ClassReminderScheduler.hasNotificationPermission(context)
         canExact = ClassReminderScheduler.canScheduleExact(context)
-        scope.launch {
-            nextPlan = runCatching {
-                AppGraph.uiPrefsStore.classReminderLastKey().let { last ->
-                    ClassReminderScheduler.peekNext(
-                        leadMinutes = prefs.classReminderLeadMinutes,
-                        excludeKey = last,
-                        // 预览要跟实际排程口径一致：只把开着的来源算进来
-                        courseEnabled = prefs.classReminderEnabled,
-                        examEnabled = prefs.examReminderEnabled,
-                    )
-                }
-            }.getOrNull()
-        }
     }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshState() }
-    LaunchedEffect(prefs.classReminderEnabled, prefs.examReminderEnabled, savedLead) { refreshState() }
-    // 外部改了提前分钟（比如设置页重进）→ 同步回输入框
+    // 外部改了值（设置了别处 / 重进页面）→ 同步回输入框
     LaunchedEffect(savedLead) {
         if (leadText.toIntOrNull() != savedLead) leadText = savedLead.toString()
     }
-    // 本地草稿稳定 350ms 后落盘 + 重排
+    LaunchedEffect(savedLate) {
+        if (lateText.toIntOrNull() != savedLate) lateText = savedLate.toString()
+    }
     LaunchedEffect(leadText) {
         val v = leadText.toIntOrNull()?.coerceIn(1, 60) ?: return@LaunchedEffect
         if (v == savedLead) return@LaunchedEffect
@@ -127,15 +93,12 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
         AppGraph.uiPrefsStore.setClassReminderLeadMinutes(v)
         ClassReminderScheduler.reschedule(context)
     }
-    // 迟到容忍草稿稳定后落盘（只影响 Receiver 的丢弃阈值，不必重排闹钟）
+    // 迟到容忍只影响 Receiver 的丢弃阈值，不涉及闹钟时刻，落盘即可
     LaunchedEffect(lateText) {
         val v = lateText.toIntOrNull()?.coerceIn(0, 60) ?: return@LaunchedEffect
         if (v == savedLate) return@LaunchedEffect
         delay(350)
         AppGraph.uiPrefsStore.setClassReminderLateMinutes(v)
-    }
-    LaunchedEffect(savedLate) {
-        if (lateText.toIntOrNull() != savedLate) lateText = savedLate.toString()
     }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -149,9 +112,7 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
             AppGraph.uiPrefsStore.setClassReminderEnabled(v)
             ClassReminderScheduler.reschedule(context)
         }
-        if (v && !hasNotif) {
-            notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
+        if (v && !hasNotif) notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
     fun setExamEnabled(v: Boolean) {
@@ -159,9 +120,15 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
             AppGraph.uiPrefsStore.setExamReminderEnabled(v)
             ClassReminderScheduler.reschedule(context)
         }
-        if (v && !hasNotif) {
-            notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        if (v && !hasNotif) notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    fun setPreviewEnabled(v: Boolean) {
+        scope.launch {
+            AppGraph.uiPrefsStore.setTomorrowPreviewEnabled(v)
+            AutomationScheduler.reschedule(context)
         }
+        if (v && !hasNotif) notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
     Scaffold(
@@ -214,66 +181,79 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
                 )
             }
 
-            Text("提前时间", style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 4.dp))
+            Text(
+                "提前时间",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // 表盘：拖动指针选分钟（1..60，精确到每一分钟）
-                    LeadMinutesDial(minutes = draftLead) { leadText = it.toString() }
-                    // 自定义输入：直接键入分钟数
-                    OutlinedTextField(
-                        value = leadText,
-                        onValueChange = { s -> if (s.isEmpty() || s.all { it.isDigit() }) leadText = s },
-                        placeholder = { Text("15") },
-                        suffix = { Text("分钟") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    DescriptionText("1–60 分钟任意设定；拖动表盘或直接输入，默认 15 分钟。")
-                    OutlinedTextField(
-                        value = lateText,
-                        onValueChange = { s -> if (s.isEmpty() || s.all { it.isDigit() }) lateText = s },
-                        label = { Text("迟到多久不再提醒") },
-                        placeholder = { Text("5") },
-                        suffix = { Text("分钟") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    DescriptionText("系统定时延迟到上课后才触发时，超过这个时长就丢弃；0 表示课一开始就不提醒，默认 5 分钟。")
-                }
-            }
-
-            // 开关关闭时，"下次提醒"整块（标题 + 卡片）都不显示
-            if (prefs.classReminderEnabled) {
-                Text("下次提醒", style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 4.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        if (nextPlan == null) {
-                            HintText("未来两周没有找到课程")
-                        } else {
-                            val p = nextPlan!!
-                            Text(p.title, style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "${TodayTimeline.clock(timeOf(p.startAt))} · ${p.subtitle}",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            HintText("将提前 ${prefs.classReminderLeadMinutes} 分钟弹通知")
-                        }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = leadText,
+                            onValueChange = { s -> if (s.length <= 2 && s.all { it.isDigit() }) leadText = s },
+                            label = { Text("提前") },
+                            placeholder = { Text("15") },
+                            suffix = { Text("分钟") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = lateText,
+                            onValueChange = { s -> if (s.length <= 2 && s.all { it.isDigit() }) lateText = s },
+                            label = { Text("迟到容忍") },
+                            placeholder = { Text("5") },
+                            suffix = { Text("分钟") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
                     }
+                    DescriptionText(
+                        "提前 1–60 分钟弹通知，默认 15；系统把定时延迟到开课之后时，" +
+                            "超过「迟到容忍」分钟就丢弃，0 表示一上课就不再提醒。",
+                    )
                 }
             }
 
-            Text("权限", style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 4.dp))
+            // 每晚预告读的是同一套课表：放在这里，用户想"被提醒"时只进这一页
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                ListItem(
+                    headlineContent = { Text("每晚预告明日第一节课") },
+                    supportingContent = {
+                        DescriptionText("含课名、时间与地点；第二天没课就不推")
+                    },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                pickTimeOfDay(context, prefs.tomorrowPreviewMinute) { minute ->
+                                    scope.launch {
+                                        AppGraph.uiPrefsStore.setTomorrowPreviewMinute(minute)
+                                        AutomationScheduler.reschedule(context)
+                                    }
+                                }
+                            }) { Text(formatMinuteOfDay(prefs.tomorrowPreviewMinute)) }
+                            Switch(
+                                checked = prefs.tomorrowPreviewEnabled,
+                                onCheckedChange = { setPreviewEnabled(it) },
+                            )
+                        }
+                    },
+                )
+            }
+
+            Text(
+                "权限",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     ListItem(
@@ -294,7 +274,7 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
                         supportingContent = {
                             DescriptionText(
                                 if (canExact) "已开启 · 提醒会准时弹出"
-                                else "未开启 · 仍会提醒，但省电时系统可能延后几分钟"
+                                else "未开启 · 仍会提醒，但省电时系统可能延后几分钟",
                             )
                         },
                         trailingContent = {
@@ -325,87 +305,4 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
             )
         }
     }
-}
-
-/**
- * 提前分钟的圆形表盘：拖动指针选 1–60 分钟。
- * 顶部为 60/0 分位置，顺时针递增；中间显示当前值。
- */
-@Composable
-private fun LeadMinutesDial(minutes: Int, onMinutesChange: (Int) -> Unit) {
-    val dialSize = 200.dp
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val activeColor = MaterialTheme.colorScheme.primary
-    val tickColor = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Box(contentAlignment = Alignment.Center) {
-        Canvas(
-            modifier = Modifier
-                .size(dialSize)
-                .pointerInput(Unit) {
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    fun toMinutes(pos: Offset): Int {
-                        var deg = Math.toDegrees(atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())).toFloat()
-                        deg = (deg + 90f + 360f) % 360f // 0° 落在顶部，顺时针
-                        return (deg / 6f).roundToInt().coerceIn(1, 60)
-                    }
-                    detectDragGestures(
-                        onDragStart = { onMinutesChange(toMinutes(it)) },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            onMinutesChange(toMinutes(change.position))
-                        },
-                    )
-                }
-        ) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val r = size.minDimension / 2f - 16.dp.toPx()
-            val stroke = 12.dp.toPx()
-
-            // 底盘圆环
-            drawCircle(color = trackColor, radius = r, center = Offset(cx, cy), style = Stroke(stroke))
-            // 已选进度弧（从顶部顺时针）
-            drawArc(
-                color = activeColor,
-                startAngle = -90f,
-                sweepAngle = minutes / 60f * 360f,
-                useCenter = false,
-                topLeft = Offset(cx - r, cy - r),
-                size = Size(r * 2f, r * 2f),
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
-            // 每分钟一个刻度，每 5 分钟加长
-            for (m in 1..60) {
-                val a = Math.toRadians((m / 60f * 360f - 90f).toDouble())
-                val tickInner = r - 20.dp.toPx()
-                val tickOuter = r - (if (m % 5 == 0) 30.dp.toPx() else 24.dp.toPx())
-                drawLine(
-                    color = if (m <= minutes) activeColor else tickColor,
-                    start = Offset(cx + tickInner * cos(a).toFloat(), cy + tickInner * sin(a).toFloat()),
-                    end = Offset(cx + tickOuter * cos(a).toFloat(), cy + tickOuter * sin(a).toFloat()),
-                    strokeWidth = (if (m % 5 == 0) 2f else 1f),
-                )
-            }
-            // 指针端点
-            val a = Math.toRadians((minutes / 60f * 360f - 90f).toDouble())
-            drawCircle(
-                color = activeColor,
-                radius = 8.dp.toPx(),
-                center = Offset(cx + r * cos(a).toFloat(), cy + r * sin(a).toFloat()),
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$minutes", style = MaterialTheme.typography.displaySmall)
-            Text("分钟前", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-/** epoch 毫秒 → 当天第几分钟（仅用于把"下次提醒"格式化成 HH:mm） */
-private fun timeOf(epochMs: Long): Int {
-    val t = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalTime()
-    return t.hour * 60 + t.minute
 }

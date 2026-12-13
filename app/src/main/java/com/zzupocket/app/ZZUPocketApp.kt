@@ -17,10 +17,13 @@ class ZZUPocketApp : Application() {
         AppGraph.init(this)
         AppGraph.pomodoroNotifications.ensureChannels()
         AppGraph.classReminderNotifications.ensureChannel()
+        AppGraph.automationNotifications.ensureChannels()
 
         // 课程提醒：启动时重排一次（闹钟可能被 ROM 清掉、课表可能在别处更新过）。
         // 开关默认关；关着的时候 reschedule 只会撤销旧闹钟，不留任何后台唤醒。
         ClassReminderScheduler.rescheduleAsync(this)
+        // 起床 / 预告 / 免打扰：同上，且开关默认关。
+        com.zzupocket.app.automation.AutomationScheduler.rescheduleAsync(this)
 
         // 电量定时采样：学校不给历史用电量，只能靠按点采样差分算（尽力而为）
         EnergySamplingWorker.schedule(this)

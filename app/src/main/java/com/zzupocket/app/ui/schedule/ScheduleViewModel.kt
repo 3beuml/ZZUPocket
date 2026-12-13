@@ -11,6 +11,8 @@ import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
+import com.zzupocket.app.domain.CourseChange
+import com.zzupocket.app.domain.courseChangeBetween
 import com.zzupocket.app.domain.Exam
 import com.zzupocket.app.domain.hasExamWithin
 import com.zzupocket.app.domain.ConflictDisplayChoice
@@ -155,6 +157,13 @@ data class ScheduleUiState(
     val pendingConflicts: List<String> = emptyList(),
     /** 补录保存/删除成功后的一次性确认（桌面小组件刷新已同步发生，无感失败也有开屏兜底） */
     val planNotice: String? = null,
+    /**
+     * 手动点刷新、且教务下发的课表**确实变了**时的摘要（弹窗用）。
+     *
+     * 内容没变就保持 null —— 用户点了刷新看到"什么也没发生"才是正确反馈，
+     * 不该每次刷新都弹一次"课表已更新"。
+     */
+    val courseChange: CourseChange? = null,
     val detailCourse: Course? = null,
     /** detailCourse 的显示覆盖（名称 + 各时段教室）；null = 没查到/没有 */
     val detailOverrides: DisplayOverridesView? = null,
@@ -254,6 +263,14 @@ class ScheduleViewModel(
 
     private val _state = MutableStateFlow(ScheduleUiState())
     val state: StateFlow<ScheduleUiState> = _state.asStateFlow()
+
+    /**
+     * 手动刷新前的课表快照，用来在后台同步落地后比对"到底变没变"。
+     *
+     * 只能存在刷新这一刻：自动同步（进页面、跨天）不该弹窗，所以不设快照。
+     * 同步分支消费一次即清空（见 [loadSemester]）。
+     */
+    private var refreshBaseline: Pair<Int, List<Session>>? = null
 
     init {
         // 0.31.6 及以前那枚"自动推断"的周次锚点会带着 +1 的错误，进 App 时先清理一次
@@ -755,6 +772,9 @@ cacheNoticeNeedsLogin = expired,
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
 
+    /** 关掉「课表有更新」弹窗 */
+    fun dismissCourseChange() = _state.update { it.copy(courseChange = null) }
+
     /** 载入某学期的数据；没有缓存、缓存过期或强制刷新时才联网 */
     /**
      * 加载某学期的课表——**缓存先上屏，同步放后台**（stale-while-revalidate）。
@@ -809,7 +829,10 @@ cacheNoticeNeedsLogin = expired,
         renderLocal(semester, staleNotice)
 
         val needSync = loggedIn && (forceSync || !hasData || stale)
-        if (!needSync) return
+        if (!needSync) {
+            refreshBaseline = null
+            return
+        }
 
         // ② 本地无数据：同步必须在渲染前完成（否则画不出来），失败报错
         if (!hasData) {
@@ -857,6 +880,15 @@ cacheNoticeNeedsLogin = expired,
             } finally {
                 _state.update { it.copy(syncing = false) }
             }
+            // 手动刷新：同步落地后比一次课表有没有真的变（内容一样就不弹窗）
+            val baseline = refreshBaseline?.takeIf { it.first == semester.id }?.second
+            refreshBaseline = null
+            val change = if (baseline != null && failure == null) {
+                runCatching { repo.sessionsOfSemester(semester.id) }.getOrNull()
+                    ?.let { courseChangeBetween(baseline, it) }
+            } else {
+                null
+            }
             // 用户可能已切走学期（viewModelScope 取消会自动带走这里，这里只防切学期）
             if (_state.value.selectedSemester?.id != semester.id) return@launch
             renderLocal(
@@ -865,6 +897,15 @@ cacheNoticeNeedsLogin = expired,
                 // （2026-11-16 用户实测：网关可达、同步成功，旧提示却清不掉；反向也要避免误报）
                 cacheNotice = if (failure != null) noticeForSyncFailure(failure, staleNotice) else null,
             )
+            if (change != null) {
+                _state.update { it.copy(courseChange = change) }
+                // 变化已经落库：提醒与桌面小组件都读这份数据，这里顺手推一次
+                // （小组件失败无声，开屏兜底仍在）
+                AppGraph.appContextOrNull()?.let { ctx ->
+                    runCatching { Widgets.refreshAll(ctx) }
+                        .onFailure { Log.w("ScheduleViewModel", "课表变化后刷新小组件失败", it) }
+                }
+            }
             // 后台同步完课表：重排课程提醒（无网络，只读刚落库的数据）
             AppGraph.appContextOrNull()?.let {
                 ClassReminderScheduler.rescheduleAsync(it)
@@ -1460,7 +1501,8 @@ cacheNoticeNeedsLogin = expired,
     fun refresh() {
         val semester = _state.value.selectedSemester
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null, syncing = true) }
+            // 上一轮的变更弹窗没关掉就再点刷新：以这次为准，先清掉旧摘要
+            _state.update { it.copy(loading = true, error = null, syncing = true, courseChange = null) }
             try {
                 if (!auth.isLoggedIn()) {
                     _state.update { it.copy(loading = false, error = "未登录，无法刷新课表") }
@@ -1474,7 +1516,16 @@ cacheNoticeNeedsLogin = expired,
                 val cachedSel = semester
                     ?: cached.firstOrNull { it.isCurrent }
                     ?: cached.firstOrNull()
-                if (cachedSel != null) loadSemester(cachedSel, true, forceSync = true)
+                if (cachedSel != null) {
+                    // 快照必须在同步前取：loadSemester 的后台分支拿它比对"变没变"。
+                    // 本来就没数据（新装）不算变化，不设快照，也就不会弹窗。
+                    refreshBaseline = if (repo.hasCourseData(cachedSel.id)) {
+                        cachedSel.id to runCatching { repo.sessionsOfSemester(cachedSel.id) }.getOrDefault(emptyList())
+                    } else {
+                        null
+                    }
+                    loadSemester(cachedSel, true, forceSync = true)
+                }
 
             // ② 学期列表刷新：结果只影响学期清单，不影响首屏课表
             runCatching { repo.refreshSemesters() }
