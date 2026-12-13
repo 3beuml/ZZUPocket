@@ -1,5 +1,6 @@
 package com.zzupocket.app.automation
 
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -56,7 +57,13 @@ class AutomationNotifications(private val context: Context) {
         }
     }
 
-    /** 起床通知。返回是否真的发出去了。 */
+    /**
+     * 起床通知。返回是否真的发出去了。
+     *
+     * 权限判断在 [canNotify] 里做完了；lint 不跟踪辅助函数，这里显式标注一下。
+     * notify 本身仍包在 runCatching 里 —— ROM 拦截时也可能抛 SecurityException。
+     */
+    @SuppressLint("MissingPermission")
     fun notifyWake(title: String, body: String): Boolean {
         if (!canNotify()) return false
         val n = NotificationCompat.Builder(context, WAKE_CHANNEL_ID)
@@ -74,7 +81,8 @@ class AutomationNotifications(private val context: Context) {
             .getOrDefault(false)
     }
 
-    /** 明日预告通知。返回是否真的发出去了。 */
+    /** 明日预告通知。返回是否真的发出去了；权限判断同样在 [canNotify]。 */
+    @SuppressLint("MissingPermission")
     fun notifyPreview(title: String, body: String): Boolean {
         if (!canNotify()) return false
         val n = NotificationCompat.Builder(context, PREVIEW_CHANNEL_ID)

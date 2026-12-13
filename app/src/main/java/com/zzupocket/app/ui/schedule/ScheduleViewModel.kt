@@ -536,11 +536,12 @@ class ScheduleViewModel(
                     anchoredMonday = settings.weekOneStart,
                     anchoredWeek = null,
                 )
-                val week = if (settings.weekOneStart != null) {
+                val rawWeek = if (settings.weekOneStart != null) {
                     WeekMath.weekIndexAt(settings.weekOneStart, today)
                 } else {
                     guessedWeek ?: 1
-                }.coerceIn(
+                }
+                val week = rawWeek.coerceIn(
                     semester.weekIndices.firstOrNull() ?: 1,
                     semester.weekIndices.lastOrNull() ?: Int.MAX_VALUE,
                 )
