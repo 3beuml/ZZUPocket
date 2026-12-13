@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      README 截图用的演示数据注入入口（**仅 debug 构建**）。
+      用法：adb shell am broadcast -a com.zzupocket.app.SEED_DEMO
+      不会进 release 包（release source set 里没有这个 receiver）。
+    -->
+    <application>
+        <receiver
+            android:name=".debug.DemoSeedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.zzupocket.app.SEED_DEMO" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>
