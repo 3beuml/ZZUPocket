@@ -1,9 +1,10 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
-  <img src="docs/assets/banner.png" width="100%" alt="ZZUPocket">
-</picture>
-
 <div align="center">
+
+<img src="docs/assets/icon-light.png" width="104" alt="浅色模式图标">&nbsp;&nbsp;&nbsp;<img src="docs/assets/icon-dark.png" width="104" alt="深色模式图标">
+
+<sub>两套应用图标 · 系统深色模式下自动切换</sub>
+
+# ZZUPocket
 
 **郑州大学校园助手** —— 课表、考试、电费、校园卡、学习记录，收进一个 App 和四个桌面小组件
 
@@ -208,7 +209,7 @@ app/src/main/java/com/zzupocket/app/
 app/src/main/res/    资源：布局（含 widget_* 小组件布局）、配色、字符串、预览图
 app/src/debug/       仅 debug 构建：README 截图用的演示数据注入器
 docs/                项目文档（设计推演、流程规范），见下方「文档」
-tools/               开发脚本（banner 合成、README 截图、架构护栏）
+tools/               开发脚本（应用图标渲染、README 截图、架构护栏）
 ```
 
 </details>

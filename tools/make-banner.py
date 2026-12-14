@@ -19,16 +19,21 @@ ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "docs" / "screenshots"
 OUT = ROOT / "docs" / "assets"
 
-# 应用图标（1024x1024 方图）。换成定稿时改这里即可。
-LOGO = Path(r"B:/tmp/appicon-a2.png")
-LOGO_SIZE = 92            # banner 里的展示边长
-LOGO_CORNER = 22          # 圆角半径；launcher 图标观感
+# 应用图标：tools/render_launcher_icon.py 从 launcher 矢量渲染的 PNG。
+# 浅色 banner 用日版（icon-light）、深色 banner 用夜版（icon-dark）——
+# 与系统深色模式下 launcher 自动切换的行为一致，也让两套图标都有露脸。
+# 尺寸按「banner 高度的 1/4 左右」取；文件不存在则退回纯文字布局。
+LOGO_LIGHT = Path(__file__).resolve().parent.parent / "docs" / "assets" / "icon-light.png"
+LOGO_DARK = Path(__file__).resolve().parent.parent / "docs" / "assets" / "icon-dark.png"
+LOGO_SIZE = 128           # banner 里的展示边长
+LOGO_CORNER = 30          # 圆角半径；launcher 图标观感
 
 # 中文字体：Pillow 默认字体不含中文，不指定会渲染成方块
 FONT_BOLD = "C:/Windows/Fonts/msyhbd.ttc"
 FONT_REG = "C:/Windows/Fonts/msyh.ttc"
 
-# banner 里展示哪几张（顺序即从左到右）
+# banner 里展示哪几张（顺序即从左到右）。空间不足时从最左开始丢，
+# 最右的（card 校园卡）保底 —— 打字机式截断，保证关键页面留到最后。
 PICK = ["today", "schedule", "electricity", "focus_stats", "card"]
 
 # 模拟器状态栏高度：截图时保留它会让 banner 显得杂，裁掉
@@ -65,11 +70,11 @@ def shadowed(img: Image.Image, blur: int = 18, offset: int = 10) -> Image.Image:
     return canvas, pad
 
 
-def load_logo():
+def load_logo(path: Path):
     """读应用图标并做圆角；文件不存在返回 None（banner 退回纯文字布局）。"""
-    if not LOGO.exists():
+    if not path.exists():
         return None
-    im = Image.open(LOGO).convert("RGBA")
+    im = Image.open(path).convert("RGBA")
     im = im.resize((LOGO_SIZE, LOGO_SIZE), Image.LANCZOS)
     mask = Image.new("L", im.size, 0)
     ImageDraw.Draw(mask).rounded_rectangle(
@@ -79,22 +84,22 @@ def load_logo():
     return im
 
 
-def build(bg, fg_title, fg_sub, name: str) -> None:
+def build(bg, fg_title, fg_sub, name: str, logo_path: Path) -> None:
     canvas = Image.new("RGBA", (W, H), bg)
     draw = ImageDraw.Draw(canvas)
 
     # 文字区：banner 左侧 logo + 标题，右侧放手机
-    logo = load_logo()
+    logo = load_logo(logo_path)
     if logo is not None:
-        canvas.alpha_composite(logo, (SIDE_PAD, 148))
-        text_x = SIDE_PAD + LOGO_SIZE + 26
+        canvas.alpha_composite(logo, (SIDE_PAD, 130))
+        text_x = SIDE_PAD + LOGO_SIZE + 32
     else:
         text_x = SIDE_PAD
     draw.text((text_x, 150), "ZZUPocket", fill=fg_title,
               font=ImageFont.truetype(FONT_BOLD, 64))
     draw.text((text_x, 240), "郑州大学校园助手", fill=fg_sub,
               font=ImageFont.truetype(FONT_REG, 36))
-    draw.text((text_x, 300), "课表 · 电费 · 校园卡 · 小组件", fill=fg_sub,
+    draw.text((text_x, 300), "课表 · 考试 · 日历 · 电费 · 校园卡 · 小组件", fill=fg_sub,
               font=ImageFont.truetype(FONT_REG, 24))
 
     # 手机区：从右往左排，裁掉状态栏后等比缩放
@@ -106,10 +111,22 @@ def build(bg, fg_title, fg_sub, name: str) -> None:
         im = im.resize((int(im.width * scale), PHONE_H), Image.LANCZOS)
         phones.append(rounded(im, CORNER))
 
-    total_w = sum(p.width for p in phones) + GAP * (len(phones) - 1)
-    x = W - SIDE_PAD - total_w
-    if x < text_x + 420:            # 文字放不下就整体右移裁切
-        x = text_x + 420
+    # 保护线用**实测文字宽度**：最宽一行（标语）的实际像素 + 余量，
+    # 手机区从这之后开始；塞不下就整张丢掉最左那张（手机少一张也比压住字强）。
+    font_sub = ImageFont.truetype(FONT_REG, 24)
+    text_right = text_x + int(max(
+        draw.textlength("ZZUPocket", font=ImageFont.truetype(FONT_BOLD, 64)),
+        draw.textlength("郑州大学校园助手", font=ImageFont.truetype(FONT_REG, 36)),
+        draw.textlength("课表 · 考试 · 日历 · 电费 · 校园卡 · 小组件", font=font_sub),
+    )) + 44
+
+    while phones:
+        total_w = sum(p.width for p in phones) + GAP * (len(phones) - 1)
+        x = W - SIDE_PAD - total_w
+        if x >= text_right:
+            break
+        dropped = phones.pop(0)
+        print(f"  放弃一张手机图（{PICK[len(PICK) - len(phones) - 1]}）避免压住文字")
 
     y = (H - PHONE_H) // 2
     for p in phones:
@@ -123,5 +140,7 @@ def build(bg, fg_title, fg_sub, name: str) -> None:
 
 
 if __name__ == "__main__":
-    build((248, 250, 252, 255), (15, 23, 42, 255), (71, 85, 105, 255), "banner.png")
-    build((13, 17, 23, 255), (241, 245, 249, 255), (148, 163, 184, 255), "banner-dark.png")
+    build((248, 250, 252, 255), (15, 23, 42, 255), (71, 85, 105, 255),
+          "banner.png", LOGO_LIGHT)
+    build((13, 17, 23, 255), (241, 245, 249, 255), (148, 163, 184, 255),
+          "banner-dark.png", LOGO_DARK)
