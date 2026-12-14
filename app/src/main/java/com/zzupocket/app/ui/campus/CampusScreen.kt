@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChargingStation
@@ -77,6 +78,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.BuildConfig
+import com.zzupocket.app.automation.AutomationScheduler
 import com.zzupocket.app.core.AppVersion
 import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UpdatePhase
@@ -111,6 +113,8 @@ fun CampusScreen(
     onOpenNews: () -> Unit = {},
     onOpenFocus: () -> Unit = {},
     onOpenClassReminder: () -> Unit = {},
+    /** 更多 → 通知与提醒 → 闹铃：按最早一节课叫起床（上午 / 下午 / 晚上 + 考试日） */
+    onOpenAutomation: () -> Unit = {},
     onOpenAiProvider: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
@@ -158,6 +162,12 @@ fun CampusScreen(
     // ── 检测更新：状态存放在 AppGraph.updateCenter（开屏已静默查过一次）──
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // 勿扰访问权限只能跳系统设置授予，开关按下时先判定（见「通知与提醒」那一行）
+    var dndAccess by remember { mutableStateOf(AppGraph.dndController.hasAccess()) }
+    var dndPrompt by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        dndAccess = AppGraph.dndController.hasAccess()
+    }
     // 「显示描述」是全局偏好：改一下 AppNav 根部的 CompositionLocal 就会全树重组
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     val currentVersion = remember { AppGraph.localVersionName() }
@@ -229,14 +239,8 @@ fun CampusScreen(
                 )
             }
 
-            GroupTitle("学习")
+            GroupTitle("通知与提醒")
             EntryCard {
-                Entry(Icons.Filled.MeetingRoom, "教室占用", "按楼查空教室", onOpenRooms)
-                Entry(Icons.Filled.EventSeat, "图书馆座位预约", "学校原版网页", onOpenLibrary)
-                // 考试安排：考试是季节性需求（期末周才密集），所以这里做成**永久入口**
-                // ——低流量页面上的一个入口成本极低，保证「想查什么时候考试」时永远找得到；
-                // 课表页那边则只让它在临考时浮现，不占日常的顶栏。
-                Entry(Icons.Filled.EventNote, "考试安排", examSummary, onOpenExams)
                 Entry(
                     Icons.Filled.NotificationsActive,
                     "课程与考试提醒",
@@ -251,6 +255,47 @@ fun CampusScreen(
                     },
                     onOpenClassReminder,
                 )
+                Entry(
+                    Icons.Filled.Alarm,
+                    "闹铃",
+                    "上午 · 下午 · 晚上按最早一节课叫起床",
+                    onOpenAutomation,
+                )
+                // 勿扰只有一个开关，不值得单开一页：它是特殊权限，开启时先弹窗要授权
+                ListItem(
+                    headlineContent = { Text("上课免打扰") },
+                    supportingContent = {
+                        val warning = prefs.dndAutoEnabled && !dndAccess
+                        if (warning) {
+                            DescriptionText("未授予勿扰访问权限 · 自动免打扰不会生效")
+                        } else if (prefs.showDescriptions) {
+                            DescriptionText("课程时段自动开勿扰，下课还原；你中途手动改过就不再干预")
+                        }
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = prefs.dndAutoEnabled,
+                            onCheckedChange = { wanted ->
+                                if (wanted && !dndAccess) {
+                                    dndPrompt = true
+                                } else {
+                                    scope.launch { AppGraph.uiPrefsStore.setDndAutoEnabled(wanted) }
+                                    AutomationScheduler.rescheduleAsync(context)
+                                }
+                            },
+                        )
+                    },
+                )
+            }
+
+            GroupTitle("学习")
+            EntryCard {
+                Entry(Icons.Filled.MeetingRoom, "教室占用", "按楼查空教室", onOpenRooms)
+                Entry(Icons.Filled.EventSeat, "图书馆座位预约", "学校原版网页", onOpenLibrary)
+                // 考试安排：考试是季节性需求（期末周才密集），所以这里做成**永久入口**
+                // ——低流量页面上的一个入口成本极低，保证「想查什么时候考试」时永远找得到；
+                // 课表页那边则只让它在临考时浮现，不占日常的顶栏。
+                Entry(Icons.Filled.EventNote, "考试安排", examSummary, onOpenExams)
                 // 学习记录与资讯雷达：底栏可能显示它们（第三格三选一），
                 // 但用户可能选「不显示」，所以这里必须保住这两个固定门。
                 Entry(Icons.Filled.Timer, "学习记录", "学习时长与统计", onOpenFocus)
@@ -416,6 +461,34 @@ fun CampusScreen(
             onDismiss = { showUpdateDialog = false },
             onMute = { version ->
                 scope.launch { AppGraph.updateCenter.setUpdateMutedVersion(version) }
+            },
+        )
+    }
+
+    // 免打扰的开关在列表里，权限弹窗挂在这一页：授权页回来后 ON_RESUME 会刷新真实状态
+    if (dndPrompt) {
+        AlertDialog(
+            onDismissRequest = { dndPrompt = false },
+            title = { Text("需要「勿扰访问权限」") },
+            text = {
+                Text(
+                    "上课自动免打扰要改系统的勿扰模式，安卓要求单独授予这个权限。" +
+                        "去系统设置里允许后，开关才会真正生效。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    dndPrompt = false
+                    scope.launch { AppGraph.uiPrefsStore.setDndAutoEnabled(true) }
+                    AutomationScheduler.rescheduleAsync(context)
+                    runCatching { context.startActivity(AppGraph.dndController.accessSettingsIntent()) }
+                        .onFailure {
+                            runCatching { context.startActivity(AppGraph.dndController.appDetailsIntent()) }
+                        }
+                }) { Text("去开启") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dndPrompt = false }) { Text("取消") }
             },
         )
     }

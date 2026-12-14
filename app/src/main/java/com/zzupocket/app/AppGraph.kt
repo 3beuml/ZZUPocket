@@ -193,6 +193,16 @@ object AppGraph {
         ClassReminderNotifications(appContext)
     }
 
+    /** 起床 / 明日预告通知（起床走 IMPORTANCE_HIGH + 闹钟铃声） */
+    val automationNotifications: com.zzupocket.app.automation.AutomationNotifications by lazy {
+        com.zzupocket.app.automation.AutomationNotifications(appContext)
+    }
+
+    /** 上课免打扰控制（setInterruptionFilter 的封装；需「勿扰访问权限」） */
+    val dndController: com.zzupocket.app.automation.DndController by lazy {
+        com.zzupocket.app.automation.DndController(appContext)
+    }
+
     val pomodoroEngine: PomodoroEngine by lazy {
         PomodoroEngine(
             context = appContext,

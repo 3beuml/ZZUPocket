@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
         if (uptime - lastReminderResumeUptime >= 60_000L) {
             lastReminderResumeUptime = uptime
             ClassReminderScheduler.rescheduleAsync(this)
+            com.zzupocket.app.automation.AutomationScheduler.rescheduleAsync(this)
         }
     }
 
