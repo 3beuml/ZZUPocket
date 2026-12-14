@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +47,7 @@ import com.zzupocket.app.automation.WakePreview
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.WakeDayPart
 import com.zzupocket.app.domain.WakeTier
+import com.zzupocket.app.domain.WakeTierSetting
 import com.zzupocket.app.domain.formatMinuteOfDay
 import com.zzupocket.app.reminder.ClassReminderScheduler
 import com.zzupocket.app.ui.components.DescriptionText
@@ -68,9 +71,15 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
     var hasNotif by remember { mutableStateOf(ClassReminderScheduler.hasNotificationPermission(context)) }
     var nextWakeText by remember { mutableStateOf<String?>(null) }
 
+    // 每档「实际会响的时刻」：用户没设过的档位由课表推导（该时段第一节课 − 30 分钟）
+    var effectiveMinutes by remember { mutableStateOf<Map<WakeTier, Int>>(emptyMap()) }
+
     fun refresh() {
         hasNotif = ClassReminderScheduler.hasNotificationPermission(context)
-        scope.launch { nextWakeText = runCatching { WakePreview.describe() }.getOrNull() }
+        scope.launch {
+            nextWakeText = runCatching { WakePreview.describe() }.getOrNull()
+            effectiveMinutes = runCatching { WakePreview.effectiveMinutes() }.getOrDefault(emptyMap())
+        }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
 
@@ -129,18 +138,26 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
                             ListItem(
                                 headlineContent = { Text("最早课在${tier.label}") },
                                 supportingContent = {
+                                    val eff = effectiveMinutes[tier]
                                     DescriptionText(
-                                        if (setting.enabled) "${part.label} ${formatMinuteOfDay(setting.minuteOfDay)} 起床"
-                                        else "已关闭",
+                                        wakeSummaryLabel(
+                                            enabled = setting.enabled,
+                                            effectiveMinute = eff,
+                                            isDefault = setting.minuteOfDay == null,
+                                        ),
                                     )
                                 },
                                 trailingContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(onClick = {
-                                            pickTimeOfDay(context, setting.minuteOfDay) { minute ->
+                                            // 点一下改具体时刻：以当前生效值为初值
+                                            val init = effectiveMinutes[tier] ?: 390
+                                            pickTimeOfDay(context, init) { minute ->
                                                 apply { AppGraph.uiPrefsStore.setWakeTierMinute(tier, minute) }
                                             }
-                                        }) { Text(formatMinuteOfDay(setting.minuteOfDay)) }
+                                        }) {
+                                            Text(wakeValueLabel(effectiveMinutes[tier]))
+                                        }
                                         Switch(
                                             checked = setting.enabled,
                                             onCheckedChange = { v ->

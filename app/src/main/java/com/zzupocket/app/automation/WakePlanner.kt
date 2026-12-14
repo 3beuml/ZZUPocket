@@ -63,16 +63,19 @@ object WakePlanner {
         val out = LinkedHashMap<WakeDayPart, Plan>()
 
         for (part in WakeDayPart.entries) {
-            // ① 该时段最早的课：落在哪个节次档，就套哪档时间（档位关着则不产生课程起床点）
+            // ① 该时段最早的课：落在哪个节次档，就套哪档设置
             val earliest = valid
                 .filter { WakeTier.of(it.startUnit)?.part == part }
                 .minByOrNull { it.startUnit }
             val tier = earliest?.let { WakeTier.of(it.startUnit) }
             val classWakeAt: Long? = tier?.let { t ->
                 val setting = tiers[t]
-                if (setting != null && setting.enabled) epochOf(date, setting.minuteOfDay, zone) else null
+                if (setting != null && setting.enabled) {
+                    wakeMinuteFor(setting, earliest, periods)?.let { epochOf(date, it, zone) }
+                } else {
+                    null
+                }
             }
-
             // ② 该时段的考试：按「考试开始 − 提前量」单独排，不套节次档
             val exam = if (examWakeEnabled) {
                 exams.filter { it.date == date && it.startTime != null && partOfExam(it.startTime!!) == part }
@@ -93,8 +96,8 @@ object WakePlanner {
             val title: String
             val timeText: String
             val place: String
-            if (fromExam && exam != null) {
-                title = exam.displayTitle
+            if (fromExam) {
+                title = exam!!.displayTitle
                 timeText = "%02d:%02d".format(exam.startTime!!.hour, exam.startTime!!.minute)
                 place = exam.placeAndSeat.orEmpty()
             } else {
@@ -122,6 +125,43 @@ object WakePlanner {
         time.hour < 12 -> WakeDayPart.MORNING
         time.hour < 18 -> WakeDayPart.AFTERNOON
         else -> WakeDayPart.EVENING
+    }
+
+    /**
+     * 算出该档的起床分钟数（当天第几分钟）。
+     *
+     * 用户设过就用他设的具体时刻；没设过则按默认规则算：
+     * 该时段最早一节课的开始时刻往前 [WakeTierSetting.DEFAULT_LEAD_MINUTES] 分钟。
+     *
+     * 课程开始时刻从节次字典取，取不到就退回课程自带的 `startTime` 字符串；
+     * 两者都拿不到则返回 null（不排这次闹钟，宁可不响也不要瞎猜一个时刻）。
+     */
+    internal fun wakeMinuteFor(
+        setting: WakeTierSetting,
+        session: Session?,
+        periods: Map<Int, Period>,
+    ): Int? {
+        // 用户手动设过时刻 → 用他的，不再随课表变
+        setting.minuteOfDay?.let { return it }
+
+        // 没设过 → 该课时间往前 30 分钟
+        val courseStartMin = session?.let { s ->
+            periods[s.startUnit]?.let { it.startTime / 100 * 60 + it.startTime % 100 }
+                ?: parseHhmmToMinute(s.startTime)
+        } ?: return null
+
+        // 提前量可能跨到前一天（课 00:20 开始、提前 30 分钟）→ 夹到当天 0 点，宁可早响也别漏
+        return (courseStartMin - WakeTierSetting.DEFAULT_LEAD_MINUTES).coerceIn(0, 1439)
+    }
+
+    /** "08:00" / "8:00" → 480；解析不出来返回 null。 */
+    private fun parseHhmmToMinute(text: String?): Int? {
+        val raw = text?.trim().orEmpty()
+        val m = Regex("^(\\d{1,2}):(\\d{2})$").find(raw) ?: return null
+        val h = m.groupValues[1].toIntOrNull() ?: return null
+        val mm = m.groupValues[2].toIntOrNull() ?: return null
+        if (h !in 0..23 || mm !in 0..59) return null
+        return h * 60 + mm
     }
 
     internal fun epochOf(date: LocalDate, minuteOfDay: Int, zone: ZoneId): Long =

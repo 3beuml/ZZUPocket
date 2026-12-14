@@ -43,18 +43,28 @@ enum class WakeTier(
  */
 data class WakeTierSetting(
     val enabled: Boolean = false,
-    /** 起床时刻：当天第几分钟（0 = 00:00，390 = 06:30） */
-    val minuteOfDay: Int = 0,
-)
+    /**
+     * 起床时刻：当天第几分钟（0 = 00:00，450 = 07:30）。
+     *
+     * **null 表示用户还没设过**，此时按默认规则算：该时段最早一节课的开始时刻往前 [DEFAULT_LEAD_MINUTES] 分钟。
+     * 一旦用户手动改过，就存成具体时刻，不再随课表变（用户已经表达了明确意图）。
+     */
+    val minuteOfDay: Int? = null,
+) {
+    companion object {
+        /** 默认提前量：课前 30 分钟 */
+        const val DEFAULT_LEAD_MINUTES = 30
+    }
+}
 
-/** 五个档位的默认值：全部关闭，时间给一个合理的占位；用户打开哪个再改哪个。 */
-fun defaultWakeTierSettings(): Map<WakeTier, WakeTierSetting> = mapOf(
-    WakeTier.T1_2 to WakeTierSetting(false, 390),   // 06:30
-    WakeTier.T3_4 to WakeTierSetting(false, 540),   // 09:00
-    WakeTier.T5_6 to WakeTierSetting(false, 780),   // 13:00
-    WakeTier.T7_8 to WakeTierSetting(false, 930),   // 15:30
-    WakeTier.T9_10 to WakeTierSetting(false, 1110), // 18:30
-)
+/**
+ * 五个档位的默认值：全部关闭，时刻未设（走「课前 30 分钟」的默认规则）。
+ *
+ * 不在这里写死 06:30 这类常量——每档默认时刻取决于用户自己课表里该时段第一节课几点，
+ * 由 [com.zzupocket.app.automation.WakeDefaults] 在读到课表后算出来。
+ */
+fun defaultWakeTierSettings(): Map<WakeTier, WakeTierSetting> =
+    WakeTier.entries.associateWith { WakeTierSetting() }
 
 /** 分钟数 → "HH:mm"，给界面与通知文案共用。 */
 fun formatMinuteOfDay(minuteOfDay: Int): String {

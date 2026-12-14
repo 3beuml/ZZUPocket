@@ -196,8 +196,13 @@ class UiPrefsStore(context: Context) {
         p[wakeTierEnabledKey(tier)] = v
     }
 
-    suspend fun setWakeTierMinute(tier: WakeTier, minuteOfDay: Int) = store.edit { p ->
-        p[wakeTierMinuteKey(tier)] = minuteOfDay.coerceIn(0, 1439)
+    /** 设该档的起床时刻（当天第几分钟）。传 null = 恢复「按课前 30 分钟自动算」。 */
+    suspend fun setWakeTierMinute(tier: WakeTier, minuteOfDay: Int?) = store.edit { p ->
+        if (minuteOfDay == null) {
+            p.remove(wakeTierMinuteKey(tier))
+        } else {
+            p[wakeTierMinuteKey(tier)] = minuteOfDay.coerceIn(0, 1439)
+        }
     }
 
     suspend fun setExamWakeEnabled(v: Boolean) = store.edit { p -> p[KEY_EXAM_WAKE_ENABLED] = v }
@@ -465,8 +470,9 @@ internal fun readWakeTiers(p: Preferences): Map<WakeTier, WakeTierSetting> {
         val def = defaults.getValue(tier)
         WakeTierSetting(
             enabled = p[booleanPreferencesKey("wake_tier_${tier.name}_enabled")] ?: def.enabled,
-            minuteOfDay = (p[intPreferencesKey("wake_tier_${tier.name}_minute")] ?: def.minuteOfDay)
-                .coerceIn(0, 1439),
+            // 存过就用自己的时刻；没存过留 null，由 WakePlanner 按「课前 30 分钟」推导
+            minuteOfDay = p[intPreferencesKey("wake_tier_${tier.name}_minute")]
+                ?.takeIf { it in 0..1439 },
         )
     }
 }
