@@ -110,6 +110,7 @@ import com.zzupocket.app.domain.GridDensity
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
+import com.zzupocket.app.domain.CourseChange
 import com.zzupocket.app.domain.SOURCE_GMS
 import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.NestedDisplayMode
@@ -429,6 +430,11 @@ fun ScheduleScreen(
             exams = state.exams,
             onDismiss = { showExams = false },
         )
+    }
+
+    // 点刷新之后教务给的课表跟本地不一样才弹（一样时 ViewModel 里就是 null）
+    state.courseChange?.let { change ->
+        CourseChangeDialog(change = change, onDismiss = vm::dismissCourseChange)
     }
 
     state.detailCourse?.let { course ->
@@ -1863,5 +1869,27 @@ private fun WeekPickerDialog(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+/**
+ * 「刷新后课表变了」：把教务这次改了什么直接列出来。
+ *
+ * 变化已经在后台同步落库（列表、提醒、桌面小组件都跟着更新了），这里只负责让用户知道，
+ * 所以只有一个「知道了」。
+ */
+@Composable
+private fun CourseChangeDialog(change: CourseChange, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("课表有更新") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                (change.added + change.removed + change.changed).forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("知道了") } },
     )
 }

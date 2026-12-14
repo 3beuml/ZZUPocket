@@ -18,6 +18,9 @@ import com.zzupocket.app.domain.DarkMode
 import com.zzupocket.app.domain.GridDensity
 import com.zzupocket.app.domain.ThemePreset
 import com.zzupocket.app.domain.UiPrefs
+import com.zzupocket.app.domain.WakeTier
+import com.zzupocket.app.domain.WakeTierSetting
+import com.zzupocket.app.domain.defaultWakeTierSettings
 import com.zzupocket.app.core.WidgetStyleDefaults
 import com.zzupocket.app.core.WeekSource
 import com.zzupocket.app.core.WeekStartDay
@@ -75,6 +78,12 @@ class UiPrefsStore(context: Context) {
             classReminderLeadMinutes = p[KEY_CLASS_REMINDER_LEAD]?.takeIf { it in 1..60 } ?: 15,
             classReminderLateMinutes = p[KEY_CLASS_REMINDER_LATE]?.takeIf { it in 0..60 } ?: 5,
         examReminderEnabled = p[KEY_EXAM_REMINDER_ENABLED] ?: false,
+        wakeTierSettings = readWakeTiers(p),
+        examWakeEnabled = p[KEY_EXAM_WAKE_ENABLED] ?: false,
+        examWakeLeadMinutes = p[KEY_EXAM_WAKE_LEAD]?.takeIf { it in 0..180 } ?: 60,
+        tomorrowPreviewEnabled = p[KEY_PREVIEW_ENABLED] ?: false,
+        tomorrowPreviewMinute = p[KEY_PREVIEW_MINUTE]?.takeIf { it in 0..1439 } ?: 1320,
+        dndAutoEnabled = p[KEY_DND_ENABLED] ?: false,
         developerModeEnabled = p[KEY_DEVELOPER_MODE] ?: false,
             widgetTimeAsPeriod = p[KEY_WIDGET_TIME_AS_PERIOD] ?: false,
             widgetRowMode = p[KEY_WIDGET_ROW_MODE]?.takeIf { it.isNotBlank() } ?: "auto",
@@ -181,6 +190,51 @@ class UiPrefsStore(context: Context) {
     suspend fun setClassReminderEnabled(v: Boolean) = store.edit { p -> p[KEY_CLASS_REMINDER_ENABLED] = v }
 
     suspend fun setExamReminderEnabled(v: Boolean) = store.edit { p -> p[KEY_EXAM_REMINDER_ENABLED] = v }
+
+    // ── 起床闹钟 / 免打扰（automation）─────────────────────────────────
+    suspend fun setWakeTierEnabled(tier: WakeTier, v: Boolean) = store.edit { p ->
+        p[wakeTierEnabledKey(tier)] = v
+    }
+
+    /** 设该档的起床时刻（当天第几分钟）。传 null = 恢复「按课前 30 分钟自动算」。 */
+    suspend fun setWakeTierMinute(tier: WakeTier, minuteOfDay: Int?) = store.edit { p ->
+        if (minuteOfDay == null) {
+            p.remove(wakeTierMinuteKey(tier))
+        } else {
+            p[wakeTierMinuteKey(tier)] = minuteOfDay.coerceIn(0, 1439)
+        }
+    }
+
+    suspend fun setExamWakeEnabled(v: Boolean) = store.edit { p -> p[KEY_EXAM_WAKE_ENABLED] = v }
+    suspend fun setExamWakeLeadMinutes(v: Int) = store.edit { p ->
+        p[KEY_EXAM_WAKE_LEAD] = v.coerceIn(0, 180)
+    }
+
+    suspend fun setTomorrowPreviewEnabled(v: Boolean) = store.edit { p -> p[KEY_PREVIEW_ENABLED] = v }
+    suspend fun setTomorrowPreviewMinute(v: Int) = store.edit { p ->
+        p[KEY_PREVIEW_MINUTE] = v.coerceIn(0, 1439)
+    }
+
+    suspend fun setDndAutoEnabled(v: Boolean) = store.edit { p -> p[KEY_DND_ENABLED] = v }
+
+    /** 免打扰「用户本窗口已被接管」的标记：窗口边界触发时据此决定要不要还原 */
+    suspend fun dndUserTakeoverKey(): String? = store.data.first()[KEY_DND_TAKEOVER]
+    suspend fun setDndUserTakeoverKey(v: String?) = store.edit { p ->
+        if (v.isNullOrBlank()) p.remove(KEY_DND_TAKEOVER) else p[KEY_DND_TAKEOVER] = v
+    }
+
+    /** 勿扰是否由本 App 打开（决定下课时要不要还原） */
+    suspend fun dndOwned(): Boolean = store.data.first()[KEY_DND_OWNED] ?: false
+    suspend fun setDndOwned(v: Boolean) = store.edit { p -> p[KEY_DND_OWNED] = v }
+
+    /** 开勿扰前用户原本的过滤级别，课后据此还原 */
+    suspend fun dndPrevFilter(): Int = store.data.first()[KEY_DND_PREV_FILTER]
+        ?: android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+    suspend fun setDndPrevFilter(v: Int) = store.edit { p -> p[KEY_DND_PREV_FILTER] = v }
+
+    /** 每晚预告的「已发」日期（epochDay），避免同一晚重排时重复推 */
+    suspend fun previewLastDate(): Long? = store.data.first()[KEY_PREVIEW_LAST]
+    suspend fun setPreviewLastDate(epochDay: Long) = store.edit { p -> p[KEY_PREVIEW_LAST] = epochDay }
 
     /** 开发者模式：开启后关于页出现「开发者工具」入口（连点版本号 7 次触发） */
     suspend fun setDeveloperModeEnabled(v: Boolean) = store.edit { p -> p[KEY_DEVELOPER_MODE] = v }
@@ -354,6 +408,19 @@ class UiPrefsStore(context: Context) {
         val KEY_EXAM_REMINDER_ENABLED = booleanPreferencesKey("exam_reminder_enabled")
         val KEY_DEVELOPER_MODE = booleanPreferencesKey("developer_mode_enabled")
 
+        // 起床闹钟 / 免打扰（每个档位各自一对键）
+        val KEY_EXAM_WAKE_ENABLED = booleanPreferencesKey("exam_wake_enabled")
+        val KEY_EXAM_WAKE_LEAD = intPreferencesKey("exam_wake_lead_minutes")
+        val KEY_PREVIEW_ENABLED = booleanPreferencesKey("tomorrow_preview_enabled")
+        val KEY_PREVIEW_MINUTE = intPreferencesKey("tomorrow_preview_minute")
+        val KEY_PREVIEW_LAST = androidx.datastore.preferences.core.longPreferencesKey("preview_last_epoch_day")
+        val KEY_DND_ENABLED = booleanPreferencesKey("dnd_auto_enabled")
+        val KEY_DND_TAKEOVER = stringPreferencesKey("dnd_user_takeover_key")
+        val KEY_DND_OWNED = booleanPreferencesKey("dnd_owned")
+        val KEY_DND_PREV_FILTER = intPreferencesKey("dnd_prev_filter")
+        fun wakeTierEnabledKey(tier: WakeTier) = booleanPreferencesKey("wake_tier_${tier.name}_enabled")
+        fun wakeTierMinuteKey(tier: WakeTier) = intPreferencesKey("wake_tier_${tier.name}_minute")
+
         /** 旧的单槽位房间名（历史遗留）：已不再读写，留着只是没去动老用户的存储 */
         val KEY_LIGHT_ROOM_LABEL = stringPreferencesKey("light_room_label")
         val KEY_AC_ROOM_LABEL = stringPreferencesKey("ac_room_label")
@@ -391,6 +458,23 @@ internal fun resolveDockThirdSlot(stored: String?, legacyShowFocusInDock: Boolea
         runCatching { DockThirdSlot.valueOf(raw) }.getOrNull()?.let { return it }
     }
     return if (legacyShowFocusInDock == false) DockThirdSlot.NONE else DockThirdSlot.FOCUS
+}
+
+/**
+ * 从 DataStore 读出五档起床设置：每档「开没开 + 几点」各自独立存，
+ * 缺键时退回 [defaultWakeTierSettings] 的默认时间（开关默认关）。
+ */
+internal fun readWakeTiers(p: Preferences): Map<WakeTier, WakeTierSetting> {
+    val defaults = defaultWakeTierSettings()
+    return WakeTier.entries.associateWith { tier ->
+        val def = defaults.getValue(tier)
+        WakeTierSetting(
+            enabled = p[booleanPreferencesKey("wake_tier_${tier.name}_enabled")] ?: def.enabled,
+            // 存过就用自己的时刻；没存过留 null，由 WakePlanner 按「课前 30 分钟」推导
+            minuteOfDay = p[intPreferencesKey("wake_tier_${tier.name}_minute")]
+                ?.takeIf { it in 0..1439 },
+        )
+    }
 }
 
 // ── 模型转发（本体在 domain/UiPrefs.kt）────────────────────────────────

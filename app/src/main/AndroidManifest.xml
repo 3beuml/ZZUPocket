@@ -20,6 +20,10 @@
     <!-- 开机后重排课程提醒闹钟（否则重启后一次性闹钟全没了） -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- 上课自动免打扰：需要「勿扰访问权限」（特殊应用权限，用户在系统设置里手动授予）。
+         没有它时按钮仍可点，只是开不了勿扰；设置页会显示授权状态并引导去开。 -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
     <!-- 课表日历导出：按用户操作申请（「课程表设置 → 日历与导出」首次打开时），
          只读写本 App 创建的课程日程（按 CUSTOM_APP_URI 认领），不读取个人日程内容。 -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -122,6 +126,25 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.zzupocket.app.reminder.FIRE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 起床 / 明日预告 / 免打扰 三类自动化闹钟 + 系统事件重排。
+             与课程提醒是**独立的闹钟槽**，互不影响。 -->
+        <receiver
+            android:name=".automation.AutomationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.zzupocket.app.automation.WAKE_FIRE" />
+                <action android:name="com.zzupocket.app.automation.PREVIEW_FIRE" />
+                <action android:name="com.zzupocket.app.automation.DND_FIRE" />
+                <action android:name="com.zzupocket.app.automation.RESCHEDULE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />

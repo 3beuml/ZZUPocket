@@ -148,6 +148,30 @@ data class UiPrefs(
      */
     val examReminderEnabled: Boolean = false,
     /**
+     * 起床闹钟：五档「最早一节课落在哪一档 → 该档设定的起床时刻」。每档独立开关，
+     * 该档关着则不响；无课日/假期不排（由调度器按当天是否有课判断）。
+     *
+     * 注意：这是 App 自己的闹钟（响铃通知），**不会写进系统时钟 App 的闹钟列表**
+     * —— Android 没有第三方静默写入系统闹钟的公开 API。
+     */
+    val wakeTierSettings: Map<WakeTier, WakeTierSetting> = defaultWakeTierSettings(),
+    /** 考试日是否单独排起床闹钟（不套节次档，按考试开始时间 − 提前量） */
+    val examWakeEnabled: Boolean = false,
+    /** 考试日提前多少分钟起（默认 60） */
+    val examWakeLeadMinutes: Int = 60,
+    /**
+     * 「明日第一节课」预告通知：每晚规划起床闹钟时顺带推一条（课前课名/时间/地点）。
+     * 与起床闹钟解耦，可单独关。默认关 —— 与「课程提醒」一致，主动开启才推送、不打扰新用户。
+     */
+    val tomorrowPreviewEnabled: Boolean = false,
+    /** 预告通知的固定时刻（当天第几分钟，默认 22:00 = 1320） */
+    val tomorrowPreviewMinute: Int = 1320,
+    /**
+     * 上课自动免打扰：进入课程时段自动开勿扰、下课还原。
+     * 需要系统的「勿扰访问权限」（ACCESS_NOTIFICATION_POLICY）。
+     */
+    val dndAutoEnabled: Boolean = false,
+    /**
      * 开发者模式：开启后「关于」页会出现「开发者工具」入口（接口自检、诊断输出等）。
      *
      * 打开方式：在关于页**连点版本号 7 次**（Android 惯例）。

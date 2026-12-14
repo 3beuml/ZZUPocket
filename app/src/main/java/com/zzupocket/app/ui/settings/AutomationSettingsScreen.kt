@@ -1,0 +1,221 @@
+package com.zzupocket.app.ui.settings
+
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zzupocket.app.AppGraph
+import com.zzupocket.app.automation.AutomationScheduler
+import com.zzupocket.app.automation.WakePreview
+import com.zzupocket.app.domain.UiPrefs
+import com.zzupocket.app.domain.WakeDayPart
+import com.zzupocket.app.domain.WakeTier
+import com.zzupocket.app.domain.WakeTierSetting
+import com.zzupocket.app.domain.formatMinuteOfDay
+import com.zzupocket.app.reminder.ClassReminderScheduler
+import com.zzupocket.app.ui.components.DescriptionText
+import com.zzupocket.app.ui.components.GlassCard
+import com.zzupocket.app.ui.components.HintText
+import kotlinx.coroutines.launch
+
+/**
+ * 「更多 → 通知与提醒 → 闹铃」。
+ *
+ * 两块：起床闹钟（上午 / 下午 / 晚上三组，五档独立开关与时刻）与考试日。
+ * 全部默认关闭；改动后立刻重排闹钟。时刻选择用系统自带的 TimePickerDialog。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AutomationSettingsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
+
+    var hasNotif by remember { mutableStateOf(ClassReminderScheduler.hasNotificationPermission(context)) }
+    var nextWakeText by remember { mutableStateOf<String?>(null) }
+
+    // 每档「实际会响的时刻」：用户没设过的档位由课表推导（该时段第一节课 − 30 分钟）
+    var effectiveMinutes by remember { mutableStateOf<Map<WakeTier, Int>>(emptyMap()) }
+
+    fun refresh() {
+        hasNotif = ClassReminderScheduler.hasNotificationPermission(context)
+        scope.launch {
+            nextWakeText = runCatching { WakePreview.describe() }.getOrNull()
+            effectiveMinutes = runCatching { WakePreview.effectiveMinutes() }.getOrDefault(emptyMap())
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
+
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        hasNotif = ClassReminderScheduler.hasNotificationPermission(context)
+        if (!it) Toast.makeText(context, "没有通知权限，闹钟不会响", Toast.LENGTH_SHORT).show()
+    }
+    fun ensureNotif() {
+        if (!hasNotif) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    fun apply(action: suspend () -> Unit) {
+        scope.launch {
+            action()
+            AutomationScheduler.reschedule(context)
+            refresh()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("闹铃") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DescriptionText(
+                "按当天该时段（上午 / 下午 / 晚上）最早一节课的节次选档，到点响铃。" +
+                    "无课、假期（非教学周）不响；这是本应用的闹钟，不会写进系统时钟的闹钟列表。",
+            )
+
+            for (part in WakeDayPart.entries) {
+                Text(
+                    part.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                )
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        WakeTier.entries.filter { it.part == part }.forEach { tier ->
+                            val setting = prefs.wakeTierSettings.getValue(tier)
+                            ListItem(
+                                headlineContent = { Text("最早课在${tier.label}") },
+                                supportingContent = {
+                                    val eff = effectiveMinutes[tier]
+                                    DescriptionText(
+                                        wakeSummaryLabel(
+                                            enabled = setting.enabled,
+                                            effectiveMinute = eff,
+                                            isDefault = setting.minuteOfDay == null,
+                                        ),
+                                    )
+                                },
+                                trailingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = {
+                                            // 点一下改具体时刻：以当前生效值为初值
+                                            val init = effectiveMinutes[tier] ?: 390
+                                            pickTimeOfDay(context, init) { minute ->
+                                                apply { AppGraph.uiPrefsStore.setWakeTierMinute(tier, minute) }
+                                            }
+                                        }) {
+                                            Text(wakeValueLabel(effectiveMinutes[tier]))
+                                        }
+                                        Switch(
+                                            checked = setting.enabled,
+                                            onCheckedChange = { v ->
+                                                if (v) ensureNotif()
+                                                apply { AppGraph.uiPrefsStore.setWakeTierEnabled(tier, v) }
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Text(
+                "考试日",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                ListItem(
+                    headlineContent = { Text("考试日单独响") },
+                    supportingContent = {
+                        DescriptionText("不套节次档，按考试开始时间提前 ${prefs.examWakeLeadMinutes} 分钟；归入考试所在的上午/下午/晚上")
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = prefs.examWakeEnabled,
+                            onCheckedChange = { v ->
+                                if (v) ensureNotif()
+                                apply { AppGraph.uiPrefsStore.setExamWakeEnabled(v) }
+                            },
+                        )
+                    },
+                )
+            }
+
+            if (prefs.wakeTierSettings.values.any { it.enabled } || prefs.examWakeEnabled) {
+                Text(
+                    "下次起床",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        val text = nextWakeText
+                        if (text == null) HintText("未来两周没有找到需要起床的课或考试")
+                        else Text(text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+
+            DescriptionText(
+                "闹铃只依赖本机课表、不联网。国产 ROM 若省电限制严格，" +
+                    "建议把本应用加入电池白名单，否则闹钟可能被延后。",
+            )
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
