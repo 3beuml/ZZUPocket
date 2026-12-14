@@ -405,6 +405,8 @@ class EasClient(
         }
         val short = url?.let { u -> "${u.host}${u.encodedPath}" } ?: location?.take(120)
         Log.w(TAG_AUTH, "教务重定向：HTTP $code $path → Location=$short")
+        // 教务跳登录页是最高频的「功能突然不可用」原因，落盘后用户导出即可确认
+        com.zzupocket.app.core.log.RollingLog.event(TAG_AUTH, "教务重定向：HTTP $code $path")
     }
 
     /**

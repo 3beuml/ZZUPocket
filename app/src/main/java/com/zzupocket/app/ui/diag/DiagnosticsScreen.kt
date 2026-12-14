@@ -1109,6 +1109,37 @@ fun DiagnosticsScreen(
             }
             }  // 自检工具只在 probeOnly 模式渲染
 
+            // ── 诊断日志导出 ─────────────────────────────────────────────
+            // 只在自检模式（开发者工具 → 接口自检）出现：它是排障工具，不该打扰普通用户。
+            // 日志本身在 filesDir/logs，只有点「导出」才会复制到 cache 并经 FileProvider 分享。
+            if (probeOnly) {
+                var logSize by remember { mutableStateOf(DiagLogExporter.sizeText()) }
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("诊断日志", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "关键事件与崩溃记录，只存本机。令牌、cookie、学号、手机号在写盘前已脱敏。" +
+                                "遇到闪退或异常时导出后发给开发者，比口头描述更快定位。当前 $logSize。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row {
+                            OutlinedButton(onClick = {
+                                DiagLogExporter.share(context)
+                            }) { Text("导出日志") }
+                            Spacer(Modifier.size(8.dp))
+                            OutlinedButton(onClick = {
+                                DiagLogExporter.clear(context)
+                                logSize = DiagLogExporter.sizeText()
+                            }) { Text("清空") }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
             // 退出登录属于「账号」语义，自检模式下不出现（避免在工具页误触登出）
             if (!probeOnly) {
                 OutlinedButton(

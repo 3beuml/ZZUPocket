@@ -799,6 +799,12 @@ cacheNoticeNeedsLogin = expired,
             if (force) examRepository.refresh(force = true) else examRepository.cachedExams()
         }.getOrElse { cause ->
             Log.w("ScheduleVM", "读取考试安排失败（不影响课表）", cause)
+            // 考试数据 404/字段变更这类问题，用户只看到「暂无考试」，落盘才能定位
+            com.zzupocket.app.core.log.RollingLog.event(
+                "ScheduleVM",
+                "读取考试安排失败（不影响课表）",
+                cause,
+            )
             emptyList()
         }
         if (loaded.isNotEmpty()) {

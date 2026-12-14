@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  导出的诊断日志给 FileProvider 用。
+
+  只开放 cacheDir/logs 一个目录，且是 <cache-path>：
+  - 不在 filesDir / 外部存储，卸载即清；
+  - 用户分享出去的是临时副本，App 内部的滚动日志仍留在原处。
+-->
+<paths>
+    <cache-path name="diag_logs" path="diag_logs/" />
+</paths>

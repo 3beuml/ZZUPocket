@@ -1,5 +1,6 @@
 package com.zzupocket.app.ui.today
 
+import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.RoomCatalogData
@@ -9,6 +10,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -23,13 +25,14 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * [TodayViewModel] 的单测。
+ * [TodayViewModel] 的正常路径测试。
  *
- * 首页「今天」页要在一屏里同时给出课程、学习记录、电量与卡余额，任何一路失败都不能
- * 把整页拖垮——所以这里重点测**降级行为**：
- *  - 未登录时不该去查电量（查了也是白跑，还可能触发一次无效刷新）；
- *  - 没有设置房间号时趋势为空，而不是显示一堆 0；
- *  - 断网/无采样时仍能渲染出结构（不是白屏）。
+ * 失败降级（仓库抛异常等）单独放在 [TodayViewModelFailSafeTest]：
+ * 那些用例会让异常在 viewModelScope 里发生，若与正常用例同类，
+ * 一旦哪天保护被删就会跨用例污染，报成别处的 `UncaughtExceptionsBeforeTest`。
+ *
+ * 首页「今天」要在一屏里同时给出课程、学习记录、电量与卡余额，所以这里盯的是
+ * 「没有数据时不要给出假信息」：没设房间号时不该排出一堆 0 的柱子。
  */
 class TodayViewModelTest {
 
@@ -56,9 +59,7 @@ class TodayViewModelTest {
         every { it.flow } returns flowOf(UiPrefs())
     }
 
-    private fun repo(
-        rooms: Pair<String, String> = "" to "",
-    ): ElectricityRepository {
+    private fun repo(rooms: Pair<String, String> = "" to ""): ElectricityRepository {
         val r = mockk<ElectricityRepository>(relaxed = true)
         coEvery { r.effectiveRooms() } returns rooms
         coEvery { r.latest(any(), any()) } returns null
@@ -77,6 +78,7 @@ class TodayViewModelTest {
 
         assertFalse("首页不该卡在 loading", vm.state.value.loading)
         assertEquals(false, vm.state.value.loggedIn)
+        vm.viewModelScope.cancel()
     }
 
     @Test
@@ -90,6 +92,7 @@ class TodayViewModelTest {
 
         assertEquals(true, vm.state.value.loggedIn)
         assertFalse(vm.state.value.loading)
+        vm.viewModelScope.cancel()
     }
 
     @Test
@@ -101,8 +104,9 @@ class TodayViewModelTest {
         )
         advanceUntilIdle()
 
-        // 没房间号时显示 7 天全 0 的柱子是假信息；应当明确为空
+        // 没房间号时显示 7 天全 0 是假信息；应当明确为空
         assertTrue("没房间号时不该有趋势柱子", vm.state.value.trend.isEmpty())
+        vm.viewModelScope.cancel()
     }
 
     @Test
@@ -116,6 +120,7 @@ class TodayViewModelTest {
 
         // 断网/新装用户没有采样：柱子仍应排满 7 天（值为 0），而不是空图
         assertEquals("应排出 7 天趋势", 7, vm.state.value.trend.size)
+        vm.viewModelScope.cancel()
     }
 
     @Test
@@ -131,28 +136,6 @@ class TodayViewModelTest {
             "房间提示应是可读名，实际：${vm.state.value.roomHint}",
             vm.state.value.roomHint.contains("松园 2 号楼"),
         )
-    }
-
-    /**
-     * 仓库抛异常时的降级。
-     *
-     * 注意顺序依赖：这个用例会让 VM 内部的协程抛出异常，异常在 runTest 结束时
-     * 可能被留到下一个用例 → `UncaughtExceptionsBeforeTest`。所以这里显式用
-     * `CoroutineExceptionHandler` 收口，并在断言后把 VM 的 scope 清干净。
-     */
-    @Test
-    fun `仓库抛异常时 loading 也要收回`() = runTest(dispatcher) {
-        val brokenRepo = mockk<ElectricityRepository>(relaxed = true)
-        coEvery { brokenRepo.effectiveRooms() } throws RuntimeException("数据库损坏")
-
-        val vm = TodayViewModel(
-            repo = brokenRepo,
-            uiPrefsProvider = { uiPrefs() },
-            ports = ports(),
-        )
-        advanceUntilIdle()
-
-        // 首页是打开 App 第一眼看到的东西，任何异常都不能让它永久转圈
-        assertFalse("仓库失败后不该仍 loading", vm.state.value.loading)
+        vm.viewModelScope.cancel()
     }
 }

@@ -1,6 +1,8 @@
 package com.zzupocket.app
 
 import android.app.Application
+import com.zzupocket.app.core.log.CrashCapture
+import com.zzupocket.app.core.log.RollingLog
 import com.zzupocket.app.data.work.EnergySamplingWorker
 import com.zzupocket.app.reminder.ClassReminderScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +16,12 @@ class ZZUPocketApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // 最先装崩溃捕获与日志：后面任何初始化出错都能留下现场。
+        // 两者都只写本机，不联网不上报；用户报障时在诊断页主动导出。
+        RollingLog.init(filesDir)
+        CrashCapture.install()
+
         AppGraph.init(this)
         AppGraph.pomodoroNotifications.ensureChannels()
         AppGraph.classReminderNotifications.ensureChannel()
