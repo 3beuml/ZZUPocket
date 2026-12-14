@@ -170,6 +170,21 @@ object AppGraph {
         AuthRepository(tokenStore, casClient, ecardClient)
     }
 
+    /**
+     * 电费页需要的窄口子：登录判断 + 房间表。
+     *
+     * `check-architecture.sh` 只放行 ui 注入 Repository 与 *Store，所以不能把
+     * AuthRepository / RoomCatalog 直接传进 ViewModel；在 ui 层声明 ElectricityPorts、
+     * 由这里提供实现，既守住分层，也让那个 ViewModel 可单测。
+     */
+    val electricityPorts: com.zzupocket.app.ui.campus.ElectricityPorts by lazy {
+        object : com.zzupocket.app.ui.campus.ElectricityPorts {
+            override fun isLoggedIn(): Boolean = authRepository.isLoggedIn()
+            override suspend fun loadRoomCatalog() = roomCatalog.load()
+            override suspend fun roomLabel(roomId: String?) = roomCatalog.labelForRoom(roomId)
+        }
+    }
+
     val electricityRepository: ElectricityRepository by lazy {
         ElectricityRepository(db, ecardClient, authRepository)
     }

@@ -172,9 +172,8 @@ data class ElectricityUiState(
 class ElectricityViewModel(
     private val repo: ElectricityRepository = AppGraph.electricityRepository,
     private val prefsStore: UiPrefsStore = AppGraph.uiPrefsStore,
+    private val ports: ElectricityPorts = AppGraph.electricityPorts,
 ) : ViewModel() {
-    private val auth = AppGraph.authRepository
-    private val roomCatalog = AppGraph.roomCatalog
 
     private val _state = MutableStateFlow(ElectricityUiState())
     val state: StateFlow<ElectricityUiState> = _state.asStateFlow()
@@ -188,7 +187,7 @@ class ElectricityViewModel(
             val (light, ac) = repo.effectiveRooms()
             lightRoom = light
             acRoom = ac
-            _state.update { it.copy(loggedIn = auth.isLoggedIn()) }
+            _state.update { it.copy(loggedIn = ports.isLoggedIn()) }
             load()
             loadRoomCatalog()
             refresh()
@@ -198,7 +197,7 @@ class ElectricityViewModel(
     /** 房间表是 assets 里的静态文件，读一次就够了；读不出来也不影响手动填 ID */
     private fun loadRoomCatalog() {
         viewModelScope.launch {
-            runCatching { roomCatalog.load() }
+            runCatching { ports.loadRoomCatalog() }
                 .onSuccess { catalog -> _state.update { it.copy(roomCatalog = catalog) } }
                 .onFailure { e ->
                     _state.update { it.copy(roomCatalogError = e.message ?: "读取失败") }
@@ -452,9 +451,9 @@ class ElectricityViewModel(
             // 房间显示名：**按槽位各自算**。选择器/读取写下的名字优先（表里没有的楼栋只能靠它），
             // 没有就用内置房间表按这一路的房间 ID 反查（柳20-101），再没有就显示房间 ID。
             val lightLabel = prefs.lightRoomLabel?.takeIf { it.isNotBlank() }
-                ?: roomCatalog.labelForRoom(lightRoom).orEmpty()
+                ?: ports.roomLabel(lightRoom).orEmpty()
             val acLabel = prefs.acRoomLabel?.takeIf { it.isNotBlank() }
-                ?: roomCatalog.labelForRoom(acRoom).orEmpty()
+                ?: ports.roomLabel(acRoom).orEmpty()
 
             val since = EnergyStats.dayStart(
                 LocalDate.now().minusDays(WINDOW_DAYS.toLong()),

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.data.prefs.CardBalanceStore
 import com.zzupocket.app.data.repo.CardRepository
 import com.zzupocket.app.domain.CardStats
 import com.zzupocket.app.domain.CardSummary
@@ -123,16 +124,15 @@ data class CardUiState(
 }
 
 /**
- * 校园卡页。构造参数带默认值，`viewModel()` 照常可用；单测可传假实现。
+ * 校园卡页。构造参数全带默认值，`viewModel()` 照常可用；单测可传假实现。
  *
- * [balanceStore] 仍从 [AppGraph] 取：`CardBalanceStore` 虽然在 `data.prefs`，
- * 但 `tools/check-architecture.sh` 的白名单只放行 `*PrefsStore` 命名，故不注入。
+ * [balanceStore] 也走注入：桌面组件只读本地缓存的余额（组件不能联网），
+ * 这个 Store 就是那份缓存的读写口，属于 ViewModel 的直接依赖，注入后本类可完整单测。
  */
 class CardViewModel(
     private val repo: CardRepository = AppGraph.cardRepository,
+    private val balanceStore: CardBalanceStore = AppGraph.cardBalanceStore,
 ) : ViewModel() {
-
-    private val balanceStore = AppGraph.cardBalanceStore
 
     private val _state = MutableStateFlow(CardUiState())
     val state: StateFlow<CardUiState> = _state.asStateFlow()

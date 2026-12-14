@@ -51,15 +51,18 @@ core_bad=$(code_of "$SRC/core" | grep -E "com\.zzupocket\.app\.(domain|data|ui)\
 #    例外：
 #    a) **Repository 的 import 与构造注入**是正当需求 —— androidTest 要注入隔离的
 #       临时库/拦截器，必须能替换掉 AppGraph 里的真实单例。
-#    b) **`*PrefsStore` 的构造注入**同理（UiPrefsStore/FocusPrefsStore 是 data 层
-#       真实现，ui 的 ViewModel 需要它来读写偏好）。
+#    b) **`*Store` 的构造注入**同理（UiPrefsStore/FocusPrefsStore/CardBalanceStore 等
+#       是 data 层真实现，ui 的 ViewModel 需要它们来读写持久化状态）。
+#       判据是「类名以 Store 结尾」而不是硬编码 PrefsStore —— 后者在新增
+#       CardBalanceStore 时漏掉，逼得 ViewModel 里留一个 AppGraph 硬引用，
+#       结果这个 VM 无法单测。
 #    但 Entity / DTO / Client / UpdateCenter 等实现细节仍一律禁止。
 ui_bad=$(code_of "$SRC/ui" \
   | grep -E "com\.zzupocket\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work|prefs)\." \
   | grep -vE "import com\.zzupocket\.app\.data\.repo\.\w+Repository$" \
   | grep -vE "private val \w+: \w+Repository" \
-  | grep -vE "import com\.zzupocket\.app\.data\.prefs\.\w+PrefsStore$" \
-  | grep -vE "private val \w+: \w+PrefsStore" \
+  | grep -vE "import com\.zzupocket\.app\.data\.prefs\.\w+Store$" \
+  | grep -vE "private val \w+: \w+Store" \
   || true)
 
 fail=0
