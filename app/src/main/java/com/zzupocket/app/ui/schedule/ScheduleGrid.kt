@@ -1,0 +1,723 @@
+package com.zzupocket.app.ui.schedule
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ListAlt
+import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import com.zzupocket.app.ui.components.GlassCard
+import com.zzupocket.app.ui.theme.rememberEffectiveDark
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.ScheduleText
+import com.zzupocket.app.core.WeekMath
+import com.zzupocket.app.domain.BlockBorder
+import com.zzupocket.app.domain.CourseColorMode
+import com.zzupocket.app.domain.CourseTextMode
+import com.zzupocket.app.domain.GridDensity
+import com.zzupocket.app.domain.UiPrefs
+import com.zzupocket.app.domain.Course
+import com.zzupocket.app.domain.ConflictDisplayChoice
+import com.zzupocket.app.domain.CourseChange
+import com.zzupocket.app.domain.SOURCE_GMS
+import com.zzupocket.app.domain.SOURCE_PLAN
+import com.zzupocket.app.domain.NestedDisplayMode
+import com.zzupocket.app.domain.ScheduleBlock
+import com.zzupocket.app.domain.scheduleBlocks
+import com.zzupocket.app.domain.FocusRecord
+import com.zzupocket.app.domain.FocusStats
+import com.zzupocket.app.domain.Period
+import com.zzupocket.app.domain.Phase
+import com.zzupocket.app.domain.Semester
+import com.zzupocket.app.domain.Session
+import com.zzupocket.app.domain.inWeek
+import com.zzupocket.app.domain.toSlotLines
+import java.time.LocalDate
+import java.time.LocalTime
+
+// 课表网格：周视图、日列、课程块与占位计算
+// 由 ScheduleScreen.kt 拆分而来；本文件只放 UI，逻辑仍在 ScheduleViewModel。
+
+@Composable
+internal fun ScheduleGrid(
+    sessions: List<Session>,
+    periods: List<Period>,
+    prefs: UiPrefs,
+    /** 这一周周一的日期；null = 算不出来（没选学期/没同步），表头就只显示周几 */
+    weekMonday: java.time.LocalDate?,
+    conflictChoices: List<ConflictDisplayChoice>,
+    /** 课内安排的全局开关（设置页那项） */
+    nestedMode: NestedDisplayMode? = null,
+    scopeKey: String? = null,
+    onBlockClick: (ScheduleBlock) -> Unit,
+    /** 点格子上的课内安排章 → 看这节课的全部安排 */
+    onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
+) {
+    val days = 1..prefs.dayCount
+    val cellH = prefs.cellHeightDp.dp
+    val gap = if (prefs.blockBorder == BlockBorder.NONE) 0.75.dp else 1.dp
+    // 课程块明度必须跟「生效深浅」同口径（外观页可以强制深/浅，与系统分叉）；
+    // 用系统档会把块底和块上文字带成两套配色，互相不可读。
+    val dark = rememberEffectiveDark(prefs.darkMode)
+    val todayIso = LocalDate.now().toString()
+    val today = LocalDate.now()
+    val now = LocalTime.now()
+    // 有壁纸时，星期表头和节次时间这些直接压在照片上的小字加一层轻投影
+    val labelShadow = wallpaperShadow(
+        prefs.backgroundPath != null,
+        MaterialTheme.colorScheme.surface,
+    )
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    // 「今天那一列」的轻底色：两个场景下不能画。
+    // ① 有自定义背景时课表页是透明的（壁纸画在外壳层 WallpaperLayers），
+    //    这一列底色会变成压在照片上的一块色块；
+    // ② 单色模式下课程块本身就是 secondaryContainer，再叠一层 primaryContainer
+    //    会把格子糊成一片，反而看不出今天在哪（表头那一格仍保留强调，位置信息不丢）。
+    val todayTint: Color? = when {
+        prefs.backgroundPath != null -> null
+        prefs.colorMode == CourseColorMode.SINGLE -> null
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+
+    // ⚠️ 表头**不放在可滚动区里**：往下翻课表时"周几 + 日期"要一直看得见
+    // （用户要求固定住；它只是一行普通 Row，不吃横向拖动，所以左右翻周的手感不受影响）。
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().height(WEEKDAY_HEADER_HEIGHT)) {
+            Spacer(Modifier.width(UNIT_COL_WIDTH))
+            for (d in days) {
+                val date = weekMonday?.plusDays((d - 1).toLong())
+                val isToday = date != null && date == today
+                Column(
+                    modifier = Modifier.weight(1f).then(
+                        // 今天那一列加一层轻底色；上缘圆角、下缘接住课表网格，
+                        // 与网格部分的淡底色连成一根"立柱"标出"今天在哪"
+                        if (isToday && todayTint != null) {
+                            Modifier.background(
+                                todayTint.copy(alpha = 0.30f),
+                                RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = ScheduleText.weekdayName(d).removePrefix("周"),
+                        style = MaterialTheme.typography.labelMedium.copy(shadow = labelShadow),
+                        color = labelColor,
+                    )
+                    // 日期：10-01 这种写法（带月份、补零）。今天那一列用主色 + 加粗标出来
+                    if (date != null) {
+                        Text(
+                            text = ScheduleText.dayLabel(date),
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isToday) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                labelColor
+                            },
+                            style = LocalTextStyle.current.copy(shadow = labelShadow),
+                        )
+                    }
+                }
+            }
+        }
+
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            Row(
+                modifier = Modifier.fillMaxWidth().drawBehind {
+                    val unitW = UNIT_COL_WIDTH.toPx()
+                    val rowH = cellH.toPx()
+                    val gapPx = gap.toPx()
+                    val stroke = 0.7.dp.toPx()
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+                    // 横向虚线：每节课的上边界 + 最后一节的下边界
+                    for (i in 0 until 10) {
+                        val y = (rowH + gapPx) * i
+                        drawLine(gridLine, Offset(0f, y), Offset(size.width, y), stroke, pathEffect = dash)
+                    }
+                    drawLine(
+                        gridLine,
+                        Offset(0f, size.height),
+                        Offset(size.width, size.height),
+                        stroke,
+                        pathEffect = dash,
+                    )
+                    // 纵向虚线：时间列与各天之间
+                    val dayCount = days.count()
+                    val dayW = (size.width - unitW) / dayCount
+                    for (i in 0..dayCount) {
+                        val x = unitW + dayW * i
+                        drawLine(gridLine, Offset(x, 0f), Offset(x, size.height), stroke, pathEffect = dash)
+                    }
+                },
+            ) {
+                // 左侧节次列：固定 10 格，与右侧各天严格对齐
+                Column(
+                    modifier = Modifier.width(UNIT_COL_WIDTH),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    for (unit in 1..10) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().height(cellH),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "$unit",
+                                style = MaterialTheme.typography.labelMedium.copy(shadow = labelShadow),
+                            )
+                            periods.firstOrNull { it.indexNo == unit }?.let {
+                                // 起止放在同一行，避免行高不够时和时间数字叠在一起
+                                Text(
+                                    text = "${it.startText}-${it.endText}",
+                                    fontSize = 7.sp,
+                                    lineHeight = 9.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = labelColor,
+                                    style = LocalTextStyle.current.copy(shadow = labelShadow),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 每天一列 —— 只有按列排布才可能把跨节次的课画成一个连续的整块
+                for (day in days) {
+                    val isTodayColumn = weekMonday?.plusDays((day - 1).toLong()) == today
+                    DayColumn(
+                        modifier = Modifier.weight(1f).then(
+                            // 今天整列铺一层淡底色，和表头的强调连成一根"立柱"；
+                            // 网格部分比表头更淡，不抢课程块本身的颜色
+                            if (isTodayColumn && todayTint != null) {
+                                Modifier.background(todayTint.copy(alpha = 0.15f))
+                            } else {
+                                Modifier
+                            },
+                        ),
+                        day = day,
+                        sessions = sessions,
+                        periods = periods,
+                        prefs = prefs,
+                        cellH = cellH,
+                        gap = gap,
+                        dark = dark,
+                        todayIso = todayIso,
+                        now = now,
+                        conflictChoices = conflictChoices,
+                        nestedMode = nestedMode,
+                        scopeKey = scopeKey,
+                        onBlockClick = onBlockClick,
+                        onNestedBadgeClick = onNestedBadgeClick,
+                    )
+                }
+            }
+        Spacer(Modifier.height(16.dp))
+        } // 关闭可滚动区（表头在上面，不跟着滚）
+    } // 关闭外层 Column
+} // 关闭 ScheduleGrid
+/**
+ * 一天的列。
+ *
+ * 按实际占用集合切段；普通课程仍合并成整块，重叠部分显示冲突占位或本地选择。
+ * 块高仍为节数 × 行高 + 内部间隙，各天与左侧节次列严格对齐。
+ */
+@Composable
+private fun DayColumn(
+    modifier: Modifier,
+    day: Int,
+    sessions: List<Session>,
+    periods: List<Period>,
+    prefs: UiPrefs,
+    cellH: Dp,
+    gap: Dp,
+    dark: Boolean,
+    todayIso: String,
+    now: LocalTime,
+    conflictChoices: List<ConflictDisplayChoice>,
+    /** 课内安排的全局开关（设置页那项） */
+    nestedMode: NestedDisplayMode? = null,
+    scopeKey: String? = null,
+    onBlockClick: (ScheduleBlock) -> Unit,
+    /** 点格子上的课内安排章 → 看这节课的全部安排 */
+    onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
+) {
+    val corner = RoundedCornerShape(6.dp)
+    val blocks = remember(sessions, day, conflictChoices, nestedMode, scopeKey) {
+        scheduleBlocks(
+            sessions.filter { it.weekday == day },
+            conflictChoices,
+            scopeKey = scopeKey,
+            nestedMode = nestedMode,
+        ).associateBy { it.startUnit }
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+        var unit = 1
+        while (unit <= 10) {
+            val block = blocks[unit]
+            if (block == null) {
+                Box(Modifier.fillMaxWidth().height(cellH))
+                unit += 1
+                continue
+            }
+            val session = block.displaySession
+            val span = block.endUnit - block.startUnit + 1
+            CourseBlock(
+                session = session,
+                span = span,
+                height = cellH * span + gap * (span - 1),
+                prefs = prefs,
+                corner = corner,
+                periods = periods,
+                dark = dark,
+                live = prefs.liveOutlineEnabled &&
+                    (if (block.showPlaceholder) block.sessions else listOf(session)).any {
+                        isLiveNow(it.copy(startUnit = block.startUnit, endUnit = block.endUnit), periods, todayIso, now)
+                    },
+                conflict = block.takeIf { it.isConflict },
+                nestedBlock = block.takeIf { it.hasNested },
+                onClick = { onBlockClick(block) },
+                onNestedBadgeClick = { onNestedBadgeClick(block) },
+            )
+            unit += span
+        }
+    }
+}
+
+@Composable
+private fun CourseBlock(
+    session: Session,
+    span: Int,
+    height: Dp,
+    prefs: UiPrefs,
+    corner: Shape,
+    periods: List<Period>,
+    dark: Boolean,
+    live: Boolean,
+    conflict: ScheduleBlock? = null,
+    /** 非空 = 这节课里排了课内安排（issue #26），右下角画同色系计数章 */
+    nestedBlock: ScheduleBlock? = null,
+    onClick: (Session) -> Unit,
+    /** 点课内安排章 → 打开「这节课的 N 条安排」浮层 */
+    onNestedBadgeClick: () -> Unit = {},
+) {
+    val placeholder = conflict?.showPlaceholder == true
+    val bg = when {
+        // 冲突是状态，独立于课程代码与单色偏好；只在未选择显示课程时突出。
+        placeholder -> MaterialTheme.colorScheme.errorContainer
+        // 普通自定义日程用用户自己挑的颜色，不受"课程配色"设置影响 ——
+        // 挑完就得一直是他挑的那个色，不能被"单色模式"改掉
+        session.source == SOURCE_PLAN ->
+            planBlockColor(session.color, dark)
+        prefs.colorMode == CourseColorMode.SINGLE -> MaterialTheme.colorScheme.secondaryContainer
+        else -> courseColor(session.courseCode, dark)
+    }
+    // 「正在上的课」描边（借鉴 Sked 的 liveCourseOutline）；否则按设置画实线/虚线/不画
+    val decoration = when {
+        placeholder -> Modifier.border(
+            (if (live) maxOf(2, prefs.liveOutlineWidth) else 2).dp,
+            MaterialTheme.colorScheme.error,
+            corner,
+        )
+        live -> Modifier.border(prefs.liveOutlineWidth.dp, MaterialTheme.colorScheme.primary, corner)
+        prefs.blockBorder == BlockBorder.SOLID ->
+            Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, corner)
+        prefs.blockBorder == BlockBorder.DASHED ->
+            Modifier.dashedBorder(MaterialTheme.colorScheme.outline)
+        else -> Modifier
+    }
+    val visibleNested = nestedBlock?.visibleNested.orEmpty()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(bg, corner)
+            // 裁剪到圆角：块内子元素（右上角「实·冲」角标、右下角课内安排章）都贴着边，
+            // 不裁会在圆角处露出方角
+            .clip(corner)
+            .then(decoration)
+            .then(if (conflict != null) Modifier.semantics(mergeDescendants = true) {
+                contentDescription = "课程冲突：" + conflict.sessions.joinToString("、") { it.courseName } +
+                    if (placeholder) "，点击查看冲突详情" else "，当前显示${session.courseName}，点击更改显示"
+            } else if (nestedBlock != null) Modifier.semantics(mergeDescendants = true) {
+                contentDescription = session.courseName + "，另有 " + visibleNested.size + " 条课内安排"
+            } else Modifier)
+            .clickable { onClick(session) },
+    ) {
+        // 实验/见习标记：右上角小角标。以前用文字后缀「（实验）」，窄格里会把课名
+        // 挤到截断（issue #6 的「微机原理及接口技术（实…」），角标不占文字区。
+        if (!placeholder && (session.experiment || conflict != null)) {
+            Text(
+                text = listOfNotNull(if (session.experiment) "实" else null, if (conflict != null) "冲" else null).joinToString("·"),
+                fontSize = 7.sp,
+                lineHeight = 8.sp,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 1.dp, end = 1.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 2.dp),
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 2.dp).align(Alignment.Center),
+        ) {
+                // 长课名（研究生常是班级名）自动小一号：行数不变、每行装得更多，
+                // 比"放开行数撑爆格子"稳（issue #6）
+                val nameFont = (prefs.courseFontSp + ScheduleText.fontAdjust(session.courseName))
+                    .coerceAtLeast(prefs.courseFontSp - 2)
+                if (placeholder) {
+                    ConflictPlaceholderTitle(prefs)
+                    ConflictCourseNames(conflict!!.sessions, prefs, span)
+                } else Text(
+                    text = session.courseName,
+                    fontSize = nameFont.sp,
+                    lineHeight = (nameFont + 2).sp,
+                    // 合并后的块更高可以多放几行；单节块 3 行也放得下
+                    // （紧凑 34.5dp + 副行 ≈ 44dp < 48dp；标准 39 + 10.5 < 54）
+                    maxLines = if (span >= 2) 4 else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Medium,
+                )
+                val secondary = buildList {
+                    // 本科格子按作者的设计只放地点（教师名长、格子小，详情页能看到）。
+                    // 研究生课表用户要求看到主讲老师；单节课的块太矮，只在跨节次（span >= 2）时加，
+                    // 避免把课名挤掉。
+                    if (session.source == SOURCE_GMS && span >= 2) {
+                        session.teacherName?.takeIf { it.isNotBlank() }
+                            ?.let { add(SlotText.Kind.TEACHER to it) }
+                    }
+                    if (prefs.courseTextMode != CourseTextMode.NAME) {
+                        add(SlotText.Kind.ROOM to ScheduleText.tidyPlace(session.roomText))
+                    }
+                }
+                if (!placeholder) secondary.forEachIndexed { index, (kind, line) ->
+                    if (line == null) return@forEachIndexed
+                    // 地点自适应（issue #6）：超长先缩一号、再「保头保尾」缩写（楼名…房号），
+                    // 行数按块高给（跨节 3 行、单节 1 行）；教师名维持单行。
+                    val text = if (kind == SlotText.Kind.ROOM) {
+                        ScheduleText.abbreviatePlace(
+                            line,
+                            maxWeighted = if (span >= 2) 26 else 12,
+                        ) ?: line
+                    } else {
+                        line
+                    }
+                    val roomFont = if (kind == SlotText.Kind.ROOM) {
+                        (prefs.roomFontSp + ScheduleText.fontAdjust(text))
+                            .coerceAtLeast(prefs.roomFontSp - 1)
+                    } else {
+                        prefs.roomFontSp
+                    }
+                    val maxLines = when {
+                        kind != SlotText.Kind.ROOM -> 1
+                        span >= 2 -> 3
+                        else -> 1
+                    }
+                    Text(
+                        text = text,
+                        fontSize = roomFont.sp,
+                        lineHeight = (roomFont + 1.5f).sp,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            // 课内安排标记（issue #26 第 7 版）：右下角「同色系章」，点开看这节课的全部安排。
+            if (!placeholder) {
+                NestedPlanBadge(
+                    plans = visibleNested,
+                    courseCode = session.courseCode,
+                    dark = dark,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 4.dp),
+                    onClick = onNestedBadgeClick,
+                )
+            }
+        }
+    }
+
+    /**
+     * 课内安排在格子右下角的**可点标记**（issue #26，第 7 版「同色系章」）。
+     *
+     * 形态：`N == 1` 是一枚 9dp 实心圆点（不写数字，一个点比 "1" 更省地方、
+     * 也更能被扫到）；`N >= 2` 是 12dp 高的小章，写条数（`>= 10` 记作 `9+`）。
+     * 点击打开 [NestedPlansSheet] 列全，逐条可编辑。
+     *
+     * 为什么去掉 `+`：这是**计数**（这节排了几条），不是 Google Calendar 那种
+     * "还有 N 条没显示、点开看更多"的溢出提示；写了 `+` 会让人以为格子里
+     * 藏了别的课没画出来。
+     *
+     * 位置放**右下角**：左下角贴节次列、右上角被「实·冲」角标占着。
+     *
+     * 配色（第 7 版）：取**这门课自己的色相**压深/提亮（见 [nestedBadgeColors]），
+     * 不再用中性的 `onSurface`。第 6 版用 `onSurface α0.88` 做"反色章"——对比度
+     * 确实拉满了（~9–13:1），但浅色主题下 `onSurface` 接近纯黑，在一格浅粉彩
+     * 的课块上就是一块突兀的死黑，用户反馈"颜色不好看"。改成同色系之后，
+     * 章与课块同族、看起来是"这门课的一部分"，不同课不同色，还能顺带区分是哪节课。
+     */
+    @Composable
+    private fun NestedPlanBadge(
+        plans: List<Session>,
+        /** 宿主课程代码：徽标取它的色相，才和所在课块同族 */
+        courseCode: String,
+        /** 与宿主课块同一个深浅口径（CourseBlock 已经算好），避免章与块一深一浅 */
+        dark: Boolean,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) {
+        if (plans.isEmpty()) return
+        val count = plans.size
+        val description = "查看这节的 $count 条课内安排"
+        val (badgeColor, textColor) = nestedBadgeColors(courseCode, dark)
+        val badge = Modifier
+            .clip(if (count == 1) CircleShape else RoundedCornerShape(4.dp))
+            .background(badgeColor)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            }
+        if (count == 1) {
+            // 一个点：9dp 实心圆，不写数字（"1" 在 43dp 的格里几乎读不出来）
+            Box(modifier.then(badge).size(9.dp))
+        } else {
+            Box(
+                modifier = modifier.then(badge).height(12.dp).padding(horizontal = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (count > 9) "9+" else "$count",
+                    fontSize = 9.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+
+    /**
+     * 课内安排徽标的取色：**跟着这门课的色相走**，只压深/提亮，不换色相。
+     *
+     * 课块本身是 `courseColor()` 算的 `hsl(hue, 0.55, 0.88)`（浅色主题，极浅粉彩）
+     * 或 `hsl(hue, 0.35, 0.26)`（深色主题）。徽标取同一个 `hue`：
+     * - 浅色主题：`hsl(hue, 0.45, 0.30)` —— 同色相的深色版，压在浅粉彩块上既清楚
+     *   又不突兀，像"这门课的深色小标签"；
+     * - 深色主题：`hsl(hue, 0.40, 0.74)` —— 同色相的浅色版，在深彩块上提亮。
+     *
+     * 明度是**算出来的，不是拍的**：浅色档取 0.30 而不是更大的值，是因为黄色系
+     * (hue≈60) 在浅色主题下最难拉对比——`L=0.34` 时块/章只有 3.73（低于 WCAG AA
+     * 的 4.5），压到 0.30 后全色相最差 4.59、章/字最差 5.03。深色档最差 4.87 / 7.64。
+     *
+     * 字色不取 `surface`/`onSurface`，是刻意的：章的颜色只由**课程色相 + 深浅主题**
+     * 决定，不能因为用户切了单色模式或强制深浅就变成另一套色，否则章和块会一深一浅。
+     */
+    private fun nestedBadgeColors(courseCode: String, dark: Boolean): Pair<Color, Color> {
+        val hue = (((courseCode.hashCode() % 360) + 360) % 360).toFloat()
+        return if (dark) {
+            Color.hsl(hue, 0.40f, 0.74f) to Color.hsl(hue, 0.45f, 0.12f)
+        } else {
+            Color.hsl(hue, 0.45f, 0.30f) to Color.hsl(hue, 0.30f, 0.97f)
+        }
+    }
+
+
+/** 副行的种类：教师 / 地点（地点才享受换行与缩写待遇） */
+private object SlotText {
+    enum class Kind { TEACHER, ROOM }
+}
+
+/**
+ * 编辑框里的一个教室字段：同一时段里**教室相同**的教学周合成一组；
+ * 单双周换教室（单周 302、双周 405）会拆成多组、各自带周次，
+ * 覆盖键随之带上周次，互不串扰。[wholeSlot] = 该时段只有一种教室 → 一条覆盖管全部周。
+ */
+internal data class RoomEditSlot(
+    val weekday: Int,
+    val startUnit: Int,
+    val endUnit: Int,
+    val room: String?,
+    val weeks: List<Int>,
+    val wholeSlot: Boolean,
+) {
+    /** 与 [DisplayOverridesView.rooms] / [ScheduleViewModel.applyDisplayEdits] 约定的键 */
+    val editKey: String
+        get() = "$weekday|$startUnit" +
+            (if (wholeSlot) "" else "|" + weeks.joinToString(","))
+
+    /** 初始值：精确周的覆盖 → 全部周的覆盖 → 教务原值 */
+    fun initialValue(rooms: Map<String, String>): String =
+        rooms[editKey] ?: rooms["$weekday|$startUnit"] ?: room.orEmpty()
+}
+
+/** 按「时段 → 教室」两级归并出可编辑字段（与详情页分时段明细同一套思路） */
+internal fun roomEditSlots(sessions: List<Session>): List<RoomEditSlot> =
+    sessions.groupBy { it.weekday to it.startUnit }
+        .flatMap { (slot, sameSlot) ->
+            val byRoom = sameSlot.groupBy { it.roomText ?: "" }
+            val groups = (if (byRoom.size == 1) listOf(sameSlot) else byRoom.values.toList())
+                .map { g ->
+                    val head = g.first()
+                    RoomEditSlot(
+                        weekday = slot.first,
+                        startUnit = slot.second,
+                        endUnit = head.endUnit,
+                        room = head.roomText,
+                        weeks = g.map { it.weekIndex }.distinct().sorted(),
+                        wholeSlot = byRoom.size == 1,
+                    )
+                }
+            groups
+        }
+        .sortedWith(compareBy({ it.weekday }, { it.startUnit }, { it.weeks.firstOrNull() ?: 0 }))
+
+/** 这节课此刻正在上 —— 供「正在上的课」描边使用。按真实日期判断，调休也正确。 */
+private fun isLiveNow(
+    s: Session,
+    periods: List<Period>,
+    todayIso: String,
+    now: LocalTime,
+): Boolean {
+    if (s.date != todayIso) return false
+    val startText = periods.firstOrNull { it.indexNo == s.startUnit }?.startText ?: s.startTime ?: return false
+    val endText = periods.firstOrNull { it.indexNo == s.endUnit }?.endText ?: s.endTime ?: return false
+    val start = runCatching { LocalTime.parse(startText) }.getOrNull() ?: return false
+    val end = runCatching { LocalTime.parse(endText) }.getOrNull() ?: return false
+    return !now.isBefore(start) && !now.isAfter(end)
+}
+
+/** 按课程代码取色：色相由哈希决定，明度按深浅色模式调整，保证文字始终可读 */
+private fun courseColor(code: String, dark: Boolean): Color {
+    val hue = (((code.hashCode() % 360) + 360) % 360).toFloat()
+    return if (dark) {
+        Color.hsl(hue, 0.35f, 0.26f)
+    } else {
+        Color.hsl(hue, 0.55f, 0.88f)
+    }
+}
+/**
+ * 圆角虚线描边。
+ *
+ * Compose 没有内置虚线组件，用 drawBehind + dashPathEffect 自己画。
+ * 虚线用来把相邻、颜色接近的课程块分开，避免连成一片看不出边界。
+ */
+private fun Modifier.dashedBorder(
+    color: Color,
+    dash: Dp = 4.dp,
+    gap: Dp = 3.dp,
+    strokeWidth: Dp = 1.dp,
+    radius: Dp = 6.dp,
+): Modifier = drawBehind {
+    drawRoundRect(
+        color = color,
+        cornerRadius = CornerRadius(radius.toPx(), radius.toPx()),
+        style = Stroke(
+            width = strokeWidth.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash.toPx(), gap.toPx())),
+        ),
+    )
+}
+
