@@ -72,18 +72,25 @@ private val TREND_DAY_FMT = DateTimeFormatter.ofPattern("d", Locale.getDefault()
 class TodayViewModel(
     private val repo: ElectricityRepository = AppGraph.electricityRepository,
     uiPrefsProvider: () -> UiPrefsStore = { AppGraph.uiPrefsStore },
+    // 登录判断 + 房间表：与电费页是同一组依赖，复用同一个窄接口见 ElectricityPorts
+    private val ports: com.zzupocket.app.ui.campus.ElectricityPorts = AppGraph.electricityPorts,
 ) : ViewModel() {
     private val uiPrefs: UiPrefsStore by lazy(uiPrefsProvider)
-    private val auth = AppGraph.authRepository
-    private val roomCatalog = AppGraph.roomCatalog
     private val _state = MutableStateFlow(TodayUiState())
     val state: StateFlow<TodayUiState> = _state.asStateFlow()
 
     init {
         viewModelScope.launch {
-            // 先从库里读 —— 断网也有东西显示
-            loadFromDb()
-            autoRefreshIfStale()
+            // 首页是打开 App 第一眼看到的东西：任何一步失败都只能降级显示，
+            // 不能让异常把协程打断（否则 loading 永远收不回、整页卡在转圈）。
+            runCatching {
+                // 先从库里读 —— 断网也有东西显示
+                loadFromDb()
+            }.onFailure {
+                _state.update { s -> s.copy(loading = false) }
+            }
+            runCatching { autoRefreshIfStale() }
+                .onFailure { _state.update { s -> s.copy(loading = false) } }
         }
     }
 
@@ -98,7 +105,7 @@ class TodayViewModel(
         val ac = repo.latest(ACCOUNT_TYPE_AC, acRoom)
         _state.update {
             it.copy(
-                loggedIn = auth.isLoggedIn(),
+                loggedIn = ports.isLoggedIn(),
                 light = MeterUi(light?.kwh, light?.ts, roomId = lightRoom),
                 ac = MeterUi(ac?.kwh, ac?.ts, roomId = acRoom),
                 roomHint = roomLabel(lightRoom, acRoom),
@@ -145,7 +152,7 @@ class TodayViewModel(
     }
 
     private suspend fun autoRefreshIfStale() {
-        if (!auth.isLoggedIn()) return
+        if (!ports.isLoggedIn()) return
         val s = _state.value
         val newest = listOfNotNull(s.light.fetchedAt, s.ac.fetchedAt).maxOrNull()
         val age = newest?.let { System.currentTimeMillis() - it }
@@ -155,47 +162,59 @@ class TodayViewModel(
     }
 
     fun refresh() {
-        viewModelScope.launch { doRefresh() }
+        viewModelScope.launch {
+            runCatching { doRefresh() }.onFailure {
+                _state.update { s -> s.copy(loading = false, stale = true) }
+            }
+        }
     }
 
     /** 从登录页返回、或从后台切回来时调用 */
     fun onResume() {
         viewModelScope.launch {
-            _state.update { it.copy(loggedIn = auth.isLoggedIn()) }
-            autoRefreshIfStale()
+            _state.update { it.copy(loggedIn = ports.isLoggedIn()) }
+            runCatching { autoRefreshIfStale() }.onFailure {
+                _state.update { s -> s.copy(loading = false) }
+            }
         }
     }
 
     private suspend fun doRefresh() {
         _state.update { it.copy(loading = true) }
-        val (lightRoom, acRoom) = rooms()
-        val snap = repo.refreshAll(lightRoom, acRoom)
+        // 整个刷新包在 runCatching 里：任何一步抛异常都要把 loading 收回来，
+        // 否则刷新按钮会被 `if (loading) return` 永久拦下（0.36.x 同类事故）。
+        runCatching {
+            val (lightRoom, acRoom) = rooms()
+            val snap = repo.refreshAll(lightRoom, acRoom)
 
-        val needRelogin = listOfNotNull(snap.light.error, snap.ac.error)
-            .any { it is AppError.ReLoginRequired }
+            val needRelogin = listOfNotNull(snap.light.error, snap.ac.error)
+                .any { it is AppError.ReLoginRequired }
 
-        _state.update {
-            it.copy(
-                loading = false,
-                loggedIn = auth.isLoggedIn() && !needRelogin,
-                light = MeterUi(
-                    snap.light.kwh,
-                    snap.light.fetchedAt,
-                    snap.light.error?.toUserMessage(),
-                    roomId = lightRoom,
-                ),
-                ac = MeterUi(
-                    snap.ac.kwh,
-                    snap.ac.fetchedAt,
-                    snap.ac.error?.toUserMessage(),
-                    roomId = acRoom,
-                ),
-                stale = snap.light.error != null || snap.ac.error != null,
-                roomHint = roomLabel(lightRoom, acRoom),
-            )
+            _state.update {
+                it.copy(
+                    loading = false,
+                    loggedIn = ports.isLoggedIn() && !needRelogin,
+                    light = MeterUi(
+                        snap.light.kwh,
+                        snap.light.fetchedAt,
+                        snap.light.error?.toUserMessage(),
+                        roomId = lightRoom,
+                    ),
+                    ac = MeterUi(
+                        snap.ac.kwh,
+                        snap.ac.fetchedAt,
+                        snap.ac.error?.toUserMessage(),
+                        roomId = acRoom,
+                    ),
+                    stale = snap.light.error != null || snap.ac.error != null,
+                    roomHint = roomLabel(lightRoom, acRoom),
+                )
+            }
+            // 新读数落库了，趋势跟着重算
+            loadTrend(lightRoom, acRoom)
+        }.onFailure {
+            _state.update { s -> s.copy(loading = false, stale = true) }
         }
-        // 新读数落库了，趋势跟着重算
-        loadTrend(lightRoom, acRoom)
     }
 
     /**
@@ -209,7 +228,7 @@ class TodayViewModel(
         val picked = (prefs.lightRoomLabel ?: prefs.acRoomLabel).orEmpty()
         if (picked.isNotBlank()) return picked
         // 没选过房间也不给用户看内部代码：用房表反查出寝室号（柳20-101）
-        return roomCatalog.labelForRoom(lightRoom.ifBlank { acRoom })
+        return ports.roomLabel(lightRoom.ifBlank { acRoom })
             ?: "照明 ${lightRoom.ifBlank { "未设置" }} / 空调 ${acRoom.ifBlank { "未设置" }}"
     }
 

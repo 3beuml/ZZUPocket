@@ -185,6 +185,31 @@ object AppGraph {
         }
     }
 
+    /**
+     * 登录页需要的窄口子：CAS 登录的五个入口。
+     *
+     * 同 [electricityPorts] 的理由 —— AuthRepository 属于 data 内部实现，
+     * ui 只能注入 Repository 与 *Store。登录流程是核心路径，不注入就没法单测。
+     */
+    val loginPorts: com.zzupocket.app.ui.login.LoginPorts by lazy {
+        object : com.zzupocket.app.ui.login.LoginPorts {
+            override suspend fun beginLogin(account: String, password: String) =
+                authRepository.beginLogin(account, password)
+            override suspend fun resendSmsCode(challenge: com.zzupocket.app.domain.MfaChallenge) =
+                authRepository.resendSmsCode(challenge)
+            override suspend fun submitSmsCode(
+                account: String,
+                password: String,
+                challenge: com.zzupocket.app.domain.MfaChallenge,
+                code: String,
+            ) {
+                authRepository.submitSmsCode(account, password, challenge, code)
+            }
+            override fun isLoggedIn(): Boolean = authRepository.isLoggedIn()
+            override fun casTokenShape(): String = authRepository.casTokenShape()
+        }
+    }
+
     val electricityRepository: ElectricityRepository by lazy {
         ElectricityRepository(db, ecardClient, authRepository)
     }

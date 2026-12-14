@@ -42,13 +42,13 @@ data class LoginUiState(
  *
  * 短信冷却跨进程重建保留，靠 [loginPrefs] 里的最后发送时间。
  *
- * [auth] 仍从 [AppGraph] 取：`data.auth` 不在 `tools/check-architecture.sh`
- * 允许 ui 直接依赖的白名单里，要注入得先在 domain 层定义接口。
+ * [ports] 把 `AuthRepository` 的五个方法收成一个 ui 层接口（见 [LoginPorts]），
+ * 这样登录流程本身能在纯 JVM 单测里跑完整条链路。
  */
 class LoginViewModel(
     private val loginPrefs: LoginPrefsStore = AppGraph.loginPrefsStore,
+    private val ports: LoginPorts = AppGraph.loginPorts,
 ) : ViewModel() {
-    private val auth = AppGraph.authRepository
     private val _state = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
@@ -111,7 +111,7 @@ class LoginViewModel(
         _state.update { it.copy(busy = true, error = null, notice = null) }
         viewModelScope.launch {
             try {
-                when (val step = auth.beginLogin(pendingAccount, pendingPassword)) {
+                when (val step = ports.beginLogin(pendingAccount, pendingPassword)) {
                     is LoginStep.NeedSms -> {
                         challenge = step.challenge
                         markSmsSent()
@@ -144,7 +144,7 @@ class LoginViewModel(
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                auth.resendSmsCode(c)
+                ports.resendSmsCode(c)
                 markSmsSent()
                 _state.update {
                     it.copy(
@@ -178,7 +178,7 @@ class LoginViewModel(
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                auth.submitSmsCode(pendingAccount, pendingPassword, c, code)
+                ports.submitSmsCode(pendingAccount, pendingPassword, c, code)
                 finishLogin()
             } catch (e: Throwable) {
                 // 验证码错了就把输入清掉，避免用户对着旧码反复点提交
@@ -196,14 +196,14 @@ class LoginViewModel(
      * （只含段数/长度/字段名，不含值）显示出来，不再静默。
      */
     private fun finishLogin() {
-        if (auth.isLoggedIn()) {
+        if (ports.isLoggedIn()) {
             _state.update { it.copy(busy = false, phase = LoginPhase.Done) }
         } else {
             _state.update {
                 it.copy(
                     busy = false,
                     phase = LoginPhase.Credentials,
-                    error = "登录成功，但令牌无法使用（${auth.casTokenShape()}）。请把这句话反馈给开发者。",
+                    error = "登录成功，但令牌无法使用（${ports.casTokenShape()}）。请把这句话反馈给开发者。",
                 )
             }
         }
