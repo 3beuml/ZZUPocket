@@ -219,6 +219,7 @@ app/src/main/res/    资源：布局（含 widget_* 小组件布局）、配色�
 app/src/debug/       仅 debug 构建：README 截图用的演示数据注入器
 docs/                项目文档（设计推演、流程规范），见下方「文档」
 tools/               开发脚本（应用图标渲染、README 截图、架构护栏）
+scripts/             发版脚本（release.sh）
 ```
 
 </details>
@@ -271,11 +272,13 @@ tools/               开发脚本（应用图标渲染、README 截图、架构�
 桌面小组件的版式参考了 [拾光课程表](https://github.com/ShiGuangSchedule/shiguangschedule)
 的实现思路（Apache-2.0；只参考设计，没有拷贝代码）。
 
-### 代码贡献
+### 贡献者
 
-- [@Voya-rina](https://github.com/Voya-rina) —— 课表驱动的**起床闹钟**与**上课自动免打扰**
-  （PR [#40](https://github.com/3beuml/ZZUPocket/pull/40)）。含按最早课次推导叫醒时刻、
-  五档独立开关、相邻课合并为一整段、以及国产 ROM 下的权限降级与开机对账。
+感谢所有让这个项目变得更好的人。
+
+<a href="https://github.com/3beuml/ZZUPocket/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=3beuml/ZZUPocket" alt="贡献者" />
+</a>
 
 ## 许可证
 
