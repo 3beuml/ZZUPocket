@@ -271,6 +271,12 @@ tools/               开发脚本（应用图标渲染、README 截图、架构�
 桌面小组件的版式参考了 [拾光课程表](https://github.com/ShiGuangSchedule/shiguangschedule)
 的实现思路（Apache-2.0；只参考设计，没有拷贝代码）。
 
+### 代码贡献
+
+- [@Voya-rina](https://github.com/Voya-rina) —— 课表驱动的**起床闹钟**与**上课自动免打扰**
+  （PR [#40](https://github.com/3beuml/ZZUPocket/pull/40)）。含按最早课次推导叫醒时刻、
+  五档独立开关、相邻课合并为一整段、以及国产 ROM 下的权限降级与开机对账。
+
 ## 许可证
 
 [MIT](LICENSE) © 2026 3beuml
