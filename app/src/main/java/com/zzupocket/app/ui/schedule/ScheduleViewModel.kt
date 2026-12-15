@@ -184,11 +184,50 @@ data class ScheduleUiState(
      */
     val exams: List<Exam> = emptyList(),
 ) {
-    /** 该学期有哪些教学周（升序） */
-    val weeks: List<Int> get() = selectedSemester?.weekIndices.orEmpty()
+    /**
+     * 该学期有哪些教学周（升序）。
+     *
+     * **会自动并入考试所在的周**：教务发布的考试常常落在最后一个教学周之后
+     * （比如本学期 18 周课，期末考试排在 1 月第 19/20 周）。若只按
+     * `semester.weekIndices` 给周次，那些考试算出的周号在列表里不存在，
+     * 网格根本没有那一页，考试就被静默丢掉、永远看不到。
+     *
+     * 所以这里把「考试涉及的最晚周」并进来，保证考试一定有一页可放。
+     */
+    val weeks: List<Int>
+        get() {
+            val base = selectedSemester?.weekIndices.orEmpty()
+            val examWeeks = examSessions.map { it.weekIndex }
+            if (examWeeks.isEmpty()) return base
+            val merged = (base + examWeeks).toSortedSet().toList()
+            return merged
+        }
+
     val weekCount: Int get() = weeks.size
 
-    fun sessionsOf(week: Int): List<Session> = allSessions.filter { it.weekIndex == week }
+    /**
+     * 考试转成的 [Session]（与课程共用同一套网格/小组件渲染）。
+     *
+     * 未排定日期或时刻的考试不在其中 —— 它们落不到网格上，仍由「考试安排」页展示。
+     */
+    val examSessions: List<Session>
+        get() {
+            val semester = selectedSemester ?: return emptyList()
+            val start = weekStart ?: return emptyList()
+            return com.zzupocket.app.domain.ExamToSession.convertAll(
+                exams = exams,
+                semesterId = semester.id,
+                periods = periods,
+                weekOneStart = start,
+                weekStartDay = weekStartDay.isoDay,
+            )
+        }
+
+    /** 课程 + 考试，网格与小组件都用这一份。 */
+    val allSessionsWithExams: List<Session> get() = allSessions + examSessions
+
+    fun sessionsOf(week: Int): List<Session> =
+        allSessionsWithExams.filter { it.weekIndex == week }
 
     /**
      * 顶栏要不要为考试让出一个图标位。

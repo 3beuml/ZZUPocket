@@ -82,6 +82,15 @@ data class TodayTimelineUi(
     val nextHint: String? = null,
     /** 今天一节课也没有、或课上完后：用同款行样式预告的明天第一节课 */
     val tomorrowFirst: TimelineEntry? = null,
+    /** 今天一共几节课（含已上完的） */
+    val todayCourseCount: Int = 0,
+    /**
+     * 其中已经上完几节。
+     *
+     * 时间轴只画「还没结束的」，所以课上完后轴会变空。这时空态文案要用这个数
+     * 说「今天已上完 N 节课」——否则会显示成「今天没有课」，与事实相反。
+     */
+    val finishedCourseCount: Int = 0,
     /** 今天**自己加的**日程（课表里的自定义日程），单独列一张卡，不和教务课程混在一起 */
     val customEntries: List<TimelineEntry> = emptyList(),
 )
@@ -164,13 +173,21 @@ class TodayTimelineViewModel(
             week = AppGraph.todayTimetable.currentWeekAt(scheduleRepo, AppGraph.uiPrefsStore, today),
             dateText = DATE_FMT.format(today),
             // 只画**真实发生的事**：课 / 自己加的日程 / 已完成的专注。
-            //
-            // 课与课之间的"空档"不再画（用户明确说「空档 30 分钟 / 可以塞一个专注」这类
-            // 提示是噪音，今天页只该显示课和日程）。空档本身仍在 TodayTimeline.build 里算、
-            // 也仍有单测 —— 以后要做"课间可用时间"直接取用即可，这里只是不渲染。
-            entries = TodayTimeline.build(courseEntries, focusEntries)
-                .filter { it.kind != TimelineKind.GAP },
+            // 过滤规则（方案 C）：
+            //  1. **空档不画**：用户明确说「空档 30 分钟 / 可以塞一个专注」这类提示是噪音。
+            //     空档本身仍在 TodayTimeline.build 里算、也仍有单测 —— 以后要做
+            //     "课间可用时间"直接取用即可，这里只是不渲染。
+            //  2. **已结束的课不画**：时间轴的本义是"接下来做什么"。课全上完时顶部提示
+            //     已经说「今天的课已上完」，下面却还列着那几节课，逻辑上自相矛盾。
+            //     「正在上的课」会保留（用 endMin > nowMin 判断），它是最该看到的一条。
+            entries = TodayTimeline.visibleEntries(
+                TodayTimeline.build(courseEntries, focusEntries),
+                nowMin,
+            ),
             nowMin = nowMin,
+            // 课已上完时时间轴会空，这里如实给出总数，界面据此提示「今天已上完 N 节」
+            todayCourseCount = courseEntries.size,
+            finishedCourseCount = courseEntries.count { it.endMin <= nowMin },
             courseCount = sessions.size,
             focusSeconds = records.sumOf { it.actualSeconds },
             focusSessions = FocusStats.totals(records, FocusStats.zone()).sessions,
@@ -298,8 +315,18 @@ fun TodayTimelineCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (state.entries.isEmpty()) {
+                // 三种情况要分开说，否则会把「课上完了」说成「今天没有课」，
+                // 或者把「今天本来就没课」说成「已上完」，两种都是错误信息。
+                val emptyText = when {
+                    state.finishedCourseCount > 0 &&
+                        state.finishedCourseCount == state.todayCourseCount ->
+                        "今天的 ${state.finishedCourseCount} 节课已上完"
+                    state.finishedCourseCount > 0 ->
+                        "今天的课都上完了"
+                    else -> "今天没有课，也没有学习记录"
+                }
                 Text(
-                    text = "今天没有课，也没有学习记录",
+                    text = emptyText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

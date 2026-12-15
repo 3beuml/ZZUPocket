@@ -392,6 +392,8 @@ fun ScheduleScreen(
                             onBlockClick = vm::onBlockClick,
                             // 点课内安排章 = 看这节课的全部安排（issue #26）
                             onNestedBadgeClick = vm::openNestedSheet,
+                            // 点考试块 → 打开考试详情弹层（复用 ExamListSheet，含考场座位号）
+                            onClickExam = { showExams = true },
                         )
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -698,6 +700,8 @@ private fun WeekPager(
     onBlockClick: (ScheduleBlock) -> Unit,
     /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
+    /** 点考试块 → 打开考试详情（考试块按真实时刻定位，见 ScheduleGrid.DayColumn） */
+    onClickExam: () -> Unit = {},
 ) {
 
     // ① 用户滑动 → 通知 ViewModel。
@@ -736,6 +740,8 @@ private fun WeekPager(
                 scopeKey = scopeKey,
                 onBlockClick = onBlockClick,
                 onNestedBadgeClick = onNestedBadgeClick,
+                // 考试块的点击由外层传入（WeekPager 的调用方才知道怎么开弹层）
+                onClickExam = { onClickExam() },
             )
         }
     }

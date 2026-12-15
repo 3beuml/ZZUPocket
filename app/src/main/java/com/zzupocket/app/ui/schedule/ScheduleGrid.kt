@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -144,6 +145,8 @@ internal fun ScheduleGrid(
     onBlockClick: (ScheduleBlock) -> Unit,
     /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
+    /** 点考试块 → 打开考试详情（考试块按真实时刻绝对定位，见 DayColumn） */
+    onClickExam: (Session) -> Unit = {},
 ) {
     val days = 1..prefs.dayCount
     val cellH = prefs.cellHeightDp.dp
@@ -307,6 +310,7 @@ internal fun ScheduleGrid(
                         scopeKey = scopeKey,
                         onBlockClick = onBlockClick,
                         onNestedBadgeClick = onNestedBadgeClick,
+                        onClickExam = onClickExam,
                     )
                 }
             }
@@ -339,47 +343,175 @@ private fun DayColumn(
     onBlockClick: (ScheduleBlock) -> Unit,
     /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
+    /** 点考试块 → 打开考试详情（与课程详情不同的弹层） */
+    onClickExam: (Session) -> Unit = {},
 ) {
     val corner = RoundedCornerShape(6.dp)
-    val blocks = remember(sessions, day, conflictChoices, nestedMode, scopeKey) {
+
+    // 考试与课程分开处理：
+    //  - 课程是「按节次」的，占整格；
+    //  - 考试是「按真实时刻」的（14:30–16:30），吸附到节次会失真 ——
+    //    实测会把 2 小时的考试显示成占 5-7 三整节，让人以为考到 16:45。
+    //
+    // 所以这里把考试抽出来，在 Box 叠层里按时间轴绝对定位（见 GridTimeAxis），
+    // 节次退化成背景刻度。课程块的渲染逻辑一行没动。
+    val daySessions = remember(sessions, day) { sessions.filter { it.weekday == day } }
+    val examSessions = remember(daySessions) {
+        daySessions.filter { it.source == com.zzupocket.app.domain.ExamToSession.SOURCE_EXAM }
+    }
+    val courseSessions = remember(daySessions) {
+        daySessions.filter { it.source != com.zzupocket.app.domain.ExamToSession.SOURCE_EXAM }
+    }
+    val blocks = remember(courseSessions, conflictChoices, nestedMode, scopeKey) {
         scheduleBlocks(
-            sessions.filter { it.weekday == day },
+            courseSessions,
             conflictChoices,
             scopeKey = scopeKey,
             nestedMode = nestedMode,
         ).associateBy { it.startUnit }
     }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
-        var unit = 1
-        while (unit <= 10) {
-            val block = blocks[unit]
-            if (block == null) {
-                Box(Modifier.fillMaxWidth().height(cellH))
-                unit += 1
-                continue
+    val gridMetrics = GridTimeAxis.Metrics(
+        cellPx = with(LocalDensity.current) { cellH.toPx() },
+        gapPx = with(LocalDensity.current) { gap.toPx() },
+    )
+
+    Box(modifier = modifier) {
+        // 第一层：课程（按节次，原有逻辑）
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            var unit = 1
+            while (unit <= 10) {
+                val block = blocks[unit]
+                if (block == null) {
+                    Box(Modifier.fillMaxWidth().height(cellH))
+                    unit += 1
+                    continue
+                }
+                val session = block.displaySession
+                val span = block.endUnit - block.startUnit + 1
+                CourseBlock(
+                    session = session,
+                    span = span,
+                    height = cellH * span + gap * (span - 1),
+                    prefs = prefs,
+                    corner = corner,
+                    periods = periods,
+                    dark = dark,
+                    live = prefs.liveOutlineEnabled &&
+                        (if (block.showPlaceholder) block.sessions else listOf(session)).any {
+                            isLiveNow(it.copy(startUnit = block.startUnit, endUnit = block.endUnit), periods, todayIso, now)
+                        },
+                    conflict = block.takeIf { it.isConflict },
+                    nestedBlock = block.takeIf { it.hasNested },
+                    onClick = { onBlockClick(block) },
+                    onNestedBadgeClick = { onNestedBadgeClick(block) },
+                )
+                unit += span
             }
-            val session = block.displaySession
-            val span = block.endUnit - block.startUnit + 1
-            CourseBlock(
-                session = session,
-                span = span,
-                height = cellH * span + gap * (span - 1),
-                prefs = prefs,
+        }
+
+        // 第二层：考试（按真实时间绝对定位，浮在课程之上）
+        examSessions.forEach { exam ->
+            val start = parseHhmm(exam.startTime)
+            val end = parseHhmm(exam.endTime)
+            if (start == null || end == null) return@forEach
+            val topPx = GridTimeAxis.yFor(start, periods, gridMetrics)
+            val heightPx = GridTimeAxis.heightFor(start, end, periods, gridMetrics)
+            ExamBlock(
+                session = exam,
+                top = with(LocalDensity.current) { topPx.toDp() },
+                height = with(LocalDensity.current) { heightPx.toDp() },
                 corner = corner,
-                periods = periods,
-                dark = dark,
-                live = prefs.liveOutlineEnabled &&
-                    (if (block.showPlaceholder) block.sessions else listOf(session)).any {
-                        isLiveNow(it.copy(startUnit = block.startUnit, endUnit = block.endUnit), periods, todayIso, now)
-                    },
-                conflict = block.takeIf { it.isConflict },
-                nestedBlock = block.takeIf { it.hasNested },
-                onClick = { onBlockClick(block) },
-                onNestedBadgeClick = { onNestedBadgeClick(block) },
+                onClick = { onClickExam(exam) },
             )
-            unit += span
         }
     }
+}
+
+/**
+ * 考试块：按真实时间摆放，视觉上与课程块同构（同圆角、同配色体系），
+ * 但左上角写明真实起止时刻，避免「占了几节」带来的误读。
+ */
+@Composable
+private fun ExamBlock(
+    session: Session,
+    top: Dp,
+    height: Dp,
+    corner: Shape,
+    onClick: () -> Unit,
+) {
+    val bg = MaterialTheme.colorScheme.tertiaryContainer
+    val fg = MaterialTheme.colorScheme.onTertiaryContainer
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 1.dp)
+            .offset(y = top)
+            .height(height)
+            .clip(corner)
+            .background(bg)
+            .border(1.dp, MaterialTheme.colorScheme.tertiary, corner)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 3.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = "考",
+            fontSize = 7.sp,
+            lineHeight = 8.sp,
+            color = MaterialTheme.colorScheme.onTertiary,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .background(MaterialTheme.colorScheme.tertiary, RoundedCornerShape(3.dp))
+                .padding(horizontal = 2.dp),
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Text(
+                text = session.courseName,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                color = fg,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Medium,
+            )
+            // 真实起止时刻：这是替代「占几节」的关键信息
+            val timeText = listOfNotNull(session.startTime, session.endTime).joinToString("-")
+            if (timeText.isNotEmpty()) {
+                Text(
+                    text = timeText,
+                    fontSize = 8.sp,
+                    lineHeight = 10.sp,
+                    color = fg.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            session.roomText?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text = ScheduleText.tidyPlace(it).orEmpty(),
+                    fontSize = 8.sp,
+                    lineHeight = 10.sp,
+                    color = fg.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** "14:30" → LocalTime；解析不出来返回 null（未排定的考试已在数据层过滤，这里兜底）。 */
+private fun parseHhmm(text: String?): LocalTime? {
+    val raw = text?.trim().orEmpty()
+    val m = Regex("^(\\d{1,2}):(\\d{2})$").find(raw) ?: return null
+    val h = m.groupValues[1].toIntOrNull() ?: return null
+    val mm = m.groupValues[2].toIntOrNull() ?: return null
+    if (h !in 0..23 || mm !in 0..59) return null
+    return LocalTime.of(h, mm)
 }
 
 @Composable
@@ -400,9 +532,17 @@ private fun CourseBlock(
     onNestedBadgeClick: () -> Unit = {},
 ) {
     val placeholder = conflict?.showPlaceholder == true
+    // 考试块：与课程块同一套渲染，只换配色 + 打一个「考」角标。
+    // 为什么不用红色系：红色在本项目里已被「冲突」占用（errorContainer），
+    // 两者同时出现会分不清「撞课」还是「考试」。这里用 tertiary 系，
+    // 与课程色、冲突色都能区分。
+    val isExam = session.source == com.zzupocket.app.domain.ExamToSession.SOURCE_EXAM
     val bg = when {
         // 冲突是状态，独立于课程代码与单色偏好；只在未选择显示课程时突出。
         placeholder -> MaterialTheme.colorScheme.errorContainer
+        // 考试优先于课程配色：它不是「一门课」，不该跟着课程色走，
+        // 也不该被单色模式吃掉——否则在单色模式下考试和普通课长得一样。
+        isExam -> MaterialTheme.colorScheme.tertiaryContainer
         // 普通自定义日程用用户自己挑的颜色，不受"课程配色"设置影响 ——
         // 挑完就得一直是他挑的那个色，不能被"单色模式"改掉
         session.source == SOURCE_PLAN ->
@@ -442,20 +582,38 @@ private fun CourseBlock(
             } else Modifier)
             .clickable { onClick(session) },
     ) {
-        // 实验/见习标记：右上角小角标。以前用文字后缀「（实验）」，窄格里会把课名
-        // 挤到截断（issue #6 的「微机原理及接口技术（实…」），角标不占文字区。
-        if (!placeholder && (session.experiment || conflict != null)) {
-            Text(
-                text = listOfNotNull(if (session.experiment) "实" else null, if (conflict != null) "冲" else null).joinToString("·"),
-                fontSize = 7.sp,
-                lineHeight = 8.sp,
-                color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 1.dp, end = 1.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp))
-                    .padding(horizontal = 2.dp),
-            )
+        // 角标：实验/见习（实）、冲突（冲）、考试（考）。以前用文字后缀会把课名挤到截断
+        // （issue #6 的「微机原理及接口技术（实…」），角标不占文字区。
+        // 考试放最优先：它是最需要一眼识别的那类块。
+        if (!placeholder || isExam) {
+            val badge = when {
+                isExam -> "考"
+                session.experiment && conflict != null -> "实·冲"
+                session.experiment -> "实"
+                conflict != null -> "冲"
+                else -> null
+            }
+            if (badge != null) {
+                Text(
+                    text = badge,
+                    fontSize = 7.sp,
+                    lineHeight = 8.sp,
+                    color = if (isExam) {
+                        MaterialTheme.colorScheme.onTertiary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimary
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 1.dp, end = 1.dp)
+                        .background(
+                            if (isExam) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.primary,
+                            RoundedCornerShape(3.dp),
+                        )
+                        .padding(horizontal = 2.dp),
+                )
+            }
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

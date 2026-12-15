@@ -124,6 +124,26 @@ object TodayTimeline {
         courses.isNotEmpty() && nowMin >= courses.maxOf { it.endMin }
 
     /**
+     * 时间轴上该显示哪些条目（**方案 C**）。
+     *
+     * 规则：
+     *  - 空档一律不画（用户反馈"空档 30 分钟 / 可以塞一个番茄"是噪音）；
+     *  - **已经结束的课不画**：时间轴的本义是「接下来做什么」。课上完时顶部已提示
+     *    「今天的课已上完」，下面却还列着那几节课，逻辑上自相矛盾；
+     *  - **正在上的课要留着**：用 `endMin > nowMin` 而不是 `startMin >= nowMin`，
+     *    否则正在上的那一节会被一起过滤掉 —— 它恰恰是最该看到的一条。
+     *  - 专注记录不受影响：那是"已经发生并且值得回顾"的事，与课程语义不同。
+     */
+    fun visibleEntries(entries: List<TimelineEntry>, nowMin: Int): List<TimelineEntry> =
+        entries.filter { entry ->
+            when (entry.kind) {
+                TimelineKind.GAP -> false
+                TimelineKind.COURSE -> entry.endMin > nowMin
+                TimelineKind.FOCUS -> true
+            }
+        }
+
+    /**
      * 把课程与专注记录合成一根时间轴。
      *
      * - **空档只画在课与课之间**。早八前、末节课后不画空档：
