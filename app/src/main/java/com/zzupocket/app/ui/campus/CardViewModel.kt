@@ -155,7 +155,12 @@ class CardViewModel(
         var error: String? = null
         runCatching {
             if (repo.count() == 0) repo.syncAll() else repo.syncRecent()
-        }.onFailure { error = it.toUserMessage() }
+        }.onFailure {
+            error = it.toUserMessage()
+            // 流水拉取失败（网关要重新认证 / 一卡通接口变更）用户只看到一句错误文案，
+            // 落盘才能事后判断是哪一环断了。
+            com.zzupocket.app.core.log.RollingLog.event("CardVM", "校园卡流水同步失败", it)
+        }
         runCatching { repo.balance() }
             .onSuccess { value ->
                 val at = System.currentTimeMillis()
@@ -163,7 +168,10 @@ class CardViewModel(
                 // 存一份给桌面组件用：组件不能联网，余额又只能联网查，只能读这份缓存
                 runCatching { balanceStore.save(value, at) }
             }
-            .onFailure { if (error == null) error = it.toUserMessage() }
+            .onFailure {
+                if (error == null) error = it.toUserMessage()
+                com.zzupocket.app.core.log.RollingLog.event("CardVM", "校园卡余额查询失败", it)
+            }
         reloadFromDb()
         _state.update { it.copy(loading = false, error = error, synced = true) }
     }

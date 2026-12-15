@@ -252,6 +252,13 @@ class ElectricityViewModel(
             val result = runCatching { repo.boundRoom() }
             val location = result.getOrNull()
             if (location == null) {
+                // 「从学校账户读取房间」失败是最常见的求助场景之一（接口变了 / 未绑定 /
+                // 网关要重新认证），用户只看到「读取失败」，落盘才能定位。
+                com.zzupocket.app.core.log.RollingLog.event(
+                    "ElectricityVM",
+                    "从学校账户读取绑定房间失败",
+                    result.exceptionOrNull(),
+                )
                 _state.update {
                     it.copy(
                         roomReading = false,

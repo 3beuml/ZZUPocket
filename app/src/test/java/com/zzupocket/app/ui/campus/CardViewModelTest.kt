@@ -1,6 +1,8 @@
 package com.zzupocket.app.ui.campus
 
 import com.zzupocket.app.data.prefs.CardBalanceStore
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.data.repo.CardRepository
 import com.zzupocket.app.domain.CardTransaction
 import io.mockk.coEvery
@@ -32,9 +34,12 @@ import java.time.ZoneId
  * 另一半是 bootstrap 的健壮性：余额或流水任一失败都不能把 loading 卡住
  * （0.36.2「无限转圈」事故的同类回归点）。
  */
-class CardViewModelTest {
+class CardViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
     private val dispatcher = StandardTestDispatcher()
+
+    /** 所有被创建的 VM（tearDown 里统一 cancel，避免协程泄漏到下一个测试类） */
+    private val created = mutableListOf<CardViewModel>()
 
     @Before
     fun setUp() {
@@ -43,6 +48,8 @@ class CardViewModelTest {
 
     @After
     fun tearDown() {
+        created.forEach { runCatching { it.viewModelScope.cancel() } }
+        created.clear()
         Dispatchers.resetMain()
     }
 
@@ -74,7 +81,7 @@ class CardViewModelTest {
         coEvery { repo.balance() } returns 88.5
         coEvery { repo.syncRecent(any()) } returns 0
         val store = mockk<CardBalanceStore>(relaxed = true)
-        return CardViewModel(repo = repo, balanceStore = store)
+        return CardViewModel(repo = repo, balanceStore = store).also { created += it }
     }
 
     // ── 筛选逻辑 ──────────────────────────────────────────────────

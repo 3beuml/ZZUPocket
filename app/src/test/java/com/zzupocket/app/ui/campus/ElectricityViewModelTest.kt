@@ -1,6 +1,8 @@
 package com.zzupocket.app.ui.campus
 
 import com.zzupocket.app.data.prefs.UiPrefsStore
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.RoomCatalogData
 import io.mockk.coEvery
@@ -29,9 +31,12 @@ import org.junit.Test
  *
  * 依赖全部经[ElectricityPorts]注入，所以这里不碰 AppGraph —— 这也是那个接口存在的理由。
  */
-class ElectricityViewModelTest {
+class ElectricityViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
     private val dispatcher = StandardTestDispatcher()
+
+    /** 所有被创建的 VM（tearDown 里统一 cancel，避免协程泄漏到下一个测试类） */
+    private val created = mutableListOf<ElectricityViewModel>()
 
     @Before
     fun setUp() {
@@ -40,6 +45,8 @@ class ElectricityViewModelTest {
 
     @After
     fun tearDown() {
+        created.forEach { runCatching { it.viewModelScope.cancel() } }
+        created.clear()
         Dispatchers.resetMain()
     }
 
@@ -75,7 +82,7 @@ class ElectricityViewModelTest {
             repo = repo(rooms = "302" to "3021"),
             prefsStore = prefsStore(),
             ports = ports(loggedIn = true),
-        )
+        ).also { created += it }
         advanceUntilIdle()
 
         // 关键回归点：bootstrap 结束后 loading 必须收回，否则刷新按钮被永久拦下
@@ -89,7 +96,7 @@ class ElectricityViewModelTest {
             repo = repo(),
             prefsStore = prefsStore(),
             ports = ports(loggedIn = false),
-        )
+        ).also { created += it }
         advanceUntilIdle()
 
         assertFalse(vm.state.value.loading)
@@ -107,7 +114,7 @@ class ElectricityViewModelTest {
             repo = repo(),
             prefsStore = prefsStore(),
             ports = failingPorts,
-        )
+        ).also { created += it }
         advanceUntilIdle()
 
         // 房间表只是锦上添花，读失败不该把整页拖垮
@@ -120,7 +127,7 @@ class ElectricityViewModelTest {
             repo = repo(rooms = "" to ""),
             prefsStore = prefsStore(),
             ports = ports(),
-        )
+        ).also { created += it }
         advanceUntilIdle()
 
         assertFalse(vm.state.value.loading)

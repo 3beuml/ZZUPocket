@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.data.ai.AiPrompts
 import com.zzupocket.app.data.ai.AiProviderConfig
 import com.zzupocket.app.data.ai.AiSummaryService
@@ -49,7 +50,7 @@ import org.junit.rules.TemporaryFolder
  * 重新打开不重复请求、新增条数按 feedIds 计算。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class NewsAiViewModelTest {
+class NewsAiViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
     @get:Rule
     val temporaryFolder = TemporaryFolder()
@@ -79,6 +80,8 @@ class NewsAiViewModelTest {
 
     @After
     fun tearDown() {
+        created.forEach { runCatching { it.viewModelScope.cancel() } }
+        created.clear()
         dataStoreScope.cancel()
         Dispatchers.resetMain()
     }
@@ -576,6 +579,14 @@ class NewsAiViewModelTest {
         assertEquals(0, service.overviewCalls.get())
     }
 
+    /**
+     * 所有创建的 VM（tearDown 统一 cancel）。
+     *
+     * 基类 ViewModelTestBase 只吸收「别人留下的异常」；本类用 runBlocking 而不是 runTest，
+     * 但 NewsViewModel 内部的 stateIn 协程仍挂在 viewModelScope 上，不清就会活到下一个测试类。
+     */
+    private val created = mutableListOf<NewsViewModel>()
+
     private fun newViewModel(
         service: AiSummaryService,
         articles: () -> List<NewsArticle> = { emptyList() },
@@ -585,7 +596,7 @@ class NewsAiViewModelTest {
         aiClient = service,
         startFeed = false,
         articlesOverride = articles,
-    )
+    ).also { created += it }
 
     private suspend fun awaitAiDetail(vm: NewsViewModel, id: String, text: String) {
         withTimeout(5_000) {

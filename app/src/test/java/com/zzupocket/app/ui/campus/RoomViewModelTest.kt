@@ -3,9 +3,11 @@ package com.zzupocket.app.ui.campus
 import com.zzupocket.app.data.repo.RoomRepository
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Campus
+import androidx.lifecycle.viewModelScope
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -25,7 +27,7 @@ import org.junit.Test
  * 这个测试的价值在于证明「构造注入 + mockk」这条路可行：
  * 以前 ViewModel 写死 `AppGraph.xxx`，这种测试根本无法存在。
  */
-class RoomViewModelTest {
+class RoomViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
     private val dispatcher = StandardTestDispatcher()
 
@@ -35,8 +37,18 @@ class RoomViewModelTest {
         Dispatchers.setMain(dispatcher)
     }
 
+    /**
+     * 所有创建的 VM（tearDown 统一 cancel）。
+     *
+     * 基类的 ViewModelTestBase 只负责「吸收别人留下的异常」，
+     * 自己留下的必须自己清 —— 否则协程会活到下一个测试类继续制造遗留异常。
+     */
+    private val created = mutableListOf<RoomViewModel>()
+
     @After
     fun tearDown() {
+        created.forEach { runCatching { it.viewModelScope.cancel() } }
+        created.clear()
         Dispatchers.resetMain()
     }
 
@@ -52,7 +64,7 @@ class RoomViewModelTest {
         coEvery { roomRepo.campuses(any()) } returns listOf(campus)
         coEvery { roomRepo.buildings(any(), any()) } returns emptyList()
 
-        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo })
+        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo }).also { created += it }
         advanceUntilIdle()
 
         // 字典回来了：校区被选中、课程节次按空表落位。
@@ -78,7 +90,7 @@ class RoomViewModelTest {
         val roomRepo = mockk<RoomRepository>(relaxed = true)
         coEvery { roomRepo.campuses(any()) } throws RuntimeException("断网")
 
-        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo })
+        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo }).also { created += it }
         advanceUntilIdle()
 
         // 关键断言：部署失败的路径也必须把 loading 收回来，否则刷新按钮会被守卫永久拦下。

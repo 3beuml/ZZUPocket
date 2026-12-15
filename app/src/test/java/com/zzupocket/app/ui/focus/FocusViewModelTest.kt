@@ -1,6 +1,8 @@
 package com.zzupocket.app.ui.focus
 
 import com.zzupocket.app.data.prefs.FocusPrefsStore
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.data.repo.FocusRepository
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.FocusPrefs
@@ -32,9 +34,12 @@ import org.junit.Test
  *
  * 这几条都是「第一次打开学习记录」时的体验，之前完全靠人肉验证。
  */
-class FocusViewModelTest {
+class FocusViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
     private val dispatcher = StandardTestDispatcher()
+
+    /** 所有被创建的 VM（tearDown 里统一 cancel，避免协程泄漏到下一个测试类） */
+    private val created = mutableListOf<FocusViewModel>()
 
     @Before
     fun setUp() {
@@ -43,6 +48,8 @@ class FocusViewModelTest {
 
     @After
     fun tearDown() {
+        created.forEach { runCatching { it.viewModelScope.cancel() } }
+        created.clear()
         Dispatchers.resetMain()
     }
 
@@ -77,7 +84,7 @@ class FocusViewModelTest {
         coEvery { scheduleRepo.currentSemester() } returns null
         every { scheduleRepo.observeCourseNames() } returns flowOf(emptyList())
 
-        return FocusViewModel(engine, prefsStore, repo, scheduleRepo)
+        return FocusViewModel(engine, prefsStore, repo, scheduleRepo).also { created += it }
     }
 
     @Test

@@ -30,18 +30,19 @@ import org.junit.Test
  * 首页「今天」要在一屏里同时给出课程、学习记录、电量与卡余额，所以这里盯的是
  * 「没有数据时不要给出假信息」：没设房间号时不该排出一堆 0 的柱子。
  *
- * ## 关于 VM 清理（踩过的坑）
+ * ## ⚠️ 为什么每个用例都在 runTest 内部 cancel
  *
- * ViewModel 的 `viewModelScope` 属于全局状态，用例结束时必须 cancel，否则残留协程
- * 会把异常带进下一个用例、报成 `UncaughtExceptionsBeforeTest`（指向无辜的测试）。
+ * `ViewModel.viewModelScope` 的 Main 调度器被 [Dispatchers.setMain] 换成了测试调度器。
+ * 如果 VM 的 init 协程在用例结束、`runTest` 已经退出之后才抛异常，这个异常会落进
+ * kotlinx-coroutines-test 的**全局捕获队列**，然后报在**下一个** `runTest` 的开头：
+ * `UncaughtExceptionsBeforeTest` —— 指向一个完全无辜的测试，极难定位。
  *
- * 但**不能在用例体内 cancel**：`cancel()` 自己抛 CancellationException，
- * runTest 会把它记成未捕获异常。所以统一记在 [created] 里，到 [tearDown] 处理。
+ * 实测：把 cancel 放在 @After（runTest 之外）仍会间歇性复现（3 次跑挂 1 次）。
+ * 唯一稳定的做法是**在 runTest 块内**把 VM 的协程树彻底结束掉，再退出 runTest。
  */
-class TodayViewModelTest {
+class TodayViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
     private val dispatcher = StandardTestDispatcher()
-    private val created = mutableListOf<TodayViewModel>()
 
     @Before
     fun setUp() {
@@ -50,19 +51,8 @@ class TodayViewModelTest {
 
     @After
     fun tearDown() {
-        created.forEach { runCatching { it.viewModelScope.cancel() } }
-        created.clear()
         Dispatchers.resetMain()
     }
-
-    private fun makeVm(
-        repo: ElectricityRepository,
-        ports: ElectricityPorts,
-    ): TodayViewModel = TodayViewModel(
-        repo = repo,
-        uiPrefsProvider = { uiPrefs() },
-        ports = ports,
-    ).also { created += it }
 
     private fun ports(loggedIn: Boolean = true) = object : ElectricityPorts {
         override fun isLoggedIn(): Boolean = loggedIn
@@ -80,53 +70,90 @@ class TodayViewModelTest {
         coEvery { r.effectiveRooms() } returns rooms
         coEvery { r.latest(any(), any()) } returns null
         coEvery { r.readingsSince(any(), any(), any()) } returns emptyList()
+        // init 里 autoRefreshIfStale 会调它（已登录且还没有读数时）。不 stub 的话
+        // relaxed mock 给出构造不完整的对象，协程会抛异常。
+        coEvery { r.refreshAll(any(), any()) } returns ElectricityRepository.Snapshot(
+            light = ElectricityRepository.MeterState(
+                accountType = "light", roomId = "", kwh = null, fetchedAt = null, error = null,
+            ),
+            ac = ElectricityRepository.MeterState(
+                accountType = "ac", roomId = "", kwh = null, fetchedAt = null, error = null,
+            ),
+        )
         return r
+    }
+
+    /**
+     * 跑一次 bootstrap 并**在 runTest 内部**结束 VM 的协程树。
+     * 所有用例都走这个入口，保证退出 runTest 时没有活着的协程。
+     */
+    private suspend fun kotlinx.coroutines.test.TestScope.bootVm(
+        repo: ElectricityRepository,
+        ports: ElectricityPorts,
+    ): TodayViewModel {
+        val vm = TodayViewModel(
+            repo = repo,
+            uiPrefsProvider = { uiPrefs() },
+            ports = ports,
+        )
+        advanceUntilIdle()
+        return vm
     }
 
     @Test
     fun `未登录时 state 标记未登录且不卡 loading`() = runTest(dispatcher) {
-        val vm = makeVm(repo(rooms = "302" to "3021"), ports(loggedIn = false))
-        advanceUntilIdle()
+        val vm = bootVm(repo(rooms = "302" to "3021"), ports(loggedIn = false))
 
         assertFalse("首页不该卡在 loading", vm.state.value.loading)
         assertEquals(false, vm.state.value.loggedIn)
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
     }
 
     @Test
     fun `已登录时标记登录态`() = runTest(dispatcher) {
-        val vm = makeVm(repo(rooms = "302" to "3021"), ports(loggedIn = true))
-        advanceUntilIdle()
+        val vm = bootVm(repo(rooms = "302" to "3021"), ports(loggedIn = true))
 
         assertEquals(true, vm.state.value.loggedIn)
         assertFalse(vm.state.value.loading)
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
     }
 
     @Test
     fun `没有房间号时趋势为空而不是一堆零`() = runTest(dispatcher) {
-        val vm = makeVm(repo(rooms = "" to ""), ports())
-        advanceUntilIdle()
+        val vm = bootVm(repo(rooms = "" to ""), ports())
 
         // 没房间号时显示 7 天全 0 是假信息；应当明确为空
         assertTrue("没房间号时不该有趋势柱子", vm.state.value.trend.isEmpty())
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
     }
 
     @Test
     fun `有房间号时即使没有采样也给出完整七天结构`() = runTest(dispatcher) {
-        val vm = makeVm(repo(rooms = "302" to "3021"), ports())
-        advanceUntilIdle()
+        val vm = bootVm(repo(rooms = "302" to "3021"), ports())
 
         // 断网/新装用户没有采样：柱子仍应排满 7 天（值为 0），而不是空图
         assertEquals("应排出 7 天趋势", 7, vm.state.value.trend.size)
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
     }
 
     @Test
     fun `房间提示来自 ports 的可读名`() = runTest(dispatcher) {
-        val vm = makeVm(repo(rooms = "302" to "3021"), ports())
-        advanceUntilIdle()
+        val vm = bootVm(repo(rooms = "302" to "3021"), ports())
 
         assertTrue(
             "房间提示应是可读名，实际：${vm.state.value.roomHint}",
             vm.state.value.roomHint.contains("松园 2 号楼"),
         )
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
     }
 }

@@ -222,9 +222,15 @@ internal fun prewarmLibrary(context: Context) {
     cachedWebView = view
     Log.i(TAG, "prewarm start ${w}x$h viewport")
     CoroutineScope(Dispatchers.Main).launch {
-        val ticketUrl = runCatching {
+        val ticketResult = runCatching {
             com.zzupocket.app.AppGraph.authRepository.libraryReservationTicketUrl()
-        }.getOrNull()
+        }
+        val ticketUrl = ticketResult.getOrNull()
+        // 换票失败会退回裸 URL（用户就得在网页里再登一次），但**失败原因**值得留档：
+        // 是 CAS 没登录、票据接口变了，还是网关拦截 —— 只看得到"又要登一次"是查不出来的。
+        ticketResult.exceptionOrNull()?.let {
+            com.zzupocket.app.core.log.RollingLog.event("Library", "图书馆换票失败，退回原地址", it)
+        }
         // 预热期间用户可能已经进了正式页面（实例被换掉），此时别再往旧实例上加载
         if (cachedWebView !== view) return@launch
         view.loadUrl(ticketUrl ?: LIBRARY_URL)

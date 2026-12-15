@@ -1,6 +1,8 @@
 package com.zzupocket.app.ui.login
 
 import com.zzupocket.app.data.prefs.LoginPrefsStore
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.domain.LoginStep
 import com.zzupocket.app.domain.MfaChallenge
 import io.mockk.coEvery
@@ -35,9 +37,12 @@ import org.junit.Test
  *  - **登录成功但令牌不可用**这一条最容易漏：接口说 Success、`isLoggedIn()` 却是 false，
  *    表现为「闪回主页仍显示未登录且毫无提示」。
  */
-class LoginViewModelTest {
+class LoginViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
     private val dispatcher = StandardTestDispatcher()
+
+    /** 所有被创建的 VM（tearDown 里统一 cancel，避免协程泄漏到下一个测试类） */
+    private val created = mutableListOf<LoginViewModel>()
 
     @Before
     fun setUp() {
@@ -46,6 +51,8 @@ class LoginViewModelTest {
 
     @After
     fun tearDown() {
+        created.forEach { runCatching { it.viewModelScope.cancel() } }
+        created.clear()
         Dispatchers.resetMain()
     }
 
@@ -83,7 +90,7 @@ class LoginViewModelTest {
     }
 
     private fun vm(ports: LoginPorts, loginPrefs: LoginPrefsStore = prefs()) =
-        LoginViewModel(loginPrefs = loginPrefs, ports = ports)
+        LoginViewModel(loginPrefs = loginPrefs, ports = ports).also { created += it }
 
     // ── 输入体检 ──────────────────────────────────────────────────
 
