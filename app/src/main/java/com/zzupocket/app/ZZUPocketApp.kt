@@ -1,6 +1,7 @@
 package com.zzupocket.app
 
 import android.app.Application
+import android.os.Build
 import com.zzupocket.app.core.log.CrashCapture
 import com.zzupocket.app.core.log.RollingLog
 import com.zzupocket.app.data.work.EnergySamplingWorker
@@ -21,6 +22,19 @@ class ZZUPocketApp : Application() {
         // 两者都只写本机，不联网不上报；用户报障时在诊断页主动导出。
         RollingLog.init(filesDir)
         CrashCapture.install()
+
+        // 每次启动记一条。这不只是「留个时间戳」：
+        //  1. 日志的其它接入点全是失败路径（接口失败、闹钟失败、崩溃），
+        //     正常使用时一条都不会产生 —— 用户点「导出日志」只会看到「还没有日志」，
+        //     功能等于摆设，也没法自证它工作；
+        //  2. 用户报障时，第一条就能确认「哪个版本、什么设备、什么时候启动的」，
+        //     比追问「你装的哪版」可靠得多。
+        RollingLog.event(
+            "App",
+            "启动 v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
+                "设备=${Build.MANUFACTURER}/${Build.MODEL} " +
+                "Android=${Build.VERSION.SDK_INT}",
+        )
 
         AppGraph.init(this)
         AppGraph.pomodoroNotifications.ensureChannels()
