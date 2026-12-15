@@ -159,6 +159,12 @@ object WidgetStyle {
      * 用户把课程配色设成「单色」时统一用主题主色（跟课表页的表现一致）。
      */
     fun courseColor(code: String, colors: WidgetColors, dark: Boolean): Int {
+        // 考试固定用一个醒目色（橙红），不跟课程哈希取色走：
+        // 哈希色在桌面上和普通课混在一起分不出来，而考试是当天最需要一眼认出的那条。
+        // 这里刻意避开 App 内「冲突」用的红色系（errorContainer），用橙红区分。
+        if (code.startsWith("exam:")) {
+            return Color.hsl(18f, 0.78f, if (dark) 0.60f else 0.50f).toArgb()
+        }
         if (!colors.colorful) return colors.accent
         val hue = (((code.hashCode() % 360) + 360) % 360).toFloat()
         return Color.hsl(hue, 0.55f, if (dark) 0.62f else 0.52f).toArgb()

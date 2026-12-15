@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.ui.widget
+package com.zzupocket.app.ui.widget
 
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.domain.UiPrefs
@@ -154,6 +154,21 @@ object WidgetData {
             }
             .sortedBy { it.startMin }
 
+        // 考试并进今天的课表：小组件（下一节课 / 今明课表）本来只读课程，
+        // 考试那天会显示成"没课"，而考试显然是当天最重要的事。
+        // 合并规则见 WidgetExamMerge：与课重叠时以考试为准，其余按时间共存。
+        // 考试读取失败不影响组件（它只是附加信息）。
+        val examsToday = runCatching { AppGraph.examRepository.cachedExams() }
+            .getOrDefault(emptyList())
+        val todayWithExams = WidgetExamMerge.mergeToday(
+            courses = todayCourses,
+            exams = examsToday,
+            today = today,
+            timeAsPeriod = prefs.widgetTimeAsPeriod,
+            hidePlace = !prefs.widgetShowPlace,
+            hideTime = !prefs.widgetShowTime,
+        )
+
         val tomorrowCourses = AppGraph.todayTimetable.sessionsOn(repo, prefsStore, tomorrow)
             .mapNotNull {
                 WidgetSchedule.toCourse(
@@ -166,16 +181,26 @@ object WidgetData {
             }
             .sortedBy { it.startMin }
 
+        // 明天同理。明天的考试同样需要让用户提前知道（「今明课表」那列的用途）。
+        val tomorrowWithExams = WidgetExamMerge.mergeToday(
+            courses = tomorrowCourses,
+            exams = examsToday,
+            today = tomorrow,
+            timeAsPeriod = prefs.widgetTimeAsPeriod,
+            hidePlace = !prefs.widgetShowPlace,
+            hideTime = !prefs.widgetShowTime,
+        )
+
         return WidgetScheduleBundle(
             hasSchedule = hasSchedule,
             week = week,
             tomorrowWeek = tomorrowWeek,
             todayDate = today,
             tomorrowDate = tomorrow,
-            today = todayCourses,
-            tomorrow = tomorrowCourses,
+            today = todayWithExams,
+            tomorrow = tomorrowWithExams,
             nowMin = nowMin,
-            nextBoundaryMillis = WidgetSchedule.nextBoundaryMillis(todayCourses, nowMin, nowMillis),
+            nextBoundaryMillis = WidgetSchedule.nextBoundaryMillis(todayWithExams, nowMin, nowMillis),
         )
     }
 
