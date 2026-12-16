@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -114,6 +115,7 @@ import com.zzupocket.app.domain.CourseChange
 import com.zzupocket.app.domain.SOURCE_GMS
 import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.NestedDisplayMode
+import com.zzupocket.app.domain.ExamToSession
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.scheduleBlocks
 import com.zzupocket.app.domain.FocusRecord
@@ -126,6 +128,7 @@ import com.zzupocket.app.domain.inWeek
 import com.zzupocket.app.domain.toSlotLines
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.delay
 
 internal val CELL_HEIGHT = 54.dp
 internal val UNIT_COL_WIDTH = 56.dp
@@ -142,7 +145,17 @@ fun ScheduleScreen(
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     var showSemesters by remember { mutableStateOf(false) }
     var showWeekPicker by remember { mutableStateOf(false) }
+    var examSheetHighlightKey by remember { mutableStateOf<String?>(null) }
     var showExams by remember { mutableStateOf(false) }
+    // 从考试列表点某一项后：收起弹层、跳到该考试所在周、在网格上闪一下对应块
+    var flashExamKey by remember { mutableStateOf<String?>(null) }
+    var flashToken by remember { mutableIntStateOf(0) }
+    LaunchedEffect(flashToken) {
+        if (flashExamKey != null) {
+            delay(1900)
+            flashExamKey = null
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
@@ -168,7 +181,10 @@ fun ScheduleScreen(
                     // 平时占着顶栏会挤掉日常操作；临考那几天它自己浮出来，本身就是提醒。
                     // 平时想查考试走「更多 → 考试安排」，那边是永久入口。
                     if (state.examNearby) {
-                        IconButton(onClick = { showExams = true }) {
+                        IconButton(onClick = {
+                            examSheetHighlightKey = null
+                            showExams = true
+                        }) {
                             BadgedBox(
                                 badge = {
                                     Badge { Text("${state.exams.size}") }
@@ -368,7 +384,10 @@ fun ScheduleScreen(
                         if (weekExams.isNotEmpty()) {
                             ExamWeekBanner(
                                 exams = weekExams,
-                                onClick = { showExams = true },
+                                onClick = {
+                                    examSheetHighlightKey = null
+                                    showExams = true
+                                },
                             )
                         }
                     }
@@ -393,7 +412,13 @@ fun ScheduleScreen(
                             // 点课内安排章 = 看这节课的全部安排（issue #26）
                             onNestedBadgeClick = vm::openNestedSheet,
                             // 点考试块 → 打开考试详情弹层（复用 ExamListSheet，含考场座位号）
-                            onClickExam = { showExams = true },
+                            // 传入被点那场的 key（考试 Session 的 courseCode 就是 Exam.key），弹层里加框强调
+                            onClickExam = { exam ->
+                                examSheetHighlightKey = exam.courseCode
+                                showExams = true
+                            },
+                            flashExamKey = flashExamKey,
+                            flashToken = flashToken,
                         )
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -430,7 +455,28 @@ fun ScheduleScreen(
         ExamListSheet(
             title = "考试安排",
             exams = state.exams,
-            onDismiss = { showExams = false },
+            onDismiss = {
+                showExams = false
+                examSheetHighlightKey = null
+            },
+            highlightKey = examSheetHighlightKey,
+            onExamClick = { exam ->
+                showExams = false
+                examSheetHighlightKey = null
+                // 若该考试不在当前周，先切到它所在的周次，网格上才看得到闪烁高亮
+                val date = exam.date
+                val weekStart = state.weekStart
+                if (date != null && weekStart != null && !state.gradMode) {
+                    val week = runCatching {
+                        ExamToSession.weekIndexOf(date, weekStart, state.weekStartDay.isoDay)
+                    }.getOrNull()
+                    if (week != null && week in state.weeks && week != state.weekIndex) {
+                        vm.goToWeek(week)
+                    }
+                }
+                flashExamKey = exam.key
+                flashToken++
+            },
         )
     }
 
@@ -701,7 +747,9 @@ private fun WeekPager(
     /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
     /** 点考试块 → 打开考试详情（考试块按真实时刻定位，见 ScheduleGrid.DayColumn） */
-    onClickExam: () -> Unit = {},
+    onClickExam: (Session) -> Unit = {},
+    flashExamKey: String? = null,
+    flashToken: Int = 0,
 ) {
 
     // ① 用户滑动 → 通知 ViewModel。
@@ -741,7 +789,9 @@ private fun WeekPager(
                 onBlockClick = onBlockClick,
                 onNestedBadgeClick = onNestedBadgeClick,
                 // 考试块的点击由外层传入（WeekPager 的调用方才知道怎么开弹层）
-                onClickExam = { onClickExam() },
+                onClickExam = onClickExam,
+                flashExamKey = flashExamKey,
+                flashToken = flashToken,
             )
         }
     }

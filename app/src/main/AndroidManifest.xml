@@ -135,7 +135,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- 起床 / 明日预告 / 免打扰 三类自动化闹钟 + 系统事件重排。
+        <!-- 起床 / 明日预告 / 免打扰 / 静音 四类自动化闹钟 + 系统事件重排。
              与课程提醒是**独立的闹钟槽**，互不影响。 -->
         <receiver
             android:name=".automation.AutomationReceiver"
@@ -144,6 +144,7 @@
                 <action android:name="com.zzupocket.app.automation.WAKE_FIRE" />
                 <action android:name="com.zzupocket.app.automation.PREVIEW_FIRE" />
                 <action android:name="com.zzupocket.app.automation.DND_FIRE" />
+                <action android:name="com.zzupocket.app.automation.MUTE_FIRE" />
                 <action android:name="com.zzupocket.app.automation.RESCHEDULE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />

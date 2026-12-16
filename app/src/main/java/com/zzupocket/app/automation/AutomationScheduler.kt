@@ -4,7 +4,6 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.SystemClock
 import android.util.Log
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.TodayTimetable
@@ -44,6 +43,7 @@ object AutomationScheduler {
     const val ACTION_WAKE_FIRE = "com.zzupocket.app.automation.WAKE_FIRE"
     const val ACTION_PREVIEW_FIRE = "com.zzupocket.app.automation.PREVIEW_FIRE"
     const val ACTION_DND_FIRE = "com.zzupocket.app.automation.DND_FIRE"
+    const val ACTION_MUTE_FIRE = "com.zzupocket.app.automation.MUTE_FIRE"
     const val ACTION_RESCHEDULE = "com.zzupocket.app.automation.RESCHEDULE"
 
     const val EXTRA_TURN_ON = "turn_on"
@@ -59,6 +59,7 @@ object AutomationScheduler {
     private const val REQ_WAKE_EVENING = 7405
     private const val REQ_PREVIEW = 7402
     private const val REQ_DND = 7403
+    private const val REQ_MUTE = 7406
     private const val TAG = "AutomationScheduler"
 
     private fun reqWake(part: com.zzupocket.app.domain.WakeDayPart): Int = when (part) {
@@ -68,32 +69,29 @@ object AutomationScheduler {
     }
 
     private val mutex = Mutex()
-    private var lastUptime = 0L
-    private const val DEDUP_MS = 1_000L
 
-    /** 确定性重排（设置开关等）：总执行，仅串行。 */
-    suspend fun reschedule(context: Context) {
+    /**
+     * 确定性重排（设置开关等）：总执行，仅串行。
+     *
+     * @param applyCurrent 用户刚打开免打扰/静音开关时为 true：如果此刻正在上课窗口内，
+     *   立即生效（否则开关开了也要等到下一节课才动作）。
+     */
+    suspend fun reschedule(context: Context, applyCurrent: Boolean = false) {
         mutex.withLock {
-            lastUptime = SystemClock.elapsedRealtime()
-            doReschedule(context.applicationContext)
+            doReschedule(context.applicationContext, applyCurrent)
         }
     }
 
-    /** 补偿性重排（生命周期 / 系统事件）：短窗口内合并成一次。 */
+    /** 补偿性重排（生命周期 / 系统事件）：串行执行，不再做时间窗去重（去重会吞掉快速关→开）。 */
     fun rescheduleAsync(context: Context) {
         CoroutineScope(Dispatchers.Default + SupervisorJob()).launch {
             runCatching {
-                mutex.withLock {
-                    val uptime = SystemClock.elapsedRealtime()
-                    if (uptime - lastUptime < DEDUP_MS) return@withLock
-                    lastUptime = uptime
-                    doReschedule(context.applicationContext)
-                }
+                mutex.withLock { doReschedule(context.applicationContext, applyCurrent = false) }
             }.onFailure { Log.w(TAG, "重排自动化失败", it) }
         }
     }
 
-    private suspend fun doReschedule(context: Context) {
+    private suspend fun doReschedule(context: Context, applyCurrent: Boolean = false) {
         val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
         val periods = runCatching { AppGraph.scheduleRepository.periods() }
             .getOrDefault(emptyList())
@@ -103,7 +101,8 @@ object AutomationScheduler {
 
         scheduleWake(context, prefs, periods, exams, now)
         schedulePreview(context, prefs, now)
-        scheduleDnd(context, prefs, periods, now)
+        scheduleDnd(context, prefs, periods, now, applyCurrent)
+        scheduleMute(context, prefs, periods, now, applyCurrent)
     }
 
     // ── 起床 ───────────────────────────────────────────────────────────
@@ -225,12 +224,12 @@ object AutomationScheduler {
         prefs: UiPrefs,
         periods: Map<Int, Period>,
         now: Long,
+        applyCurrent: Boolean,
     ) {
         val controller = AppGraph.dndController
         val store = AppGraph.uiPrefsStore
         if (!prefs.dndAutoEnabled || !controller.hasAccess()) {
-            // 功能关掉 / 没权限：若之前是我们开的勿扰，先还原，免得卡在勿扰
-            reconcileOwnedDnd(context, controller, store, forceRestore = true)
+            restoreOwnedDnd(controller, store)
             cancelDnd(context)
             return
         }
@@ -249,10 +248,23 @@ object AutomationScheduler {
             cache[date] = DndPlanner.windowsFor(sessions, periods)
         }
 
-        // 对账：若当前不在任何窗口内、而勿扰是我们开的 → 说明闹钟丢了（重启/省电），还原
-        val todayWindows = cache[today].orEmpty()
-        if (!DndPlanner.isInside(todayWindows, nowMin)) {
-            reconcileOwnedDnd(context, controller, store, forceRestore = false)
+        val inside = DndPlanner.isInside(cache[today].orEmpty(), nowMin)
+        val owned = runCatching { store.dndOwned() }.getOrDefault(false)
+        if (inside) {
+            // 已在窗口内：owned 为真就保持（不因 ROM 异步生效或用户手动关掉而中途弃权，
+            // 归属交到下课时由边界统一清理）；仅「刚打开开关」时立即生效并记下归属。
+            if (!owned && applyCurrent && !controller.isDndOn()) {
+                val prev = controller.currentFilter()
+                if (controller.enable()) {
+                    runCatching {
+                        store.setDndPrevFilter(prev)
+                        store.setDndOwned(true)
+                    }
+                }
+            }
+        } else {
+            // 不在任何窗口内：若勿扰还是我们开的 → 说明边界闹钟丢了（重启/省电），还原
+            restoreOwnedDnd(controller, store)
         }
 
         val next = DndPlanner.nextBoundary(now, today, { date -> cache[date].orEmpty() }, zone)
@@ -292,39 +304,106 @@ object AutomationScheduler {
         runCatching { am.cancel(pi) }
     }
 
-    /**
-     * 把「我们开的勿扰」还原。
-     *
-     * @param forceRestore 功能被关掉时强制还原；否则仅在「当前不在任何课程窗口内」时还原，
-     *   避免上课中途打开 App 把勿扰关掉。
-     */
-    private suspend fun reconcileOwnedDnd(
-        context: Context,
+    /** 把「我们开的勿扰」还原并清掉归属。只在 owned 为真时动手，绝不碰用户自己开的勿扰。 */
+    private suspend fun restoreOwnedDnd(
         controller: DndController,
         store: com.zzupocket.app.data.prefs.UiPrefsStore,
-        forceRestore: Boolean,
     ) {
         if (!runCatching { store.dndOwned() }.getOrDefault(false)) return
-        // 用户手动改过（当前不是勿扰）→ 尊重用户，清掉归属即可
-        if (!controller.isDndOn()) {
-            store.setDndOwned(false)
+        if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
+        runCatching { store.setDndOwned(false) }
+    }
+
+    // ── 静音（不振动）──────────────────────────────────────────────────
+
+    private suspend fun scheduleMute(
+        context: Context,
+        prefs: UiPrefs,
+        periods: Map<Int, Period>,
+        now: Long,
+        applyCurrent: Boolean,
+    ) {
+        val controller = AppGraph.muteController
+        val store = AppGraph.uiPrefsStore
+        if (!prefs.muteAutoEnabled || !controller.hasAccess()) {
+            restoreOwnedMute(controller, store)
+            cancelMute(context)
             return
         }
-        if (!forceRestore) {
-            val zone = ZoneId.systemDefault()
-            val now = System.currentTimeMillis()
-            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-            val nowMin = Instant.ofEpochMilli(now).atZone(zone).toLocalTime().let { it.hour * 60 + it.minute }
-            val periods = runCatching { AppGraph.scheduleRepository.periods() }
-                .getOrDefault(emptyList()).associateBy { it.indexNo }
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val nowMin = Instant.ofEpochMilli(now).atZone(zone)
+            .toLocalTime().let { it.hour * 60 + it.minute }
+
+        val cache = HashMap<LocalDate, List<DndPlanner.Window>>()
+        for (offset in 0 until 14) {
+            val date = today.plusDays(offset.toLong())
             val sessions = runCatching {
-                TodayTimetable.sessionsOn(AppGraph.scheduleRepository, AppGraph.uiPrefsStore, today)
+                TodayTimetable.sessionsOn(AppGraph.scheduleRepository, AppGraph.uiPrefsStore, date)
             }.getOrDefault(emptyList())
-            val windows = DndPlanner.windowsFor(sessions, periods)
-            if (DndPlanner.isInside(windows, nowMin)) return
+            cache[date] = DndPlanner.windowsFor(sessions, periods)
         }
-        controller.restoreTo(store.dndPrevFilter())
-        store.setDndOwned(false)
+
+        val inside = DndPlanner.isInside(cache[today].orEmpty(), nowMin)
+        val owned = runCatching { store.muteOwned() }.getOrDefault(false)
+        if (inside) {
+            if (!owned && applyCurrent && !controller.isMuted()) {
+                val prev = controller.currentMode()
+                if (controller.mute()) {
+                    runCatching {
+                        store.setMutePrevMode(prev)
+                        store.setMuteOwned(true)
+                    }
+                }
+            }
+        } else {
+            restoreOwnedMute(controller, store)
+        }
+
+        val next = DndPlanner.nextBoundary(now, today, { date -> cache[date].orEmpty() }, zone)
+            ?: run {
+                cancelMute(context)
+                return
+            }
+        armMute(context, next.date, next.atMin, next.turnOn)
+    }
+
+    private fun armMute(context: Context, date: LocalDate, atMin: Int, turnOn: Boolean) {
+        val zone = ZoneId.systemDefault()
+        val at = WakePlanner.epochOf(date, atMin, zone)
+        val intent = Intent(context, AutomationReceiver::class.java)
+            .setAction(ACTION_MUTE_FIRE)
+            .putExtra(EXTRA_TURN_ON, turnOn)
+            .putExtra(EXTRA_WINDOW_KEY, "$date|$atMin|${if (turnOn) "on" else "off"}")
+        val pi = PendingIntent.getBroadcast(
+            context, REQ_MUTE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        runCatching { am.cancel(pi) }
+        runCatching {
+            if (canExact(context)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        }.onFailure { Log.w(TAG, "设置静音边界失败", it) }
+    }
+
+    fun cancelMute(context: Context) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val intent = Intent(context, AutomationReceiver::class.java).setAction(ACTION_MUTE_FIRE)
+        val pi = PendingIntent.getBroadcast(
+            context, REQ_MUTE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        runCatching { am.cancel(pi) }
+    }
+
+    private suspend fun restoreOwnedMute(
+        controller: MuteController,
+        store: com.zzupocket.app.data.prefs.UiPrefsStore,
+    ) {
+        if (!runCatching { store.muteOwned() }.getOrDefault(false)) return
+        if (controller.isMuted()) controller.restoreTo(store.mutePrevMode())
+        runCatching { store.setMuteOwned(false) }
     }
 
     private fun canExact(context: Context): Boolean = runCatching {

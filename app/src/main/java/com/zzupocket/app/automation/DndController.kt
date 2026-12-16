@@ -40,10 +40,14 @@ class DndController(private val context: Context) {
      */
     fun enable(): Boolean {
         if (!hasAccess()) return false
+        val manager = nm ?: return false
+        // 不能在这里同步回读 isDndOn()：ROM 把过滤级别切换做成异步的（HyperOS 上实测如此），
+        // 刚调完 setInterruptionFilter 立刻读到的仍是旧值，会把「已成功打开」误判成失败，
+        // 于是 owned / prevFilter 没落盘，下课时就不会还原，勿扰一直卡着。
         return runCatching {
-            nm?.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
-            isDndOn()
-        }.getOrDefault(false)
+            manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+            true
+        }.onFailure { Log.w(TAG, "开启勿扰失败", it) }.getOrDefault(false)
     }
 
     /** 还原到指定过滤级别（通常是开勿扰前记下的那个）。 */

@@ -42,6 +42,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.automation.AutomationNotifications
 import com.zzupocket.app.automation.AutomationScheduler
 import com.zzupocket.app.automation.WakePreview
 import com.zzupocket.app.domain.UiPrefs
@@ -70,12 +71,16 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
 
     var hasNotif by remember { mutableStateOf(ClassReminderScheduler.hasNotificationPermission(context)) }
     var nextWakeText by remember { mutableStateOf<String?>(null) }
+    var wakeHealth by remember {
+        mutableStateOf(runCatching { AppGraph.automationNotifications.wakeHealth() }.getOrNull())
+    }
 
     // 每档「实际会响的时刻」：用户没设过的档位由课表推导（该时段第一节课 − 30 分钟）
     var effectiveMinutes by remember { mutableStateOf<Map<WakeTier, Int>>(emptyMap()) }
 
     fun refresh() {
         hasNotif = ClassReminderScheduler.hasNotificationPermission(context)
+        wakeHealth = runCatching { AppGraph.automationNotifications.wakeHealth() }.getOrNull()
         scope.launch {
             nextWakeText = runCatching { WakePreview.describe() }.getOrNull()
             effectiveMinutes = runCatching { WakePreview.effectiveMinutes() }.getOrDefault(emptyMap())
@@ -123,6 +128,81 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
                 "按当天该时段（上午 / 下午 / 晚上）最早一节课的节次选档，到点响铃。" +
                     "无课、假期（非教学周）不响；这是本应用的闹钟，不会写进系统时钟的闹钟列表。",
             )
+
+            wakeHealth?.let { health ->
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        ListItem(
+                            headlineContent = { Text("通知与响铃渠道") },
+                            supportingContent = {
+                                DescriptionText(
+                                    when {
+                                        !health.notificationsEnabled -> "本应用通知未开启，闹铃不会显示也不会响"
+                                        !health.channelEnabled -> "「起床闹钟」渠道被关闭，闹铃不会响"
+                                        !health.importanceHigh || !health.hasSound ->
+                                            "「起床闹钟」渠道在系统里被静音或降级，闹铃不会响"
+                                        else -> "正常"
+                                    },
+                                )
+                            },
+                            trailingContent = {
+                                if (!health.ringOk) {
+                                    TextButton(onClick = {
+                                        val intent = if (!health.notificationsEnabled) {
+                                            AppGraph.automationNotifications.appNotificationSettingsIntent()
+                                        } else {
+                                            AppGraph.automationNotifications.wakeChannelSettingsIntent()
+                                        }
+                                        runCatching { context.startActivity(intent) }.onFailure {
+                                            runCatching { context.startActivity(AppGraph.dndController.appDetailsIntent()) }
+                                        }
+                                    }) { Text("去设置") }
+                                }
+                            },
+                        )
+                        if (!health.dndAccess) {
+                            ListItem(
+                                headlineContent = { Text("勿扰穿透") },
+                                supportingContent = { DescriptionText("未授予勿扰访问权限 · 系统开勿扰时闹铃不会响") },
+                                trailingContent = {
+                                    TextButton(onClick = {
+                                        runCatching {
+                                            context.startActivity(AppGraph.dndController.accessSettingsIntent())
+                                        }.onFailure {
+                                            runCatching { context.startActivity(AppGraph.dndController.appDetailsIntent()) }
+                                        }
+                                    }) { Text("去开启") }
+                                },
+                            )
+                        }
+                        ListItem(
+                            headlineContent = { Text("试响一次") },
+                            supportingContent = { DescriptionText("用同一个通知渠道发一条测试，确认系统真的出声") },
+                            trailingContent = {
+                                TextButton(onClick = {
+                                    if (!hasNotif) {
+                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        return@TextButton
+                                    }
+                                    val ok = AppGraph.automationNotifications.notifyWakeTest()
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "已发出测试通知，听听有没有响" else "通知未发出，请检查通知权限",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }) { Text("试响") }
+                            },
+                        )
+                    }
+                }
+                if (!health.ringOk) {
+                    DescriptionText(
+                        "HyperOS 若闹铃不响：系统设置 → 通知与状态栏 → 应用通知 → ZZUPocket，" +
+                            "打开允许通知、关闭静音、允许锁屏与悬浮通知；再到「声音与振动」里把通知音调高，" +
+                            "省电策略设为无限制。",
+                    )
+                }
+            }
 
             for (part in WakeDayPart.entries) {
                 Text(

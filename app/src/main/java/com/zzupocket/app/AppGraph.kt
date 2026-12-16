@@ -243,6 +243,11 @@ object AppGraph {
         com.zzupocket.app.automation.DndController(appContext)
     }
 
+    /** 上课静音控制（只调铃声模式到静音不振动；同样需「勿扰访问权限」） */
+    val muteController: com.zzupocket.app.automation.MuteController by lazy {
+        com.zzupocket.app.automation.MuteController(appContext)
+    }
+
     val pomodoroEngine: PomodoroEngine by lazy {
         PomodoroEngine(
             context = appContext,
