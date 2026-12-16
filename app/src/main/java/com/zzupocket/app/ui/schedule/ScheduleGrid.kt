@@ -716,7 +716,17 @@ private fun BoxScope.ExamBody(
     }
 }
 
-/** 课名 + 地点：都按课程块的口径（字号自适应、可折多行；高度够就整段展示）。 */
+/**
+ * 课名 + 地点。超出边界时的退让顺序：
+ * 1. 先各缩小一级课名字号、地点字号；
+ * 2. 仍放不下 → 折叠课名最后一行（保留前缀）；
+ * 3. 再放不下 → 地点从左侧折叠（保留尾部）；
+ * 4. 仍不够 → 继续折叠课名，直到整体放得下。
+ *
+ * 高度不再用「行数 × 理论行高」估算，而是用 TextMeasurer 测出与 Text 完全同款
+ * TextStyle 的真实排版高度（含字体上下 padding / 字距），并传入已扣除顶部角标
+ * 预留空白后的可用高度，避免最后一行被底部裁掉。
+ */
 @Composable
 private fun ExamCenter(
     session: Session,
@@ -730,53 +740,105 @@ private fun ExamCenter(
     availableHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
-    // 用 Compose 自己的排版器实测行数/宽度，不再靠 em 估算：
-    // 估算偏差会让「…」或末尾字被 Clip 吃掉（实测出现过只剩「计1机」的情况）。
     val measurer = rememberTextMeasurer()
-    val widthPx = with(LocalDensity.current) { contentWidth.roundToPx() }.coerceAtLeast(1)
+    val density = LocalDensity.current
+    val widthPx = with(density) { contentWidth.roundToPx() }.coerceAtLeast(1)
     val constraints = Constraints(maxWidth = widthPx)
-    fun styleOf(fontSp: Float, bold: Boolean) = TextStyle(
+    fun styleFor(fontSp: Float, bold: Boolean, nameStyle: Boolean) = TextStyle(
         fontSize = fontSp.sp,
+        lineHeight = (fontSp + if (nameStyle) 2f else 1.5f).sp,
         fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal,
+        letterSpacing = 0.sp,
     )
-    fun linesOf(text: String, fontSp: Float, bold: Boolean): Int =
+    fun measureOf(text: String, style: TextStyle, maxLines: Int = Int.MAX_VALUE) =
         measurer.measure(
             text = AnnotatedString(text),
-            style = styleOf(fontSp, bold),
+            style = style,
             overflow = TextOverflow.Clip,
             softWrap = true,
-            maxLines = Int.MAX_VALUE,
+            maxLines = maxLines,
             constraints = constraints,
-        ).lineCount
-    fun fitTailMeasured(text: String, fontSp: Float, maxLines: Int, bold: Boolean): String {
+        )
+    fun linesOf(text: String, style: TextStyle): Int = measureOf(text, style).lineCount
+    fun heightOf(text: String, style: TextStyle, maxLines: Int = Int.MAX_VALUE): Dp =
+        with(density) { measureOf(text, style, maxLines).size.height.toDp() }
+    fun fitTailMeasured(text: String, style: TextStyle, maxLines: Int): String {
         if (maxLines <= 0) return ""
-        if (linesOf(text, fontSp, bold) <= maxLines) return text
+        if (linesOf(text, style) <= maxLines) return text
         for (start in 1 until text.length) {
             val candidate = "…" + text.substring(start)
-            if (linesOf(candidate, fontSp, bold) <= maxLines) return candidate
+            if (linesOf(candidate, style) <= maxLines) return candidate
         }
         return "…"
     }
 
-    val maxNameLines = (availableHeight / nameLine).toInt().coerceAtLeast(1)
-    val nameNeedLines = linesOf(session.courseName, nameBase, bold = true)
-    val nameLines = nameNeedLines.coerceAtMost(maxNameLines)
-    val nameText = if (nameNeedLines > nameLines) {
-        fitTailMeasured(session.courseName, nameBase, nameLines, bold = true)
+    val hasPlace = placeRaw.isNotBlank()
+    val placeFontBase = if (hasPlace) {
+        (smallBase + ScheduleText.fontAdjust(placeRaw)).coerceAtLeast(smallBase - 1)
     } else {
-        session.courseName
+        smallBase
+    }
+    val nameShrunk = (nameBase - 1f).coerceAtLeast(6f)
+    val placeShrunk = (placeFontBase - 1f).coerceAtLeast(6f)
+
+    // 第 1 步：原字号 → 课名小一级 → 地点再小一级，任一档完整放下就停止退让
+    var nameFont = nameShrunk
+    var placeFont = placeShrunk
+    var fullFits = false
+    val candidates = listOf(
+        nameBase to placeFontBase,
+        nameShrunk to placeFontBase,
+        nameShrunk to placeShrunk,
+    )
+    for ((nf, pf) in candidates) {
+        val nStyle = styleFor(nf, bold = true, nameStyle = true)
+        val pStyle = styleFor(pf, bold = false, nameStyle = false)
+        val nameH = heightOf(session.courseName, nStyle)
+        val placeH = if (hasPlace) heightOf(placeRaw, pStyle) else 0.dp
+        if (nameH + placeH <= availableHeight) {
+            nameFont = nf
+            placeFont = pf
+            fullFits = true
+            break
+        }
     }
 
-    val remainingForPlace = (availableHeight - nameLine * nameLines).coerceAtLeast(0.dp)
-    val maxPlaceLines = (remainingForPlace / smallLine).toInt().coerceIn(0, 8)
+    val nameStyle = styleFor(nameFont, bold = true, nameStyle = true)
+    val placeStyle = styleFor(placeFont, bold = false, nameStyle = false)
+    var nameLines: Int
+    var nameFolded = false
     var placeText = ""
     var placeLines = 0
-    var placeFont = smallBase
-    if (placeRaw.isNotBlank() && maxPlaceLines >= 1) {
-        placeFont = (smallBase + ScheduleText.fontAdjust(placeRaw)).coerceAtLeast(smallBase - 1)
-        val fitted = fitTailMeasured(placeRaw, placeFont, maxPlaceLines, bold = false)
-        placeText = fitted
-        placeLines = linesOf(fitted, placeFont, bold = false).coerceIn(1, maxPlaceLines)
+
+    if (fullFits) {
+        nameLines = linesOf(session.courseName, nameStyle)
+        if (hasPlace) {
+            placeText = placeRaw
+            placeLines = linesOf(placeRaw, placeStyle)
+        }
+    } else {
+        // 第 2 步：折叠课名最后一行
+        val fullNameLines = linesOf(session.courseName, nameStyle)
+        val placeOneLineH = if (hasPlace) heightOf(placeRaw, placeStyle, maxLines = 1) else 0.dp
+        var allowedName = (fullNameLines - 1).coerceAtLeast(1)
+        // 第 4 步：若剩余高度连一行地点都不够，继续折叠课名
+        while (allowedName > 1) {
+            val nameH = heightOf(session.courseName, nameStyle, maxLines = allowedName)
+            if (availableHeight - nameH >= placeOneLineH) break
+            allowedName--
+        }
+        nameLines = allowedName
+        nameFolded = fullNameLines > allowedName
+        // 第 3 步：地点放进课名用剩的高度；放不下就左侧折叠保留尾部
+        if (hasPlace && placeOneLineH > 0.dp) {
+            val nameH = heightOf(session.courseName, nameStyle, maxLines = allowedName)
+            val remain = (availableHeight - nameH).coerceAtLeast(0.dp)
+            val placeRows = (remain / placeOneLineH).toInt().coerceAtLeast(0)
+            if (placeRows >= 1) {
+                placeText = fitTailMeasured(placeRaw, placeStyle, placeRows)
+                placeLines = linesOf(placeText, placeStyle).coerceIn(1, placeRows)
+            }
+        }
     }
 
     Column(
@@ -785,20 +847,17 @@ private fun ExamCenter(
         modifier = modifier.fillMaxWidth(),
     ) {
         Text(
-            text = nameText,
-            fontSize = nameBase.sp,
-            lineHeight = (nameBase + 2f).sp,
+            text = session.courseName,
+            style = nameStyle,
             color = fg,
             maxLines = nameLines,
-            overflow = TextOverflow.Clip,
+            overflow = if (nameFolded) TextOverflow.Ellipsis else TextOverflow.Clip,
             textAlign = TextAlign.Center,
-            fontWeight = FontWeight.Medium,
         )
         if (placeLines >= 1 && placeText.isNotBlank()) {
             Text(
                 text = placeText,
-                fontSize = placeFont.sp,
-                lineHeight = (placeFont + 1.5f).sp,
+                style = placeStyle,
                 color = fg.copy(alpha = 0.85f),
                 maxLines = placeLines,
                 overflow = TextOverflow.Clip,
