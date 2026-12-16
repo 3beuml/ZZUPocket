@@ -10,7 +10,7 @@
 [![Release](https://img.shields.io/github/v/release/3beuml/ZZUPocket?style=flat&label=release)](../../releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#下载安装)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-758-brightgreen?style=flat)](#构建)
+[![Tests](https://img.shields.io/badge/unit%20tests-893-brightgreen?style=flat)](#构建)
 
 **[下载 APK](../../releases/latest)** · [功能](#功能特性) · [隐私](#隐私与边界) · [反馈](../../issues)
 
