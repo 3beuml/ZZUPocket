@@ -9,10 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.util.Log
+
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.MainActivity
 import com.zzupocket.app.R
 
@@ -60,11 +61,11 @@ class ClassReminderNotifications(private val context: Context) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            Log.w(TAG, "通知未发出：无 POST_NOTIFICATIONS 权限 · $nowMillis")
+            AppLog.w(TAG, "通知未发出：无 POST_NOTIFICATIONS 权限 · $nowMillis")
             return false
         }
         if (!manager.areNotificationsEnabled()) {
-            Log.w(TAG, "通知未发出：全局通知权限关闭 · $nowMillis")
+            AppLog.w(TAG, "通知未发出：全局通知权限关闭 · $nowMillis")
             return false
         }
         val isExam = plan.kind == ReminderKind.EXAM
@@ -74,7 +75,7 @@ class ClassReminderNotifications(private val context: Context) {
         val channel = context.getSystemService(NotificationManager::class.java)
             ?.getNotificationChannel(channelId)
         if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
-            Log.w(TAG, "通知未发出：提醒渠道被关闭（$channelId） · $nowMillis")
+            AppLog.w(TAG, "通知未发出：提醒渠道被关闭（$channelId） · $nowMillis")
             return false
         }
 
@@ -110,7 +111,7 @@ class ClassReminderNotifications(private val context: Context) {
             manager.notify(notifId, notification)
             true
         }.getOrElse {
-            Log.w(TAG, "通知未发出：notify 抛异常 · $nowMillis", it)
+            AppLog.w(TAG, "通知未发出：notify 抛异常 · $nowMillis", it)
             false
         }
     }
@@ -122,7 +123,7 @@ class ClassReminderNotifications(private val context: Context) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            Log.w(TAG, "通知未发出：无 POST_NOTIFICATIONS 权限")
+            AppLog.w(TAG, "通知未发出：无 POST_NOTIFICATIONS 权限")
             return
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)

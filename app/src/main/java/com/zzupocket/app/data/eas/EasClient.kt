@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.eas
 
-import android.util.Log
+
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.data.auth.NoxGatewayClient
@@ -320,7 +321,7 @@ class EasClient(
             val all = data.flatMap { it.schedules }
             val states = all.groupingBy { it.state ?: "null" }.eachCount()
             val types = all.groupingBy { it.lessonType ?: "null" }.eachCount()
-            Log.i(
+            AppLog.i(
                 TAG_SCHEDULE,
                 "课表原始：${data.size} 门课 / ${all.size} 条记录 → 入库 $kept 条" +
                     "（其中无周网格、只有日期 $noGridKept 条），丢弃 $dropped 条；" +
@@ -389,7 +390,7 @@ class EasClient(
         if (url != null && url.host.endsWith(NoxGatewayClient.HOST)) {
             val portalUrl = NoxGatewayClient.portalUrlOf(location)
             if (allowAutoAuth && portalUrl != null && gateway?.restoreTrust(portalUrl) == true) {
-                Log.i(TAG_AUTH, "网关自动认证成功，重试原请求：$path")
+                AppLog.i(TAG_AUTH, "网关自动认证成功，重试原请求：$path")
                 return
             }
             throw AppError.ZeroTrustAuthRequired(
@@ -404,7 +405,7 @@ class EasClient(
             )
         }
         val short = url?.let { u -> "${u.host}${u.encodedPath}" } ?: location?.take(120)
-        Log.w(TAG_AUTH, "教务重定向：HTTP $code $path → Location=$short")
+        AppLog.w(TAG_AUTH, "教务重定向：HTTP $code $path → Location=$short")
         // 教务跳登录页是最高频的「功能突然不可用」原因，落盘后用户导出即可确认
         com.zzupocket.app.core.log.RollingLog.event(TAG_AUTH, "教务重定向：HTTP $code $path")
     }
@@ -432,7 +433,7 @@ class EasClient(
         response.use {
             val text = it.body?.string().orEmpty()
             authRejectOf(it.code, "教室占用")?.let { err ->
-                Log.w(TAG_AUTH, "教务拒绝：HTTP ${it.code} /room/place/rooms（响应体 ${text.length} 字节）")
+                AppLog.w(TAG_AUTH, "教务拒绝：HTTP ${it.code} /room/place/rooms（响应体 ${text.length} 字节）")
                 throw rejectExplained(it.code, "教室占用", userToken, err)
             }
             if (!it.isSuccessful) {
@@ -474,7 +475,7 @@ class EasClient(
                 .groupingBy { it }.eachCount()
                 .entries.sortedByDescending { it.value }
                 .joinToString(" ") { "${it.key}=${it.value}" }
-            Log.i(
+            AppLog.i(
                 TAG_OCCUPANCY,
                 "教室占用：${rooms.size} 间教室 / ${rows.size} 条记录；activityType: $types",
             )
@@ -551,7 +552,7 @@ class EasClient(
             // 教务网关拒绝时响应体是**空的**（实测：不带鉴权/裸令牌/Bearer/cookie/X-Id-Token
             // 五种写法一律 401 + content-length 0），所以这里只留状态码与路径供 logcat 取证。
             authRejectOf(it.code, what)?.let { err ->
-                Log.w(TAG_AUTH, "教务拒绝：HTTP ${it.code} ${url.substringAfter("zzu.edu.cn", url)}（响应体 ${text.length} 字节）")
+                AppLog.w(TAG_AUTH, "教务拒绝：HTTP ${it.code} ${url.substringAfter("zzu.edu.cn", url)}（响应体 ${text.length} 字节）")
                 throw rejectExplained(it.code, what, userToken, err)
             }
             if (!it.isSuccessful) {

@@ -3,7 +3,8 @@ package com.zzupocket.app.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
                     else -> ClassReminderScheduler.reschedule(appContext)
                 }
             } catch (t: Throwable) {
-                Log.w(TAG, "处理课程提醒广播失败: $action", t)
+                AppLog.w(TAG, "处理课程提醒广播失败: $action", t)
             } finally {
                 pending.finish()
             }
@@ -58,7 +59,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
         // 迟到容忍分钟数可在设置页调（默认 5），偏保守的同学可以调大到 30。
         val lateLimitMs = prefs.classReminderLateMinutes * 60_000L
         if (now > startAt + lateLimitMs) {
-            Log.i(
+            AppLog.i(
                 TAG,
                 "丢弃过期提醒：late=${(now - startAt) / 60_000L}min > limit=${prefs.classReminderLateMinutes}min, key=$key",
             )
@@ -85,7 +86,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
                 // 只有真的发出去了才写去重键：发不出去时写键会让这节永远不再提醒
                 store.setClassReminderLastKey(key)
             } else {
-                Log.w(TAG, "通知发送失败，不写去重键，保留下次再提醒的机会: $key")
+                AppLog.w(TAG, "通知发送失败，不写去重键，保留下次再提醒的机会: $key")
                 // 不链式重排：此刻重排会算出同一节（它还没开始），arm 立即触发 → 快速重试死循环。
                 // 留给下一次 onResume / 课表同步 / 系统事件再排；权限开通后 onResume 即可补上。
                 return

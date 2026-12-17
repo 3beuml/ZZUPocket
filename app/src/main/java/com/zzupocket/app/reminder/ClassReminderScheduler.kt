@@ -10,8 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.Log
+
 import androidx.core.content.ContextCompat
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.TodayTimetable
 import com.zzupocket.app.ui.today.TodayTimeline
@@ -81,13 +82,13 @@ object ClassReminderScheduler {
                 rescheduleMutex.withLock {
                     val uptime = SystemClock.elapsedRealtime()
                     if (uptime - lastRescheduleUptime < DEDUP_MS) {
-                        Log.d(TAG, "重排去重：${uptime - lastRescheduleUptime}ms 内已重排，跳过")
+                        AppLog.d(TAG, "重排去重：${uptime - lastRescheduleUptime}ms 内已重排，跳过")
                         return@withLock
                     }
                     lastRescheduleUptime = uptime
                     doReschedule(context.applicationContext)
                 }
-            }.onFailure { Log.w(TAG, "重排课程提醒失败", it) }
+            }.onFailure { AppLog.w(TAG, "重排课程提醒失败", it) }
         }
     }
 
@@ -187,7 +188,7 @@ object ClassReminderScheduler {
                 // 没有精确闹钟权限：仍能提醒，但 Doze/省电下系统可能延后几分钟
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
             }
-        }.onFailure { Log.w(TAG, "设置课程提醒闹钟失败", it) }
+        }.onFailure { AppLog.w(TAG, "设置课程提醒闹钟失败", it) }
     }
 
     fun cancel(context: Context) {
