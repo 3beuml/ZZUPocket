@@ -7,8 +7,9 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+
 import android.widget.RemoteViews
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.MainActivity
 import com.zzupocket.app.R
 import com.zzupocket.app.domain.UiPrefs
@@ -56,7 +57,7 @@ object Widgets {
 
             if (nextIds.isNotEmpty() || todayIds.isNotEmpty()) {
                 val schedule = runCatching { WidgetData.loadSchedule() }.getOrElse {
-                    Log.w(TAG, "读取课表失败，本轮不刷新课表组件", it)
+                    AppLog.w(TAG, "读取课表失败，本轮不刷新课表组件", it)
                     null
                 }
                 if (schedule != null) {
@@ -73,13 +74,13 @@ object Widgets {
             if (weekIds.isNotEmpty()) {
                 runCatching { WidgetData.loadWeekSchedule() }
                     .onSuccess { WeekClassesWidget.render(appContext, mgr, weekIds, it, prefs) }
-                    .onFailure { Log.w(TAG, "读取周课表失败，本轮不刷新该组件", it) }
+                    .onFailure { AppLog.w(TAG, "读取周课表失败，本轮不刷新该组件", it) }
             }
 
             if (balanceIds.isNotEmpty()) {
                 runCatching { WidgetData.loadBalance(prefs) }
                     .onSuccess { EnergyCardWidget.render(appContext, mgr, balanceIds, it, prefs) }
-                    .onFailure { Log.w(TAG, "读取电量/余额失败，本轮不刷新该组件", it) }
+                    .onFailure { AppLog.w(TAG, "读取电量/余额失败，本轮不刷新该组件", it) }
             }
         }
     }
@@ -333,7 +334,7 @@ object Widgets {
             val w = s.width.toInt()
             val h = (s.height.toInt() - HEIGHT_OVERREPORT_DP).coerceAtLeast(1)
             if (w > 0 && h > 0) {
-                Log.i(
+                AppLog.i(
                     TAG,
                     "组件 id=$appWidgetId 画布(SIZES−$HEIGHT_OVERREPORT_DP) ${w}x${h}dp（SIZES 原值 ${s.width}x${s.height}，共 ${sizes.size} 项）",
                 )
@@ -344,7 +345,7 @@ object Widgets {
         val w = o?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0
         val rawH = o?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0
         val h = if (rawH > 0) (rawH - HEIGHT_OVERREPORT_DP).coerceAtLeast(1) else 0
-        Log.i(
+        AppLog.i(
             TAG,
             "组件 id=$appWidgetId 画布(MIN/MAX−$HEIGHT_OVERREPORT_DP) ${w}x${h}dp（options 报的是 ${w}x$rawH；SIZES 未提供）",
         )
@@ -414,7 +415,7 @@ object Widgets {
         if (triggerAt <= System.currentTimeMillis() + 5_000L) return
         runCatching {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-        }.onFailure { Log.w(TAG, "定课程边界闹钟失败", it) }
+        }.onFailure { AppLog.w(TAG, "定课程边界闹钟失败", it) }
     }
 
     private fun cancelBoundary(context: Context) {
@@ -463,7 +464,7 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
             try {
                 Widgets.refreshAll(context)
             } catch (t: Throwable) {
-                Log.w("WidgetRefreshReceiver", "闹钟刷新组件失败", t)
+                AppLog.w("WidgetRefreshReceiver", "闹钟刷新组件失败", t)
             } finally {
                 pending.finish()
             }

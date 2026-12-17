@@ -12,8 +12,9 @@ import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Reminders
-import android.util.Log
+
 import androidx.core.content.ContextCompat
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.domain.CALENDAR_CAMPUS_ZONE_ID
 import com.zzupocket.app.domain.CalendarEvent
 import java.io.IOException
@@ -88,7 +89,7 @@ class CalendarSyncRepository(
         if (!hasCalendarPermissions(context)) return@runCatching emptyList()
         queryWritableCalendars()
     }.getOrElse { cause ->
-        Log.w(TAG, "查询可写日历失败", cause)
+        AppLog.w(TAG, "查询可写日历失败", cause)
         emptyList()
     }
 
@@ -97,7 +98,7 @@ class CalendarSyncRepository(
         if (!hasCalendarPermissions(context)) return@runCatching null
         readSyncedStatus(semesterId)
     }.getOrElse { cause ->
-        Log.w(TAG, "查询同步状态失败 semester=$semesterId", cause)
+        AppLog.w(TAG, "查询同步状态失败 semester=$semesterId", cause)
         null
     }
 
@@ -116,7 +117,7 @@ class CalendarSyncRepository(
         deleteSemesterEvents(semesterId)
         insertEvents(calendarId, semesterId, events, reminderMinutes)
     }.getOrElse { cause ->
-        Log.e(TAG, "同步课程到日历失败 semester=$semesterId", cause)
+        AppLog.e(TAG, "同步课程到日历失败 semester=$semesterId", cause)
         throw CalendarSyncException(cause)
     }
 
@@ -126,7 +127,7 @@ class CalendarSyncRepository(
         deleteEmptyLocalCalendar()
         deleted
     }.getOrElse { cause ->
-        Log.e(TAG, "移除已导入日程失败 semester=$semesterId", cause)
+        AppLog.e(TAG, "移除已导入日程失败 semester=$semesterId", cause)
         throw CalendarSyncException(cause)
     }
 
@@ -164,7 +165,7 @@ class CalendarSyncRepository(
         }
         ContentUris.parseId(inserted)
     }.getOrElse { cause ->
-        Log.e(TAG, "创建本地日历失败", cause)
+        AppLog.e(TAG, "创建本地日历失败", cause)
         throw CalendarSyncException(cause)
     }
 

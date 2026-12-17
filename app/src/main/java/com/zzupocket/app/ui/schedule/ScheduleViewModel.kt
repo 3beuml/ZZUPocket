@@ -2,6 +2,7 @@ package com.zzupocket.app.ui.schedule
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.Enrollment
@@ -43,7 +44,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import android.util.Log
+
 import com.zzupocket.app.ui.widget.Widgets
 import java.time.LocalDate
 import com.zzupocket.app.core.GMS_COOKIE_URL
@@ -837,7 +838,7 @@ cacheNoticeNeedsLogin = expired,
         val loaded = runCatching {
             if (force) examRepository.refresh(force = true) else examRepository.cachedExams()
         }.getOrElse { cause ->
-            Log.w("ScheduleVM", "读取考试安排失败（不影响课表）", cause)
+            AppLog.w("ScheduleVM", "读取考试安排失败（不影响课表）", cause)
             // 考试数据 404/字段变更这类问题，用户只看到「暂无考试」，落盘才能定位
             com.zzupocket.app.core.log.RollingLog.event(
                 "ScheduleVM",
@@ -949,7 +950,7 @@ cacheNoticeNeedsLogin = expired,
                 // （小组件失败无声，开屏兜底仍在）
                 AppGraph.appContextOrNull()?.let { ctx ->
                     runCatching { Widgets.refreshAll(ctx) }
-                        .onFailure { Log.w("ScheduleViewModel", "课表变化后刷新小组件失败", it) }
+                        .onFailure { AppLog.w("ScheduleViewModel", "课表变化后刷新小组件失败", it) }
                 }
             }
             // 后台同步完课表：重排课程提醒（无网络，只读刚落库的数据）
@@ -1179,7 +1180,7 @@ cacheNoticeNeedsLogin = expired,
             // 所以在保存点主动推一遍（无感，失败无声，开屏兜底仍在）。
             AppGraph.appContextOrNull()?.let { ctx ->
                 runCatching { Widgets.refreshAll(ctx) }
-                    .onFailure { Log.w("ScheduleViewModel", "补录后刷新小组件失败", it) }
+                    .onFailure { AppLog.w("ScheduleViewModel", "补录后刷新小组件失败", it) }
             }
             _state.update {
                 it.copy(planNotice = "已保存到课表 · 「首页」与桌面小组件已同步")
@@ -1199,7 +1200,7 @@ cacheNoticeNeedsLogin = expired,
             if (removed) {
                 AppGraph.appContextOrNull()?.let { ctx ->
                     runCatching { Widgets.refreshAll(ctx) }
-                        .onFailure { Log.w("ScheduleViewModel", "删除补录后刷新小组件失败", it) }
+                        .onFailure { AppLog.w("ScheduleViewModel", "删除补录后刷新小组件失败", it) }
                 }
                 _state.update {
                     it.copy(planNotice = "已从课表移除 · 桌面小组件已同步")
@@ -1709,7 +1710,7 @@ cacheNoticeNeedsLogin = expired,
         // 读的数据链路本身经 sessionsOn → withOverrides 是通的，缺的只是这一步刷新。
         AppGraph.appContextOrNull()?.let { ctx ->
             runCatching { Widgets.refreshAll(ctx) }
-                .onFailure { Log.w("ScheduleViewModel", "编辑显示后刷新小组件失败", it) }
+                .onFailure { AppLog.w("ScheduleViewModel", "编辑显示后刷新小组件失败", it) }
         }
     }
 

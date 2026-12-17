@@ -5,9 +5,10 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.os.Bundle
-import android.util.Log
+
 import android.view.View
 import android.widget.RemoteViews
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.R
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.nav.AppRoutes
@@ -85,7 +86,7 @@ class NextClassWidget : AppWidgetProvider() {
                 Widgets.scheduleNextBoundary(ctx, schedule.nextBoundaryMillis)
             } catch (t: Throwable) {
                 // 组件刷新失败不该让用户看到崩溃，桌面保持上一次的内容即可
-                Log.w(TAG, "刷新「下一节课」失败", t)
+                AppLog.w(TAG, "刷新「下一节课」失败", t)
             } finally {
                 pending.finish()
             }
@@ -106,7 +107,7 @@ class NextClassWidget : AppWidgetProvider() {
             tier: String,
             pair: Pair<WidgetSchedule.NextClassPreviewStyle, WidgetSchedule.NextClassPreviewStyle>,
         ) {
-            Log.i(
+            AppLog.i(
                 TAG,
                 "2×2判档 画布=$heightDp chrome=$chrome 判档可用=$availTier 字号档=$tier " +
                     "nat1=$nat1 nat2=$nat2 → (行1=${pair.first}/行2=${pair.second})",

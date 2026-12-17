@@ -4,7 +4,8 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.TodayTimetable
 import com.zzupocket.app.domain.Exam
@@ -87,7 +88,7 @@ object AutomationScheduler {
         CoroutineScope(Dispatchers.Default + SupervisorJob()).launch {
             runCatching {
                 mutex.withLock { doReschedule(context.applicationContext, applyCurrent = false) }
-            }.onFailure { Log.w(TAG, "重排自动化失败", it) }
+            }.onFailure { AppLog.w(TAG, "重排自动化失败", it) }
         }
     }
 
@@ -184,7 +185,7 @@ object AutomationScheduler {
         // setAlarmClock 不需要 SCHEDULE_EXACT_ALARM，Doze 也生效，且状态栏显示闹钟图标
         runCatching {
             am.setAlarmClock(AlarmManager.AlarmClockInfo(plan.wakeAt, showIntent), operation)
-        }.onFailure { Log.w(TAG, "设置${part.label}起床闹钟失败", it) }
+        }.onFailure { AppLog.w(TAG, "设置${part.label}起床闹钟失败", it) }
     }
 
     fun cancelWake(context: Context, part: WakeDayPart) {
@@ -209,7 +210,7 @@ object AutomationScheduler {
         runCatching {
             if (canExact(context)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
-        }.onFailure { Log.w(TAG, "设置明日预告失败", it) }
+        }.onFailure { AppLog.w(TAG, "设置明日预告失败", it) }
     }
 
     fun cancelPreview(context: Context) {
@@ -291,7 +292,7 @@ object AutomationScheduler {
         runCatching {
             if (canExact(context)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-        }.onFailure { Log.w(TAG, "设置免打扰边界失败", it) }
+        }.onFailure { AppLog.w(TAG, "设置免打扰边界失败", it) }
     }
 
     fun cancelDnd(context: Context) {
@@ -384,7 +385,7 @@ object AutomationScheduler {
         runCatching {
             if (canExact(context)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-        }.onFailure { Log.w(TAG, "设置静音边界失败", it) }
+        }.onFailure { AppLog.w(TAG, "设置静音边界失败", it) }
     }
 
     fun cancelMute(context: Context) {

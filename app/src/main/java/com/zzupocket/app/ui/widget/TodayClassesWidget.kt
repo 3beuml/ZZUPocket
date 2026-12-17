@@ -4,9 +4,10 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.os.Bundle
-import android.util.Log
+
 import android.view.View
 import android.widget.RemoteViews
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.R
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.nav.AppRoutes
@@ -76,7 +77,7 @@ class TodayClassesWidget : AppWidgetProvider() {
                 render(ctx, mgr, ids, schedule, WidgetData.prefs())
                 Widgets.scheduleNextBoundary(ctx, schedule.nextBoundaryMillis)
             } catch (t: Throwable) {
-                Log.w(TAG, "刷新「今明课表」失败", t)
+                AppLog.w(TAG, "刷新「今明课表」失败", t)
             } finally {
                 pending.finish()
             }
