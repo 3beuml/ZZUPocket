@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -98,6 +99,73 @@ class AutomationNotifications(private val context: Context) {
             .getOrDefault(false)
     }
 
+    /**
+     * 起床闹铃的「实际能不能响」体检。
+     *
+     * HyperOS 等系统可能把应用通知或这个渠道静音/降级，应用无法绕过，只能检测出来
+     * 引导用户去系统设置里改；这里把要查的几项一次收齐给设置页展示。
+     */
+    data class WakeHealth(
+        val notificationsEnabled: Boolean,
+        val channelEnabled: Boolean,
+        val importanceHigh: Boolean,
+        val hasSound: Boolean,
+        val bypassDnd: Boolean,
+        val dndAccess: Boolean,
+    ) {
+        /** 应用通知开着、渠道没被静音、重要性仍是 HIGH、有铃声 → 正常响铃链路完整 */
+        val ringOk: Boolean
+            get() = notificationsEnabled && channelEnabled && importanceHigh && hasSound
+    }
+
+    fun wakeHealth(): WakeHealth {
+        ensureChannels()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = runCatching { manager?.getNotificationChannel(WAKE_CHANNEL_ID) }.getOrNull()
+        val importance = channel?.importance ?: NotificationManager.IMPORTANCE_NONE
+        return WakeHealth(
+            notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled(),
+            channelEnabled = importance != NotificationManager.IMPORTANCE_NONE,
+            importanceHigh = importance >= NotificationManager.IMPORTANCE_HIGH,
+            hasSound = channel?.sound != null,
+            bypassDnd = runCatching { channel?.canBypassDnd() == true }.getOrDefault(false),
+            dndAccess = runCatching { manager?.isNotificationPolicyAccessGranted == true }.getOrDefault(false),
+        )
+    }
+
+    /** 直达本应用「起床闹钟」渠道的通知设置（让用户把静音关掉、重要性调回来）。 */
+    fun wakeChannelSettingsIntent(): Intent =
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, WAKE_CHANNEL_ID)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** 直达本应用的通知总开关页。 */
+    fun appNotificationSettingsIntent(): Intent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** 试响一次：同渠道发一条测试通知，让用户自己确认系统是否真的出声。 */
+    @SuppressLint("MissingPermission")
+    fun notifyWakeTest(): Boolean {
+        ensureChannels()
+        if (!canNotify()) return false
+        val n = NotificationCompat.Builder(context, WAKE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_class)
+            .setContentTitle("闹铃测试")
+            .setContentText("看到并听到这条通知，说明闹铃渠道正常")
+            .setContentIntent(openAppIntent())
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+            .build()
+        return runCatching { NotificationManagerCompat.from(context).notify(WAKE_TEST_NOTIF_ID, n); true }
+            .getOrDefault(false)
+    }
+
     private fun canNotify(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -123,5 +191,6 @@ class AutomationNotifications(private val context: Context) {
         const val PREVIEW_CHANNEL_ID = "tomorrow_preview"
         const val WAKE_NOTIF_ID = 2201
         const val PREVIEW_NOTIF_ID = 2202
+        const val WAKE_TEST_NOTIF_ID = 2203
     }
 }

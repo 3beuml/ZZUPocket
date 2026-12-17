@@ -35,6 +35,7 @@ class AutomationReceiver : BroadcastReceiver() {
                     AutomationScheduler.ACTION_WAKE_FIRE -> fireWake(appContext, intent)
                     AutomationScheduler.ACTION_PREVIEW_FIRE -> firePreview(appContext)
                     AutomationScheduler.ACTION_DND_FIRE -> fireDnd(appContext, intent)
+                    AutomationScheduler.ACTION_MUTE_FIRE -> fireMute(appContext, intent)
                     else -> AutomationScheduler.reschedule(appContext)
                 }
             } catch (t: Throwable) {
@@ -123,17 +124,18 @@ class AutomationReceiver : BroadcastReceiver() {
         val controller = AppGraph.dndController
         val store = AppGraph.uiPrefsStore
         if (!prefs.dndAutoEnabled || !controller.hasAccess()) {
-            if (runCatching { store.dndOwned() }.getOrDefault(false) && controller.isDndOn()) {
-                controller.restoreTo(store.dndPrevFilter())
+            if (runCatching { store.dndOwned() }.getOrDefault(false)) {
+                if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
+                runCatching { store.setDndOwned(false) }
             }
-            runCatching { store.setDndOwned(false) }
             AutomationScheduler.reschedule(context)
             return
         }
         val turnOn = intent.getBooleanExtra(AutomationScheduler.EXTRA_TURN_ON, false)
         if (turnOn) {
-            // 只有当前不在勿扰时我们才「接管」；已经在勿扰（用户自己开的）就不据为己有，
-            // 这样下课时不会把用户手动开的勿扰关掉。
+            // 已经在勿扰时不要抹掉已有的 owned：如果之前就是我们开的（例如上次下课边界
+            // 丢了/ROM 延迟），保持归属，下课时仍会还原；只有本来就不是我们开的（用户/系统
+            // 自己开的）才保持 owned=false，不据为己有。
             if (!controller.isDndOn()) {
                 val prev = controller.currentFilter()
                 if (controller.enable()) {
@@ -142,14 +144,44 @@ class AutomationReceiver : BroadcastReceiver() {
                         store.setDndOwned(true)
                     }
                 }
-            } else {
-                runCatching { store.setDndOwned(false) }
             }
         } else {
             // 下课边界：若仍是我们开的勿扰 → 还原；若已被用户改过 → 尊重用户，不还原
             if (runCatching { store.dndOwned() }.getOrDefault(false)) {
                 if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
                 runCatching { store.setDndOwned(false) }
+            }
+        }
+        AutomationScheduler.reschedule(context)
+    }
+
+    private suspend fun fireMute(context: Context, intent: Intent) {
+        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        val controller = AppGraph.muteController
+        val store = AppGraph.uiPrefsStore
+        if (!prefs.muteAutoEnabled || !controller.hasAccess()) {
+            if (runCatching { store.muteOwned() }.getOrDefault(false)) {
+                if (controller.isMuted()) controller.restoreTo(store.mutePrevMode())
+                runCatching { store.setMuteOwned(false) }
+            }
+            AutomationScheduler.reschedule(context)
+            return
+        }
+        val turnOn = intent.getBooleanExtra(AutomationScheduler.EXTRA_TURN_ON, false)
+        if (turnOn) {
+            if (!controller.isMuted()) {
+                val prev = controller.currentMode()
+                if (controller.mute()) {
+                    runCatching {
+                        store.setMutePrevMode(prev)
+                        store.setMuteOwned(true)
+                    }
+                }
+            }
+        } else {
+            if (runCatching { store.muteOwned() }.getOrDefault(false)) {
+                if (controller.isMuted()) controller.restoreTo(store.mutePrevMode())
+                runCatching { store.setMuteOwned(false) }
             }
         }
         AutomationScheduler.reschedule(context)

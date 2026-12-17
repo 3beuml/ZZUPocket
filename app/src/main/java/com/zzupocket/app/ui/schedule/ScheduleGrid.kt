@@ -1,5 +1,7 @@
 package com.zzupocket.app.ui.schedule
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -84,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -91,9 +95,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,6 +155,10 @@ internal fun ScheduleGrid(
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
     /** 点考试块 → 打开考试详情（考试块按真实时刻绝对定位，见 DayColumn） */
     onClickExam: (Session) -> Unit = {},
+    /** 要闪烁高亮的考试 key（从考试列表点某一项后回到课表） */
+    flashExamKey: String? = null,
+    /** 每次触发递增，同一个考试连点也能重新闪 */
+    flashToken: Int = 0,
 ) {
     val days = 1..prefs.dayCount
     val cellH = prefs.cellHeightDp.dp
@@ -311,6 +323,8 @@ internal fun ScheduleGrid(
                         onBlockClick = onBlockClick,
                         onNestedBadgeClick = onNestedBadgeClick,
                         onClickExam = onClickExam,
+                        flashExamKey = flashExamKey,
+                        flashToken = flashToken,
                     )
                 }
             }
@@ -345,6 +359,8 @@ private fun DayColumn(
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
     /** 点考试块 → 打开考试详情（与课程详情不同的弹层） */
     onClickExam: (Session) -> Unit = {},
+    flashExamKey: String? = null,
+    flashToken: Int = 0,
 ) {
     val corner = RoundedCornerShape(6.dp)
 
@@ -410,17 +426,41 @@ private fun DayColumn(
         }
 
         // 第二层：考试（按真实时间绝对定位，浮在课程之上）
-        examSessions.forEach { exam ->
-            val start = parseHhmm(exam.startTime)
-            val end = parseHhmm(exam.endTime)
-            if (start == null || end == null) return@forEach
+        // 起止时刻默认放在色块**外面**（上方 / 下方），只有上下没有足够空隙
+        // （例如两场考试紧挨着、或贴着网格边界）时才缩回框内。
+        val density = LocalDensity.current
+        val labelLine = with(density) { (prefs.roomFontSp + 1.5f).sp.toDp() } + 1.dp
+        val labelPx = with(density) { labelLine.toPx() }
+        val gridBottomPx = gridMetrics.cellPx * 10 + gridMetrics.gapPx * 9
+        val examSlots = examSessions.mapNotNull { exam ->
+            val start = parseHhmm(exam.startTime) ?: return@mapNotNull null
+            val end = parseHhmm(exam.endTime) ?: return@mapNotNull null
             val topPx = GridTimeAxis.yFor(start, periods, gridMetrics)
             val heightPx = GridTimeAxis.heightFor(start, end, periods, gridMetrics)
+            Triple(exam, topPx, heightPx)
+        }.sortedBy { it.second }
+        examSlots.forEachIndexed { index, (exam, topPx, heightPx) ->
+            val prevBottom = if (index > 0) {
+                val (_, pTop, pHeight) = examSlots[index - 1]
+                pTop + pHeight
+            } else {
+                0f
+            }
+            val nextTop = if (index < examSlots.lastIndex) examSlots[index + 1].second else gridBottomPx
+            val aboveFree = topPx - prevBottom
+            val belowFree = nextTop - (topPx + heightPx)
+            val external = aboveFree >= labelPx && belowFree >= labelPx &&
+                topPx - labelPx >= -0.5f && topPx + heightPx + labelPx <= gridBottomPx + 0.5f
             ExamBlock(
                 session = exam,
-                top = with(LocalDensity.current) { topPx.toDp() },
-                height = with(LocalDensity.current) { heightPx.toDp() },
+                top = with(density) { topPx.toDp() },
+                height = with(density) { heightPx.toDp() },
                 corner = corner,
+                prefs = prefs,
+                externalTime = external,
+                labelLine = labelLine,
+                flashing = flashExamKey != null && exam.courseCode == flashExamKey,
+                flashToken = flashToken,
                 onClick = { onClickExam(exam) },
             )
         }
@@ -428,8 +468,11 @@ private fun DayColumn(
 }
 
 /**
- * 考试块：按真实时间摆放，视觉上与课程块同构（同圆角、同配色体系），
- * 但左上角写明真实起止时刻，避免「占了几节」带来的误读。
+ * 考试块：按真实时间摆放，视觉上与课程块同构（同圆角、同配色、同字号口径）。
+ *
+ * 起止时刻默认在色块外（上方起始、下方结束）；[externalTime] 为 false 时缩回框内。
+ * 地点不再限制单行：按课程块的逻辑先缩写、可折 1–3 行（取决于剩余高度）。
+ * 单行放不下时先缩字号，仍放不下从左侧截断保留尾部（与小组件同口径）。
  */
 @Composable
 private fun ExamBlock(
@@ -437,69 +480,389 @@ private fun ExamBlock(
     top: Dp,
     height: Dp,
     corner: Shape,
+    prefs: UiPrefs,
+    externalTime: Boolean,
+    labelLine: Dp,
+    flashing: Boolean = false,
+    flashToken: Int = 0,
     onClick: () -> Unit,
 ) {
     val bg = MaterialTheme.colorScheme.tertiaryContainer
     val fg = MaterialTheme.colorScheme.onTertiaryContainer
-    Box(
+    // 从考试列表点回来后「闪一下」：脉冲式加粗主色描边 + 底色提亮
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(flashing, flashToken) {
+        if (flashing) {
+            repeat(4) {
+                flash.animateTo(1f, tween(170))
+                flash.animateTo(0f, tween(170))
+            }
+        } else {
+            flash.snapTo(0f)
+        }
+    }
+    val borderColor = lerp(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.primary, flash.value)
+    val borderWidth = 1.dp + 2.dp * flash.value
+    val blockBg = lerp(bg, MaterialTheme.colorScheme.primaryContainer, flash.value * 0.5f)
+    val density = LocalDensity.current
+    val smallBase = prefs.roomFontSp
+    val smallLine = with(density) { (smallBase + 1.5f).sp.toDp() }
+    val startTime = session.startTime.orEmpty()
+    val endTime = session.endTime.orEmpty()
+
+    if (externalTime) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset(y = top - labelLine)
+                .height(height + labelLine * 2),
+        ) {
+            ExamOuterTime(startTime, smallBase, labelLine, MaterialTheme.colorScheme.tertiary,
+                Modifier.align(Alignment.TopCenter))
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(horizontal = 1.dp)
+                    .height(height)
+                    .clip(corner)
+                    .background(blockBg)
+                    .border(borderWidth, borderColor, corner)
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 3.dp, vertical = 2.dp),
+            ) {
+                ExamBody(session, prefs, timeInside = false, fg = fg, smallBase = smallBase, smallLine = smallLine)
+            }
+            ExamOuterTime(endTime, smallBase, labelLine, MaterialTheme.colorScheme.tertiary,
+                Modifier.align(Alignment.BottomCenter))
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 1.dp)
+                .offset(y = top)
+                .height(height)
+                .clip(corner)
+                .background(blockBg)
+                .border(borderWidth, borderColor, corner)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 3.dp, vertical = 2.dp),
+        ) {
+            ExamBody(session, prefs, timeInside = true, fg = fg, smallBase = smallBase, smallLine = smallLine)
+        }
+    }
+}
+
+/** 框外时刻：单行居中，放不下同样先缩字号再左截断。 */
+@Composable
+private fun ExamOuterTime(
+    text: String,
+    smallBase: Float,
+    labelLine: Dp,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    if (text.isBlank()) return
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(labelLine), contentAlignment = Alignment.Center) {
+        val fontScale = LocalDensity.current.fontScale
+        val widthSp = if (fontScale > 0f) maxWidth.value / fontScale else maxWidth.value
+        val fit = ExamTextFit.fit(text, widthSp, smallBase, (smallBase - 1.5f).coerceAtLeast(6.5f))
+        Text(
+            text = fit.text,
+            fontSize = fit.fontSp.sp,
+            lineHeight = (fit.fontSp + 1.5f).sp,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** 考试块内部：角标 + 课名 + 地点（可选框内上下时刻）。调用方已设好内边距。 */
+@Composable
+private fun BoxScope.ExamBody(
+    session: Session,
+    prefs: UiPrefs,
+    timeInside: Boolean,
+    fg: androidx.compose.ui.graphics.Color,
+    smallBase: Float,
+    smallLine: Dp,
+) {
+    Text(
+        text = "考",
+        fontSize = 7.sp,
+        lineHeight = 8.sp,
+        color = MaterialTheme.colorScheme.onTertiary,
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 1.dp)
-            .offset(y = top)
-            .height(height)
-            .clip(corner)
-            .background(bg)
-            .border(1.dp, MaterialTheme.colorScheme.tertiary, corner)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 3.dp, vertical = 2.dp),
+            .align(Alignment.TopEnd)
+            .background(MaterialTheme.colorScheme.tertiary, RoundedCornerShape(3.dp))
+            .padding(horizontal = 2.dp),
+    )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val fontScale = density.fontScale
+        val widthSp = if (fontScale > 0f) maxWidth.value / fontScale else maxWidth.value
+        val contentW = maxWidth
+        // 字号与 CourseBlock / 普通课地点同一口径
+        val nameBase = (prefs.courseFontSp + ScheduleText.fontAdjust(session.courseName))
+            .coerceAtLeast(prefs.courseFontSp - 2)
+        val nameLine = with(density) { (nameBase + 2f).sp.toDp() }
+        val startTime = session.startTime.orEmpty()
+        val endTime = session.endTime.orEmpty()
+        val placeRaw = session.roomText?.takeIf { it.isNotBlank() }
+            ?.let { ScheduleText.tidyPlace(it).orEmpty() }
+            .orEmpty()
+
+        if (!timeInside) {
+            // 右上角有「考」角标：内容区顶部让出角标高度，避免居中的课名与角标重叠
+            val badgeInset = 11.dp
+            val available = (maxHeight - badgeInset).coerceAtLeast(0.dp)
+            Box(Modifier.fillMaxSize().padding(top = badgeInset)) {
+                ExamCenter(
+                    session = session,
+                    placeRaw = placeRaw,
+                    fg = fg,
+                    contentWidth = contentW,
+                    nameBase = nameBase,
+                    smallBase = smallBase,
+                    nameLine = nameLine,
+                    smallLine = smallLine,
+                    availableHeight = available,
+                    modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
+                )
+            }
+        } else {
+            val compact = maxHeight < smallLine * 2 + nameLine + 2.dp
+            if (compact) {
+                // 框内且高度不够上下分置：课名 + 合并时间段各一行
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
+                ) {
+                    val nameFit = ExamTextFit.fit(
+                        session.courseName, widthSp,
+                        (nameBase - 1f).coerceAtLeast(7f), (nameBase - 2f).coerceAtLeast(6f),
+                    )
+                    Text(
+                        text = nameFit.text,
+                        fontSize = nameFit.fontSp.sp,
+                        lineHeight = (nameFit.fontSp + 1f).sp,
+                        color = fg,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    val timeText = listOf(startTime, endTime).filter { it.isNotBlank() }.joinToString("-")
+                    if (timeText.isNotEmpty()) {
+                        val timeFit = ExamTextFit.fit(
+                            timeText, widthSp,
+                            (smallBase - 1f).coerceAtLeast(6.5f), (smallBase - 2f).coerceAtLeast(6f),
+                        )
+                        Text(
+                            text = timeFit.text,
+                            fontSize = timeFit.fontSp.sp,
+                            lineHeight = (timeFit.fontSp + 1f).sp,
+                            color = fg.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            } else {
+                val timeMax = smallBase
+                val timeMin = (smallBase - 1.5f).coerceAtLeast(6.5f)
+                if (startTime.isNotBlank()) {
+                    val fit = ExamTextFit.fit(startTime, widthSp, timeMax, timeMin)
+                    Text(
+                        text = fit.text,
+                        fontSize = fit.fontSp.sp,
+                        lineHeight = (fit.fontSp + 1.5f).sp,
+                        color = fg.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
+                if (endTime.isNotBlank()) {
+                    val fit = ExamTextFit.fit(endTime, widthSp, timeMax, timeMin)
+                    Text(
+                        text = fit.text,
+                        fontSize = fit.fontSp.sp,
+                        lineHeight = (fit.fontSp + 1.5f).sp,
+                        color = fg.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+                ExamCenter(
+                    session = session,
+                    placeRaw = placeRaw,
+                    fg = fg,
+                    contentWidth = contentW,
+                    nameBase = nameBase,
+                    smallBase = smallBase,
+                    nameLine = nameLine,
+                    smallLine = smallLine,
+                    availableHeight = (maxHeight - smallLine * 2 - 2.dp).coerceAtLeast(0.dp),
+                    modifier = Modifier.align(Alignment.Center).padding(top = smallLine, bottom = smallLine),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 课名 + 地点。超出边界时的退让顺序：
+ * 1. 先各缩小一级课名字号、地点字号；
+ * 2. 仍放不下 → 折叠课名最后一行（保留前缀）；
+ * 3. 再放不下 → 地点从左侧折叠（保留尾部）；
+ * 4. 仍不够 → 继续折叠课名，直到整体放得下。
+ *
+ * 高度不再用「行数 × 理论行高」估算，而是用 TextMeasurer 测出与 Text 完全同款
+ * TextStyle 的真实排版高度（含字体上下 padding / 字距），并传入已扣除顶部角标
+ * 预留空白后的可用高度，避免最后一行被底部裁掉。
+ */
+@Composable
+private fun ExamCenter(
+    session: Session,
+    placeRaw: String,
+    fg: androidx.compose.ui.graphics.Color,
+    contentWidth: Dp,
+    nameBase: Float,
+    smallBase: Float,
+    nameLine: Dp,
+    smallLine: Dp,
+    availableHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widthPx = with(density) { contentWidth.roundToPx() }.coerceAtLeast(1)
+    val constraints = Constraints(maxWidth = widthPx)
+    fun styleFor(fontSp: Float, bold: Boolean, nameStyle: Boolean) = TextStyle(
+        fontSize = fontSp.sp,
+        lineHeight = (fontSp + if (nameStyle) 2f else 1.5f).sp,
+        fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal,
+        letterSpacing = 0.sp,
+    )
+    fun measureOf(text: String, style: TextStyle, maxLines: Int = Int.MAX_VALUE) =
+        measurer.measure(
+            text = AnnotatedString(text),
+            style = style,
+            overflow = TextOverflow.Clip,
+            softWrap = true,
+            maxLines = maxLines,
+            constraints = constraints,
+        )
+    fun linesOf(text: String, style: TextStyle): Int = measureOf(text, style).lineCount
+    fun heightOf(text: String, style: TextStyle, maxLines: Int = Int.MAX_VALUE): Dp =
+        with(density) { measureOf(text, style, maxLines).size.height.toDp() }
+    fun fitTailMeasured(text: String, style: TextStyle, maxLines: Int): String {
+        if (maxLines <= 0) return ""
+        if (linesOf(text, style) <= maxLines) return text
+        for (start in 1 until text.length) {
+            val candidate = "…" + text.substring(start)
+            if (linesOf(candidate, style) <= maxLines) return candidate
+        }
+        return "…"
+    }
+
+    val hasPlace = placeRaw.isNotBlank()
+    val placeFontBase = if (hasPlace) {
+        (smallBase + ScheduleText.fontAdjust(placeRaw)).coerceAtLeast(smallBase - 1)
+    } else {
+        smallBase
+    }
+    val nameShrunk = (nameBase - 1f).coerceAtLeast(6f)
+    val placeShrunk = (placeFontBase - 1f).coerceAtLeast(6f)
+
+    // 第 1 步：原字号 → 课名小一级 → 地点再小一级，任一档完整放下就停止退让
+    var nameFont = nameShrunk
+    var placeFont = placeShrunk
+    var fullFits = false
+    val candidates = listOf(
+        nameBase to placeFontBase,
+        nameShrunk to placeFontBase,
+        nameShrunk to placeShrunk,
+    )
+    for ((nf, pf) in candidates) {
+        val nStyle = styleFor(nf, bold = true, nameStyle = true)
+        val pStyle = styleFor(pf, bold = false, nameStyle = false)
+        val nameH = heightOf(session.courseName, nStyle)
+        val placeH = if (hasPlace) heightOf(placeRaw, pStyle) else 0.dp
+        if (nameH + placeH <= availableHeight) {
+            nameFont = nf
+            placeFont = pf
+            fullFits = true
+            break
+        }
+    }
+
+    val nameStyle = styleFor(nameFont, bold = true, nameStyle = true)
+    val placeStyle = styleFor(placeFont, bold = false, nameStyle = false)
+    var nameLines: Int
+    var nameFolded = false
+    var placeText = ""
+    var placeLines = 0
+
+    if (fullFits) {
+        nameLines = linesOf(session.courseName, nameStyle)
+        if (hasPlace) {
+            placeText = placeRaw
+            placeLines = linesOf(placeRaw, placeStyle)
+        }
+    } else {
+        // 第 2 步：折叠课名最后一行
+        val fullNameLines = linesOf(session.courseName, nameStyle)
+        val placeOneLineH = if (hasPlace) heightOf(placeRaw, placeStyle, maxLines = 1) else 0.dp
+        var allowedName = (fullNameLines - 1).coerceAtLeast(1)
+        // 第 4 步：若剩余高度连一行地点都不够，继续折叠课名
+        while (allowedName > 1) {
+            val nameH = heightOf(session.courseName, nameStyle, maxLines = allowedName)
+            if (availableHeight - nameH >= placeOneLineH) break
+            allowedName--
+        }
+        nameLines = allowedName
+        nameFolded = fullNameLines > allowedName
+        // 第 3 步：地点放进课名用剩的高度；放不下就左侧折叠保留尾部
+        if (hasPlace && placeOneLineH > 0.dp) {
+            val nameH = heightOf(session.courseName, nameStyle, maxLines = allowedName)
+            val remain = (availableHeight - nameH).coerceAtLeast(0.dp)
+            val placeRows = (remain / placeOneLineH).toInt().coerceAtLeast(0)
+            if (placeRows >= 1) {
+                placeText = fitTailMeasured(placeRaw, placeStyle, placeRows)
+                placeLines = linesOf(placeText, placeStyle).coerceIn(1, placeRows)
+            }
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier.fillMaxWidth(),
     ) {
         Text(
-            text = "考",
-            fontSize = 7.sp,
-            lineHeight = 8.sp,
-            color = MaterialTheme.colorScheme.onTertiary,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .background(MaterialTheme.colorScheme.tertiary, RoundedCornerShape(3.dp))
-                .padding(horizontal = 2.dp),
+            text = session.courseName,
+            style = nameStyle,
+            color = fg,
+            maxLines = nameLines,
+            overflow = if (nameFolded) TextOverflow.Ellipsis else TextOverflow.Clip,
+            textAlign = TextAlign.Center,
         )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.align(Alignment.Center),
-        ) {
+        if (placeLines >= 1 && placeText.isNotBlank()) {
             Text(
-                text = session.courseName,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                color = fg,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
+                text = placeText,
+                style = placeStyle,
+                color = fg.copy(alpha = 0.85f),
+                maxLines = placeLines,
+                overflow = TextOverflow.Clip,
                 textAlign = TextAlign.Center,
-                fontWeight = FontWeight.Medium,
             )
-            // 真实起止时刻：这是替代「占几节」的关键信息
-            val timeText = listOfNotNull(session.startTime, session.endTime).joinToString("-")
-            if (timeText.isNotEmpty()) {
-                Text(
-                    text = timeText,
-                    fontSize = 8.sp,
-                    lineHeight = 10.sp,
-                    color = fg.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            session.roomText?.takeIf { it.isNotBlank() }?.let {
-                Text(
-                    text = ScheduleText.tidyPlace(it).orEmpty(),
-                    fontSize = 8.sp,
-                    lineHeight = 10.sp,
-                    color = fg.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
         }
     }
 }

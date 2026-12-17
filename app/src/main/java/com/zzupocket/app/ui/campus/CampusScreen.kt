@@ -162,14 +162,19 @@ fun CampusScreen(
     // ── 检测更新：状态存放在 AppGraph.updateCenter（开屏已静默查过一次）──
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // 勿扰访问权限只能跳系统设置授予，开关按下时先判定（见「通知与提醒」那一行）
+    // 勿扰访问权限只能跳系统设置授予，开关按下时先判定（见「通知与提醒」那几行）
     var dndAccess by remember { mutableStateOf(AppGraph.dndController.hasAccess()) }
-    var dndPrompt by remember { mutableStateOf(false) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        dndAccess = AppGraph.dndController.hasAccess()
-    }
+    var permissionTarget by remember { mutableStateOf<AutomationPermissionTarget?>(null) }
     // 「显示描述」是全局偏好：改一下 AppNav 根部的 CompositionLocal 就会全树重组
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val granted = AppGraph.dndController.hasAccess()
+        dndAccess = granted
+        // 从系统设置授权回来：已打开的免打扰/静音需要重排一次，否则要等下一次系统事件才生效
+        if (granted && (prefs.dndAutoEnabled || prefs.muteAutoEnabled)) {
+            scope.launch { AutomationScheduler.reschedule(context, applyCurrent = true) }
+        }
+    }
     val currentVersion = remember { AppGraph.localVersionName() }
     val remoteRelease by AppGraph.updateCenter.release.collectAsState(initial = null)
     val mutedVersion by AppGraph.updateCenter.mutedVersion.collectAsState(initial = null)
@@ -261,7 +266,7 @@ fun CampusScreen(
                     "上午 · 下午 · 晚上按最早一节课叫起床",
                     onOpenAutomation,
                 )
-                // 勿扰只有一个开关，不值得单开一页：它是特殊权限，开启时先弹窗要授权
+                // 勿扰 / 静音共用一个特殊权限，不值得单开一页：开启时先弹窗要授权
                 ListItem(
                     headlineContent = { Text("上课免打扰") },
                     supportingContent = {
@@ -277,10 +282,39 @@ fun CampusScreen(
                             checked = prefs.dndAutoEnabled,
                             onCheckedChange = { wanted ->
                                 if (wanted && !dndAccess) {
-                                    dndPrompt = true
+                                    permissionTarget = AutomationPermissionTarget.DND
                                 } else {
-                                    scope.launch { AppGraph.uiPrefsStore.setDndAutoEnabled(wanted) }
-                                    AutomationScheduler.rescheduleAsync(context)
+                                    // 必须在同一条协程里先写完偏好再重排，否则重排可能读到旧值
+                                    scope.launch {
+                                        AppGraph.uiPrefsStore.setDndAutoEnabled(wanted)
+                                        AutomationScheduler.reschedule(context, applyCurrent = true)
+                                    }
+                                }
+                            },
+                        )
+                    },
+                )
+                ListItem(
+                    headlineContent = { Text("上课静音") },
+                    supportingContent = {
+                        val warning = prefs.muteAutoEnabled && !dndAccess
+                        if (warning) {
+                            DescriptionText("未授予勿扰访问权限 · 自动静音不会生效")
+                        } else if (prefs.showDescriptions) {
+                            DescriptionText("课程时段切到静音（不振动），下课还原；你中途手动改过就不再干预")
+                        }
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = prefs.muteAutoEnabled,
+                            onCheckedChange = { wanted ->
+                                if (wanted && !dndAccess) {
+                                    permissionTarget = AutomationPermissionTarget.MUTE
+                                } else {
+                                    scope.launch {
+                                        AppGraph.uiPrefsStore.setMuteAutoEnabled(wanted)
+                                        AutomationScheduler.reschedule(context, applyCurrent = true)
+                                    }
                                 }
                             },
                         )
@@ -465,22 +499,27 @@ fun CampusScreen(
         )
     }
 
-    // 免打扰的开关在列表里，权限弹窗挂在这一页：授权页回来后 ON_RESUME 会刷新真实状态
-    if (dndPrompt) {
+    // 免打扰 / 静音的开关在列表里，权限弹窗挂在这一页：授权页回来后 ON_RESUME 会刷新真实状态
+    permissionTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { dndPrompt = false },
+            onDismissRequest = { permissionTarget = null },
             title = { Text("需要「勿扰访问权限」") },
             text = {
                 Text(
-                    "上课自动免打扰要改系统的勿扰模式，安卓要求单独授予这个权限。" +
+                    "上课自动免打扰与静音要改系统的勿扰模式和铃声模式，安卓要求单独授予这个权限。" +
                         "去系统设置里允许后，开关才会真正生效。",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    dndPrompt = false
-                    scope.launch { AppGraph.uiPrefsStore.setDndAutoEnabled(true) }
-                    AutomationScheduler.rescheduleAsync(context)
+                    permissionTarget = null
+                    scope.launch {
+                        when (target) {
+                            AutomationPermissionTarget.DND -> AppGraph.uiPrefsStore.setDndAutoEnabled(true)
+                            AutomationPermissionTarget.MUTE -> AppGraph.uiPrefsStore.setMuteAutoEnabled(true)
+                        }
+                        AutomationScheduler.reschedule(context, applyCurrent = true)
+                    }
                     runCatching { context.startActivity(AppGraph.dndController.accessSettingsIntent()) }
                         .onFailure {
                             runCatching { context.startActivity(AppGraph.dndController.appDetailsIntent()) }
@@ -488,11 +527,14 @@ fun CampusScreen(
                 }) { Text("去开启") }
             },
             dismissButton = {
-                TextButton(onClick = { dndPrompt = false }) { Text("取消") }
+                TextButton(onClick = { permissionTarget = null }) { Text("取消") }
             },
         )
     }
 }
+
+/** 更多页里需要「勿扰访问权限」的两个独立开关，决定授权弹窗确认后打开哪一个 */
+private enum class AutomationPermissionTarget { DND, MUTE }
 
 /** 分段按钮的短标签：与底栏 tab 文案对齐（记录 / 资讯雷达），第三项是隐藏 */
 private fun dockThirdSlotLabel(slot: DockThirdSlot): String = when (slot) {

@@ -84,6 +84,7 @@ class UiPrefsStore(context: Context) {
         tomorrowPreviewEnabled = p[KEY_PREVIEW_ENABLED] ?: false,
         tomorrowPreviewMinute = p[KEY_PREVIEW_MINUTE]?.takeIf { it in 0..1439 } ?: 1320,
         dndAutoEnabled = p[KEY_DND_ENABLED] ?: false,
+        muteAutoEnabled = p[KEY_MUTE_ENABLED] ?: false,
         developerModeEnabled = p[KEY_DEVELOPER_MODE] ?: false,
             widgetTimeAsPeriod = p[KEY_WIDGET_TIME_AS_PERIOD] ?: false,
             widgetRowMode = p[KEY_WIDGET_ROW_MODE]?.takeIf { it.isNotBlank() } ?: "auto",
@@ -216,6 +217,17 @@ class UiPrefsStore(context: Context) {
     }
 
     suspend fun setDndAutoEnabled(v: Boolean) = store.edit { p -> p[KEY_DND_ENABLED] = v }
+
+    suspend fun setMuteAutoEnabled(v: Boolean) = store.edit { p -> p[KEY_MUTE_ENABLED] = v }
+
+    /** 铃声是否由本 App 切到静音（决定下课时要不要还原） */
+    suspend fun muteOwned(): Boolean = store.data.first()[KEY_MUTE_OWNED] ?: false
+    suspend fun setMuteOwned(v: Boolean) = store.edit { p -> p[KEY_MUTE_OWNED] = v }
+
+    /** 静音前用户原本的铃声模式（RINGER_MODE_*），课后据此还原 */
+    suspend fun mutePrevMode(): Int = store.data.first()[KEY_MUTE_PREV_MODE]
+        ?: android.media.AudioManager.RINGER_MODE_NORMAL
+    suspend fun setMutePrevMode(v: Int) = store.edit { p -> p[KEY_MUTE_PREV_MODE] = v }
 
     /** 免打扰「用户本窗口已被接管」的标记：窗口边界触发时据此决定要不要还原 */
     suspend fun dndUserTakeoverKey(): String? = store.data.first()[KEY_DND_TAKEOVER]
@@ -418,6 +430,9 @@ class UiPrefsStore(context: Context) {
         val KEY_DND_TAKEOVER = stringPreferencesKey("dnd_user_takeover_key")
         val KEY_DND_OWNED = booleanPreferencesKey("dnd_owned")
         val KEY_DND_PREV_FILTER = intPreferencesKey("dnd_prev_filter")
+        val KEY_MUTE_ENABLED = booleanPreferencesKey("mute_auto_enabled")
+        val KEY_MUTE_OWNED = booleanPreferencesKey("mute_owned")
+        val KEY_MUTE_PREV_MODE = intPreferencesKey("mute_prev_ringer_mode")
         fun wakeTierEnabledKey(tier: WakeTier) = booleanPreferencesKey("wake_tier_${tier.name}_enabled")
         fun wakeTierMinuteKey(tier: WakeTier) = intPreferencesKey("wake_tier_${tier.name}_minute")
 

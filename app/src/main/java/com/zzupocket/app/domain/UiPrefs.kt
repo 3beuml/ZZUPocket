@@ -172,6 +172,11 @@ data class UiPrefs(
      */
     val dndAutoEnabled: Boolean = false,
     /**
+     * 上课自动静音：进入课程时段把铃声切到静音（不振动），下课还原。
+     * 与 [dndAutoEnabled] 互相独立，各自记录归属；同样需要「勿扰访问权限」。
+     */
+    val muteAutoEnabled: Boolean = false,
+    /**
      * 开发者模式：开启后「关于」页会出现「开发者工具」入口（接口自检、诊断输出等）。
      *
      * 打开方式：在关于页**连点版本号 7 次**（Android 惯例）。

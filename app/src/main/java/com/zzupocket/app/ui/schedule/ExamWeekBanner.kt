@@ -1,22 +1,32 @@
 package com.zzupocket.app.ui.schedule
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,49 +88,97 @@ internal fun ExamWeekBanner(
     }
 }
 
-/** 「本周考试」详情弹层：一次列全，含待排定分组。 */
+/** 「本周考试」详情弹层：一次列全，含待排定分组；[highlightKey] 对应的那场加方框强调。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExamListSheet(
     title: String,
     exams: List<Exam>,
     onDismiss: () -> Unit,
+    highlightKey: String? = null,
+    onExamClick: (Exam) -> Unit = {},
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    // 默认直接展开到能完整展示内容（不先停在半高），内容过长时列表内部滚动
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val groups = remember(exams) { exams.grouped() }
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightKey, groups) {
+        if (highlightKey != null) {
+            val idx = groups.scheduled.indexOfFirst { it.key == highlightKey }
+            if (idx >= 0) listState.scrollToItem(idx + 1)
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 6.dp, end = 6.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (exams.isEmpty()) {
+            item {
                 Text(
-                    "暂无考试安排",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
-                return@Column
             }
-            val groups = exams.grouped()
-            groups.scheduled.forEach { ExamRow(it) }
-            if (groups.pending.isNotEmpty()) {
-                Text(
-                    "待排定",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
+            if (exams.isEmpty()) {
+                item {
+                    Text(
+                        "暂无考试安排",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                return@LazyColumn
+            }
+            items(groups.scheduled, key = { "s:${it.key}" }) { exam ->
+                ExamRow(
+                    exam = exam,
+                    highlighted = exam.key == highlightKey,
+                    onClick = { onExamClick(exam) },
                 )
-                groups.pending.forEach { ExamRow(it) }
+            }
+            if (groups.pending.isNotEmpty()) {
+                item {
+                    Text(
+                        "待排定",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp, start = 10.dp, end = 10.dp),
+                    )
+                }
+                items(groups.pending, key = { "p:${it.key}" }) { exam ->
+                    ExamRow(
+                        exam = exam,
+                        highlighted = exam.key == highlightKey,
+                        onClick = { onExamClick(exam) },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ExamRow(exam: Exam) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+private fun ExamRow(exam: Exam, highlighted: Boolean = false, onClick: () -> Unit = {}) {
+    val shape = RoundedCornerShape(10.dp)
+    // 有无方框都走同一套内边距，文字起始位置与行高完全一致
+    val decoration = if (highlighted) {
+        Modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+            .border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
+    } else {
+        Modifier
+    }
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .then(decoration)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 6.dp)
+    Column(rowModifier) {
         Text(
             text = exam.displayTitle,
             style = MaterialTheme.typography.bodyLarge,
