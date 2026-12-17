@@ -10,7 +10,7 @@
 [![Release](https://img.shields.io/github/v/release/3beuml/ZZUPocket?style=flat&label=release)](../../releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#下载安装)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-893-brightgreen?style=flat)](#构建)
+[![CI](https://github.com/3beuml/ZZUPocket/actions/workflows/ci.yml/badge.svg?branch=main)](../../actions/workflows/ci.yml)
 
 **[下载 APK](../../releases/latest)** · [功能](#功能特性) · [隐私](#隐私与边界) · [反馈](../../issues)
 
@@ -100,7 +100,7 @@
 
 ## 下载安装
 
-到 [Releases](../../releases) 下载 `ZZUPocket-<版本号>.apk`（当前 `0.40.0`），
+到 [Releases](../../releases) 下载最新版 `ZZUPocket-<版本号>.apk`，
 需要 **Android 12 及以上**。
 
 - 系统会提示"未知来源应用"；Flyme / MIUI 还要到「设置 → 应用 → 权限」里
@@ -253,7 +253,7 @@ scripts/             发版脚本（release.sh）
 | 文档 | 内容 |
 | --- | --- |
 | [`docs/`](docs/README.md) | 文档索引 |
-| [`docs/interfaces/`](docs/interfaces/) | 教务 EAS、研究生 GMS、一卡通、充电桩等接口逆向 |
+| [`docs/interfaces/`](docs/interfaces/) | 公开数据源与第三方服务的功能说明（资讯源、AI 提供商、图书馆 WebView）；接口逆向细节按隐私规则不入库 |
 | [`docs/design/`](docs/design/) | 可行性与开发方案、Android 接入设计、UI 与登录设计、功能与工具清单 |
 | [`docs/process/`](docs/process/) | 发版规范、开发流程与阶段计划 |
 
