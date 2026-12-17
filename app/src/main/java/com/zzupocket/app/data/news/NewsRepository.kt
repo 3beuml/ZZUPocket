@@ -1,7 +1,8 @@
 package com.zzupocket.app.data.news
 
-import android.util.Log
+
 import androidx.room.withTransaction
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.NewsArticleEntity
 import com.zzupocket.app.domain.news.NewsArticle
@@ -222,7 +223,7 @@ class NewsRepository(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                Log.w(TAG, "${source.section.label}刷新失败", e)
+                                AppLog.w(TAG, "${source.section.label}刷新失败", e)
                                 synchronized(failures) {
                                     failures += source.section.label
                                 }

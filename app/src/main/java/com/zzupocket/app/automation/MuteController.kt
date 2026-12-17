@@ -1,9 +1,10 @@
 package com.zzupocket.app.automation
 
+import com.zzupocket.app.core.log.AppLog
+
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioManager
-import android.util.Log
 
 /**
  * 「上课静音」的统一入口：只动铃声模式，切到不含振动的静音（RINGER_MODE_SILENT）。
@@ -40,7 +41,7 @@ class MuteController(private val context: Context) {
         return runCatching {
             manager.ringerMode = AudioManager.RINGER_MODE_SILENT
             true
-        }.onFailure { Log.w(TAG, "静音失败", it) }.getOrDefault(false)
+        }.onFailure { AppLog.w(TAG, "静音失败", it) }.getOrDefault(false)
     }
 
     /** 还原到指定铃声模式（静音 / 振动 / 正常）。 */
@@ -51,7 +52,7 @@ class MuteController(private val context: Context) {
         return runCatching {
             manager.ringerMode = safe
             true
-        }.onFailure { Log.w(TAG, "还原铃声模式失败", it) }.getOrDefault(false)
+        }.onFailure { AppLog.w(TAG, "还原铃声模式失败", it) }.getOrDefault(false)
     }
 
     private companion object {

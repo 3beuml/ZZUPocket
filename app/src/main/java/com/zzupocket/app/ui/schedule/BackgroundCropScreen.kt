@@ -5,7 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.BitmapFactory
-import android.util.Log
+
 import java.io.File
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.domain.UiPrefs
 import kotlinx.coroutines.Dispatchers
@@ -371,11 +372,11 @@ private fun decodeSampled(context: Context, uri: Uri): DecodeResult {
             append("本地文件解码失败")
             if (decodeError != null) append("（$decodeError）")
         }
-        Log.w(TAG, "decode failed: $reason, size=${temp.length()}")
+        AppLog.w(TAG, "decode failed: $reason, size=${temp.length()}")
         return DecodeResult(null, reason)
     }
 
-    Log.w(TAG, "read failed: $readError")
+    AppLog.w(TAG, "read failed: $readError")
     // 兜底：极少数 provider 只有"直接读 URI"这条能走
     val direct = runCatching {
         ImageDecoder.decodeBitmap(

@@ -1,11 +1,12 @@
 package com.zzupocket.app.automation
 
+import com.zzupocket.app.core.log.AppLog
+
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.util.Log
 
 /**
  * 免打扰的统一入口：封装 [NotificationManager.setInterruptionFilter] 与权限判断。
@@ -47,14 +48,14 @@ class DndController(private val context: Context) {
         return runCatching {
             manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
             true
-        }.onFailure { Log.w(TAG, "开启勿扰失败", it) }.getOrDefault(false)
+        }.onFailure { AppLog.w(TAG, "开启勿扰失败", it) }.getOrDefault(false)
     }
 
     /** 还原到指定过滤级别（通常是开勿扰前记下的那个）。 */
     fun restoreTo(filter: Int): Boolean = runCatching {
         nm?.setInterruptionFilter(filter)
         true
-    }.onFailure { Log.w(TAG, "还原勿扰失败", it) }.getOrDefault(false)
+    }.onFailure { AppLog.w(TAG, "还原勿扰失败", it) }.getOrDefault(false)
 
     /** 跳系统「勿扰访问权限」设置页。 */
     fun accessSettingsIntent(): Intent =

@@ -3,7 +3,8 @@ package com.zzupocket.app.automation
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.TodayTimetable
 import com.zzupocket.app.domain.WakeDayPart
@@ -39,7 +40,7 @@ class AutomationReceiver : BroadcastReceiver() {
                     else -> AutomationScheduler.reschedule(appContext)
                 }
             } catch (t: Throwable) {
-                Log.w(TAG, "处理自动化广播失败: $action", t)
+                AppLog.w(TAG, "处理自动化广播失败: $action", t)
                 // 闹钟/免打扰这类系统唤醒出错时用户只感知到「没响/没静音」，
                 // 落盘一份才能在事后定位（ROM 拦截、权限被撤销等）。
                 com.zzupocket.app.core.log.RollingLog.event(TAG, "自动化广播失败: $action", t)

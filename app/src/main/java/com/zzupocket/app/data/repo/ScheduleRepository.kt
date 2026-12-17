@@ -1,7 +1,8 @@
 package com.zzupocket.app.data.repo
 
-import android.util.Log
+
 import androidx.room.withTransaction
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.CourseEntity
@@ -332,7 +333,7 @@ class ScheduleRepository(
                 val n = dated.count { it.weekday == d }
                 "周${"一二三四五六日"[d - 1]}$n"
             }
-            Log.i(
+            AppLog.i(
                 TAG_GRID,
                 "课表入库：${rows.size} 条，日期 ${dates.size} 天（${dates.joinToString(",")}）；" +
                     "星期分布($weekdayCounts)；" +

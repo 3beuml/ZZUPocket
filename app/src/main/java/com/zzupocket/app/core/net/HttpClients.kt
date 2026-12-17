@@ -1,5 +1,6 @@
 package com.zzupocket.app.core.net
 
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.BuildConfig
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -66,10 +67,10 @@ object HttpClients {
             val response = try {
                 chain.proceed(request)
             } catch (e: Exception) {
-                android.util.Log.w("ZZUPocket", "${request.method} ${request.url.encodedPath} 失败: ${e.javaClass.simpleName}")
+                AppLog.w("ZZUPocket", "${request.method} ${request.url.encodedPath} 失败: ${e.javaClass.simpleName}")
                 throw e
             }
-            android.util.Log.d(
+            AppLog.d(
                 "ZZUPocket",
                 "${request.method} ${request.url.encodedPath} → ${response.code} (${response.body?.contentLength() ?: -1}B)",
             )

@@ -1,6 +1,8 @@
 package com.zzupocket.app.ui.web
 
-import android.util.Log
+import com.zzupocket.app.core.log.AppLog
+
+
 import android.webkit.WebView
 
 /**
@@ -167,7 +169,7 @@ object WebViewVhFix {
                 runCatching {
                     wv.evaluateJavascript(JS) { result ->
                         // 只在最后一轮记一条，避免日志噪音
-                        if (left <= 0) Log.i(TAG, "result=$result")
+                        if (left <= 0) AppLog.i(TAG, "result=$result")
                     }
                 }
                 wv.postDelayed(this, intervalMs)

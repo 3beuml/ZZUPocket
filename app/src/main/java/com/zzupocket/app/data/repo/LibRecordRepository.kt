@@ -1,5 +1,6 @@
 package com.zzupocket.app.data.repo
 
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.lib.LibClient
@@ -75,9 +76,9 @@ class LibRecordRepository(
             if (cached != null) {
                 // 会话失效是预期内的常规态（1-2 天就过期），不是故障 —— 别把异常往上传
                 if (e is AppError) {
-                    android.util.Log.i(TAG, "现拉失败（${e.javaClass.simpleName}），回退本地缓存")
+                    AppLog.i(TAG, "现拉失败（${e.javaClass.simpleName}），回退本地缓存")
                 } else {
-                    android.util.Log.w(TAG, "现拉异常，回退本地缓存", e)
+                    AppLog.w(TAG, "现拉异常，回退本地缓存", e)
                 }
                 Triple(cached, true, e)
             } else {
@@ -125,7 +126,7 @@ class LibRecordRepository(
                     ttlSeconds = 0,
                 ),
             )
-        }.onFailure { android.util.Log.w(TAG, "记录缓存写入失败（不影响本次显示）", it) }
+        }.onFailure { AppLog.w(TAG, "记录缓存写入失败（不影响本次显示）", it) }
     }
 
     suspend fun cachedSnapshot(): LibRecordsSnapshot? = runCatching {

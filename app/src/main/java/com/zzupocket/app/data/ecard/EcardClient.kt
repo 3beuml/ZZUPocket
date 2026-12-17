@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.ecard
 
-import android.util.Log
+
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.domain.EcardLocation
 import com.zzupocket.app.domain.LocationLevel
@@ -518,7 +519,7 @@ class EcardClient(
             amount?.let { index to it }
         }
         runCatching {
-            Log.i(
+            AppLog.i(
                 TAG_BALANCE,
                 "余额候选：" + data.mapIndexed { index, element ->
                     val obj = element as? JsonObject
@@ -531,7 +532,7 @@ class EcardClient(
         data.forEachIndexed { index, element ->
             val obj = element as? JsonObject ?: return@forEachIndexed
             val keys = obj.keys.filterNot { it == "amount" }.take(6).joinToString(",")
-            runCatching { Log.i(TAG_BALANCE, "data[$index] 其它字段：$keys") }
+            runCatching { AppLog.i(TAG_BALANCE, "data[$index] 其它字段：$keys") }
         }
 
         val picked = candidates.firstOrNull { it.first == 1 }?.second

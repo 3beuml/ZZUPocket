@@ -1,5 +1,6 @@
 package com.zzupocket.app.data.auth
 
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.crypto.Crypto
 import com.zzupocket.app.data.ecard.EcardClient
@@ -83,7 +84,7 @@ class AuthRepository(
     suspend fun libraryReservationTicketUrl(): String? = runCatching {
         cas.serviceTicketUrl(requireCasToken(), CasClient.SERVICE_LIBRARY_RESERVATION)
     }.getOrElse { cause ->
-        android.util.Log.w("CasTicket", "图书馆换票失败", cause)
+        AppLog.w("CasTicket", "图书馆换票失败", cause)
         null
     }
 

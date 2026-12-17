@@ -77,10 +77,15 @@ ui_bad=$(code_of "$SRC/ui" \
 #
 # 例外：
 #  a) AppLog / RollingLog / CrashCapture 自身 —— 它们就是日志出口的实现；
-#  b) 注入进 WebView 的 JavaScript 字符串里的 console.log（不是 Kotlin 调用）——
+#  b) **诊断工具**（*Probe.kt / DiagReportSink / GmsProbeDialog / WebViewVhFix）——
+#     它们的输出是给"用户此刻在开发者工具里看"的现场信息，不是事后回溯的事件。
+#     这些调用往往一次自检就写几十上百条（例如 GmsProbe 把整段原始响应打出来），
+#     落盘会把真正的关键事件挤掉，反而降低日志价值。所以豁免，保持只进 logcat。
+#  c) 注入进 WebView 的 JavaScript 字符串里的 console.log（不是 Kotlin 调用）——
 #     grep 只认 Kotlin 的 `Log.x(` 形式，JS 的 `console.log(` 不会命中。
 log_bad=$(grep -rnE '\bLog\.(v|d|i|w|e)\(' "$SRC" --include='*.kt' 2>/dev/null \
   | grep -vE '/core/log/(AppLog|RollingLog|CrashCapture)\.kt:' \
+  | grep -vE '/(data/(eas/RoomProbe|ecard/EcardProbe|lib/(LibProbe|LibRecordsProbe))|ui/diag/(DiagReportSink|GmsProbeDialog)|ui/web/WebViewVhFix)\.kt:' \
   || true)
 
 fail=0
