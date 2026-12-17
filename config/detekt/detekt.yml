@@ -1,0 +1,35 @@
+# detekt 配置：在默认规则基础上做少量「贴合本仓库」的调整。
+#
+# 为什么需要这个文件：
+#   纯默认规则会产生 2000+ 条告警，其中大头是 MagicNumber（1130 条）与
+#   FunctionNaming（202 条，全是 @Composable 的 PascalCase 函数）——对 UI 项目
+#   没有可操作性，只会让人习惯性忽略告警。调优后剩 ~460 条，才是审计要的那几类：
+#   长方法、长参数列表、复杂度过高、异常捕获。这些交给 detekt-baseline.xml 冻结，
+#   只拦新增（见 app/build.gradle.kts 里的 detekt {} 注释）。
+#
+# 每条被禁用的规则都在下面写了理由；要恢复某条，删掉 active: false 即可。
+
+build:
+  # 有 baseline 时，存量告警被抑制；这个值保证「新告警/基线失效」会直接失败。
+  maxIssues: 0
+
+style:
+  MagicNumber:
+    active: false
+    # 项目里 UI 尺寸（dp/sp）、颜色值、测试夹具大量使用字面量；这条在本仓库
+    # 有 1130 条，会把真问题淹没。要恢复需先定义常量或配置 ignoreNumbers。
+  ReturnCount:
+    active: false
+    # 早返回（guard clause）是本仓库的通用风格；默认 max=2 会报 120 条。
+  MaxLineLength:
+    maxLineLength: 160
+    # 默认 120 对中文行偏紧（detekt 按字符数算，不是显示宽度）；放到 160 后
+    # 剩余的极少，由 baseline 冻结。
+    excludePackageStatements: true
+    excludeImportStatements: true
+    excludeRawStrings: true
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+    # Compose 约定 @Composable 函数用 PascalCase（AboutScreen、CampusScreen 等 202 处）。

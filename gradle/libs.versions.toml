@@ -20,6 +20,9 @@ work = "2.10.0"
 vico = "2.0.0-beta.2"
 # Material You 配色生成：Google material-color-utilities 的 Kotlin 移植（MIT）
 materialColorUtilities = "2.0.0"
+# 静态分析：补齐 Android Lint 之外的代码坏味道（长方法/高复杂度/重复块/空 catch）。
+# 用 baseline 冻结存量，只拦新增。
+detekt = "1.23.8"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -70,3 +73,4 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }

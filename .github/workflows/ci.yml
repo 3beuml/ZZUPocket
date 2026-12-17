@@ -46,6 +46,9 @@ jobs:
           TZ: Asia/Shanghai
         run: ./gradlew --console=plain :app:lintDebug
 
+      - name: detekt 静态分析
+        run: ./gradlew --console=plain :app:detekt
+
       - name: 上传测试报告
         if: always()
         uses: actions/upload-artifact@v4

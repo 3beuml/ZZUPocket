@@ -107,9 +107,9 @@ if [[ -n "$last_tag" ]]; then
   log "versionCode $cur_vc > 上一版 $last_tag($last_vc)，通过。"
 fi
 
-# ── 1. 单测 + lint ───────────────────────────────────────────
-log "1/6 单测 + lint"
-./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug
+# ── 1. 单测 + lint + detekt ───────────────────────────────────────────
+log "1/6 单测 + lint + detekt"
+./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug :app:detekt
 
 log "2/6 检查 lint 无 error"
 LINT_TXT="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"

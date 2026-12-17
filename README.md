@@ -233,9 +233,10 @@ scripts/             发版脚本（release.sh）
 ./gradlew :app:assembleDebug      # 构建调试 APK
 ./gradlew :app:testDebugUnitTest  # 跑单元测试
 ./gradlew :app:lintDebug          # 跑 Lint
+./gradlew :app:detekt             # 静态分析（detekt，基线见 app/detekt-baseline.xml）
 ```
 
-产出在 `app/build/outputs/apk/`。CI（`.github/workflows/ci.yml`）在 push 到 `main` 时自动跑单测 + Lint。
+产出在 `app/build/outputs/apk/`。CI（`.github/workflows/ci.yml`）在 push 到 `main` 时自动跑单测 + Lint + detekt。`detekt` 只拦**新增**告警：存量已冻结在 baseline 里。
 
 
 ## 反馈与贡献

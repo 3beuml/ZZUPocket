@@ -18,6 +18,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.detekt)
 }
 
 android {
@@ -112,6 +113,40 @@ kotlin {
 // Room 导出 schema，便于日后写迁移。ksp{} 是项目级扩展，必须放在 android{} 之外。
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// ── detekt：静态分析（补齐 Android Lint 之外的一层）────────────────────
+// 为什么加：1,600 行的 ScheduleViewModel、1,200 行的 ScheduleGrid，靠人 review 看不完。
+// detekt 免费抓：长方法/长参数列表/复杂度过高/重复代码块/空 catch。
+//
+// 策略是「冻结存量、只拦新增」：
+//  - baseline = detekt-baseline.xml 冻结当前全部告警，所以 CI 立刻能绿；
+//  - 之后谁引入新告警（或改动触发既有告警）CI 就红。
+// 存量清理按类型一批一批来，不在这轮里一次性改 100+ 处。
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(files("$rootDir/config/detekt/detekt.yml"))
+    baseline = file("detekt-baseline.xml")
+    source.setFrom(
+        files(
+            "src/main/java",
+            "src/debug/java",
+            "src/test/java",
+            "src/androidTest/java",
+        ),
+    )
+}
+
+tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
+    jvmTarget = "17"
+    parallel = true
+    reports {
+        html.required.set(true)
+        xml.required.set(true)
+        txt.required.set(false)
+        sarif.required.set(false)
+        md.required.set(false)
+    }
 }
 
 dependencies {
