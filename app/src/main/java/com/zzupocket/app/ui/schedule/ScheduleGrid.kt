@@ -868,14 +868,9 @@ private fun ExamCenter(
 }
 
 /** "14:30" → LocalTime；解析不出来返回 null（未排定的考试已在数据层过滤，这里兜底）。 */
-private fun parseHhmm(text: String?): LocalTime? {
-    val raw = text?.trim().orEmpty()
-    val m = Regex("^(\\d{1,2}):(\\d{2})$").find(raw) ?: return null
-    val h = m.groupValues[1].toIntOrNull() ?: return null
-    val mm = m.groupValues[2].toIntOrNull() ?: return null
-    if (h !in 0..23 || mm !in 0..59) return null
-    return LocalTime.of(h, mm)
-}
+/** 时刻解析统一走 [com.zzupocket.app.domain.TimeParsing.toLocalTime]（含范围校验）。 */
+private fun parseHhmm(text: String?): LocalTime? =
+    com.zzupocket.app.domain.TimeParsing.toLocalTime(text)
 
 @Composable
 private fun CourseBlock(

@@ -94,12 +94,7 @@ object DndPlanner {
 
     private fun hhmmToMin(v: Int): Int = (v / 100) * 60 + (v % 100)
 
-    private fun parseHhmm(s: String?): Int? {
-        val parts = s?.split(":") ?: return null
-        if (parts.size != 2) return null
-        val h = parts[0].toIntOrNull() ?: return null
-        val m = parts[1].toIntOrNull() ?: return null
-        if (h !in 0..23 || m !in 0..59) return null
-        return h * 60 + m
-    }
+    /** 时刻解析统一走 [com.zzupocket.app.domain.TimeParsing.toMinute]（含范围校验）。 */
+    private fun parseHhmm(s: String?): Int? =
+        com.zzupocket.app.domain.TimeParsing.toMinute(s)
 }

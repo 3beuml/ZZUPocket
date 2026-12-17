@@ -155,14 +155,9 @@ object WakePlanner {
     }
 
     /** "08:00" / "8:00" → 480；解析不出来返回 null。 */
-    private fun parseHhmmToMinute(text: String?): Int? {
-        val raw = text?.trim().orEmpty()
-        val m = Regex("^(\\d{1,2}):(\\d{2})$").find(raw) ?: return null
-        val h = m.groupValues[1].toIntOrNull() ?: return null
-        val mm = m.groupValues[2].toIntOrNull() ?: return null
-        if (h !in 0..23 || mm !in 0..59) return null
-        return h * 60 + mm
-    }
+    /** 时刻解析统一走 [com.zzupocket.app.domain.TimeParsing.toMinute]（含范围校验）。 */
+    private fun parseHhmmToMinute(text: String?): Int? =
+        com.zzupocket.app.domain.TimeParsing.toMinute(text)
 
     internal fun epochOf(date: LocalDate, minuteOfDay: Int, zone: ZoneId): Long =
         date.atStartOfDay(zone).plusMinutes(minuteOfDay.toLong()).toInstant().toEpochMilli()

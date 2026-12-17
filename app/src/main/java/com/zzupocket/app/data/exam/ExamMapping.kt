@@ -132,12 +132,12 @@ internal fun parseTimeElement(element: kotlinx.serialization.json.JsonElement?):
 }
 
 /** HHMM 数字 → 时刻：`1600` → 16:00；`830` → 08:30。非法值返回 null。 */
-internal fun parseHhmm(value: Int): LocalTime? = runCatching {
-    val hour = value / 100
-    val minute = value % 100
-    if (hour !in 0..23 || minute !in 0..59) return@runCatching null
-    LocalTime.of(hour, minute)
-}.getOrNull()
+/**
+ * 教务把时刻编码成整数（`800` = 08:00、`1430` = 14:30），统一走
+ * [com.zzupocket.app.domain.TimeParsing.fromHhmmInt]。
+ */
+internal fun parseHhmm(value: Int): LocalTime? =
+    com.zzupocket.app.domain.TimeParsing.fromHhmmInt(value)
 
 /** 宽松解析日期：`2026-12-28`、`2026/12/28` 都接受；解析不出返回 null。 */
 internal fun parseDate(raw: String?): LocalDate? {

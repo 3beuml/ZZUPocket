@@ -348,14 +348,14 @@ private fun minutesBetween(start: String?, end: String?): Int {
     return (b - a).coerceAtLeast(0)
 }
 
-private fun parseHhmm(text: String?): Int? {
-    val raw = text?.trim().orEmpty()
-    val parts = raw.split(":")
-    if (parts.size != 2) return null
-    val h = parts[0].toIntOrNull() ?: return null
-    val m = parts[1].toIntOrNull() ?: return null
-    return h * 60 + m
-}
+/**
+ * 时刻解析统一走 [TimeParsing.toMinute]。
+ *
+ * 这里原本是本文件内的一份实现，**没有范围校验**：传 "25:99" 会算出 1599 分钟
+ * （26 小时 39 分），时间轴画到屏幕外。收敛到 domain 层后范围校验统一生效。
+ */
+private fun parseHhmm(text: String?): Int? =
+    com.zzupocket.app.domain.TimeParsing.toMinute(text)
 
 @Composable
 private fun DetailRow(label: String, value: String) {

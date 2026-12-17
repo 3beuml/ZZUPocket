@@ -154,8 +154,8 @@ fun eventUid(session: Session): String =
 private fun periodRangeText(startUnit: Int, endUnit: Int): String =
     if (startUnit == endUnit) "第$startUnit 节" else "第$startUnit-$endUnit 节"
 
-private fun parseHhmm(text: String): LocalTime? =
-    runCatching { LocalTime.parse(text.trim()) }.getOrNull()
+/** 时刻解析统一走 [TimeParsing.toLocalTime]（含范围校验）。 */
+private fun parseHhmm(text: String): LocalTime? = TimeParsing.toLocalTime(text)
 
 // ── .ics 生成（RFC 5545）─────────────────────────────────────────────────
 
