@@ -1,8 +1,9 @@
 package com.zzupocket.app.ui.campus
 
-import android.util.Log
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.repo.RoomRepository
@@ -136,7 +137,7 @@ class RoomViewModel(
 
     private suspend fun bootstrap() {
         _state.update { it.copy(loading = true, error = null) }
-        Log.i(TAG, "bootstrap：进页")
+        AppLog.i(TAG, "bootstrap：进页")
         try {
             val periods = scheduleRepo.periods()
             val semester = scheduleRepo.currentSemester()
@@ -153,7 +154,7 @@ class RoomViewModel(
             // 走不到快照渲染的话明明有数据也整页红条（2026-11-05 用户蜂窝实测，#15 复发）。
             val shownFromCache = renderCachedSnapshot()
             runCatching { refreshLocalSnapshots() } // 筛选面板"本地保存"区的数据源
-            Log.i(
+            AppLog.i(
                 TAG,
                 "bootstrap：快照渲染 shown=$shownFromCache rows=${_state.value.loadedRooms} " +
                     "fetchedAt=${_state.value.lastFetchedAt} campusId=${_state.value.campusId}",
@@ -177,7 +178,7 @@ class RoomViewModel(
                 campus != null
             }
             if (!dictResult.getOrDefault(false)) {
-                Log.w(TAG, "bootstrap：字典加载失败", dictResult.exceptionOrNull())
+                AppLog.w(TAG, "bootstrap：字典加载失败", dictResult.exceptionOrNull())
                 // 字典彻底拿不到（网络 + 盘里都没有）：从快照行反推楼栋列表，
                 // 保住筛选弹窗可用——断网也该能按楼栋看快照（2026-11-12 用户实测：
                 // 字典失败后弹窗 0 栋、刷新卡死，一整天只能瞪着快照）。
@@ -187,7 +188,7 @@ class RoomViewModel(
                 )
                 return
             }
-            Log.i(TAG, "bootstrap：字典 OK buildings=${_state.value.buildings.size}")
+            AppLog.i(TAG, "bootstrap：字典 OK buildings=${_state.value.buildings.size}")
             // ③ 距上次成功抓取不足 30 分钟就不联网了（空教室是分钟级数据，但也不该每秒重拉）
             if (shownFromCache && !com.zzupocket.app.core.SyncPolicy.shouldRefresh(
                     now = System.currentTimeMillis(),
@@ -195,17 +196,17 @@ class RoomViewModel(
                     ttlMs = ROOM_TTL_MS,
                 )
             ) {
-                Log.i(TAG, "bootstrap：快照够新（${_state.value.lastFetchedAt}），跳过联网")
+                AppLog.i(TAG, "bootstrap：快照够新（${_state.value.lastFetchedAt}），跳过联网")
                 _state.update { it.copy(loading = false) }
                 startPrefetchIfOnline()
                 return
             }
-            Log.i(TAG, "bootstrap：开始联网抓取")
+            AppLog.i(TAG, "bootstrap：开始联网抓取")
             fetch(reset = true)
-            Log.i(TAG, "bootstrap：抓取完成 rooms=${_state.value.loadedRooms}")
+            AppLog.i(TAG, "bootstrap：抓取完成 rooms=${_state.value.loadedRooms}")
             startPrefetchIfOnline()
         } catch (e: Throwable) {
-            Log.w(TAG, "bootstrap：异常降级", e)
+            AppLog.w(TAG, "bootstrap：异常降级", e)
             degradeToCache(e)
         }
     }
@@ -288,7 +289,7 @@ class RoomViewModel(
     }
 
     private suspend fun degradeToCache(e: Throwable) {
-        Log.w(TAG, "空教室降级：快照兜底 rows=${allRooms.size} auth=${e is com.zzupocket.app.core.AppError.ReLoginRequired}", e)
+        AppLog.w(TAG, "空教室降级：快照兜底 rows=${allRooms.size} auth=${e is com.zzupocket.app.core.AppError.ReLoginRequired}", e)
         if (allRooms.isNotEmpty()) {
             // 鉴权失效必须亮出来（红条）：温和的"获取于 HH:mm · 点此刷新"会把它
             // 吞掉——用户不知道要重新登录，只会觉得"点了刷新没反应"
@@ -422,7 +423,7 @@ class RoomViewModel(
     /** 拉教室（[reset] = 从第一页开始） */
     private suspend fun fetch(reset: Boolean) {
         val s = _state.value
-        Log.i(
+        AppLog.i(
             TAG,
             "fetch：reset=$reset date=${s.date} campusId=${s.campusId} " +
                 "buildings=${s.buildings.size} selected=${s.selectedBuildings.size} page=${s.page}",
@@ -460,7 +461,7 @@ class RoomViewModel(
             page = page,
             pageSize = pageSize,
         )
-        Log.i(TAG, "fetch：拿到 ${result.data.size} 间（page=$page/${result.page?.totalPages}）")
+        AppLog.i(TAG, "fetch：拿到 ${result.data.size} 间（page=$page/${result.page?.totalPages}）")
         val units = s.periods.map { it.startTime to it.endTime }
         val buildingNames = s.buildings.associate { it.id to it.nameZh }
         val newRows = result.data.filterNot { it.virtual }.map { room ->
@@ -554,7 +555,7 @@ class RoomViewModel(
                 if (s.buildings.isEmpty()) error("楼栋字典未就绪，无法保存")
                 RoomPrefetch.fetchAndSaveDay(campusId, s.buildings, date)
             }.getOrElse { e ->
-                Log.w(TAG, "手动保存 $date 失败", e)
+                AppLog.w(TAG, "手动保存 $date 失败", e)
                 null
             }
             refreshLocalSnapshots()
@@ -595,7 +596,7 @@ class RoomViewModel(
 
     fun refresh() {
         if (_state.value.loading) {
-            Log.w(TAG, "refresh：被 loading 守卫拦下（上一轮未结束）")
+            AppLog.w(TAG, "refresh：被 loading 守卫拦下（上一轮未结束）")
             return
         }
         _state.update { it.copy(loading = true, error = null) }
@@ -607,7 +608,7 @@ class RoomViewModel(
                 repo.campuses(force = true)
                 _state.value.campusId?.let { repo.buildings(it, force = true) }
             }.exceptionOrNull()
-            if (dictError != null) Log.w(TAG, "refresh：字典强刷失败", dictError)
+            if (dictError != null) AppLog.w(TAG, "refresh：字典强刷失败", dictError)
             if (_state.value.campusId == null) {
                 val dictErr = dictError ?: IllegalStateException("校区字典未加载")
                 // 字典强刷失败 + 本地无数据：也要重读快照（同 fetch 失败分支的缺口）

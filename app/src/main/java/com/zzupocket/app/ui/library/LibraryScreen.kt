@@ -4,7 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
-import android.util.Log
+
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.LIB_COOKIE_URL
@@ -117,7 +118,7 @@ private suspend fun checkLibReachable(): Boolean = withContext(Dispatchers.IO) {
         conn.requestMethod = "HEAD"
         conn.responseCode > 0
     } catch (e: Exception) {
-        Log.i(TAG, "预检失败（大概率不在校园网）：${e.javaClass.simpleName}")
+        AppLog.i(TAG, "预检失败（大概率不在校园网）：${e.javaClass.simpleName}")
         false
     }
 }
@@ -129,7 +130,7 @@ private val BLOCKED_HOSTS = listOf("unpkg.com", "cdn.jsdelivr.net", "fonts.googl
 private fun blockCdn(request: WebResourceRequest?): WebResourceResponse? {
     val url = request?.url?.toString().orEmpty()
     if (BLOCKED_HOSTS.any { url.contains(it) }) {
-        Log.i(TAG, "blocked $url")
+        AppLog.i(TAG, "blocked $url")
         return WebResourceResponse(
             "application/javascript",
             "utf-8",
@@ -193,11 +194,11 @@ internal fun prewarmLibrary(context: Context) {
             ): WebResourceResponse? = blockCdn(request)
 
             override fun onPageFinished(v: WebView?, url: String?) {
-                v?.evaluateJavascript(VH_FIX_JS) { r -> Log.i(TAG, "prewarm vhfix -> $r") }
+                v?.evaluateJavascript(VH_FIX_JS) { r -> AppLog.i(TAG, "prewarm vhfix -> $r") }
                 // 落到 /h5/ 的任意路由即视为可用（#/cas/ 是登录中转，#/mo/home 是首页）
                 if (url?.contains("/h5/") == true) {
                     prewarmedReady = true
-                    Log.i(TAG, "prewarmed ready: $url")
+                    AppLog.i(TAG, "prewarmed ready: $url")
                 }
             }
 
@@ -207,7 +208,7 @@ internal fun prewarmLibrary(context: Context) {
                 err: WebResourceError?,
             ) {
                 if (request?.isForMainFrame == true) {
-                    Log.w(TAG, "prewarm failed: ${err?.description}")
+                    AppLog.w(TAG, "prewarm failed: ${err?.description}")
                     if (cachedWebView === v) cachedWebView = null
                 }
             }
@@ -220,7 +221,7 @@ internal fun prewarmLibrary(context: Context) {
         layout(0, 0, w, h)
     }
     cachedWebView = view
-    Log.i(TAG, "prewarm start ${w}x$h viewport")
+    AppLog.i(TAG, "prewarm start ${w}x$h viewport")
     CoroutineScope(Dispatchers.Main).launch {
         val ticketResult = runCatching {
             com.zzupocket.app.AppGraph.authRepository.libraryReservationTicketUrl()
@@ -234,7 +235,7 @@ internal fun prewarmLibrary(context: Context) {
         // 预热期间用户可能已经进了正式页面（实例被换掉），此时别再往旧实例上加载
         if (cachedWebView !== view) return@launch
         view.loadUrl(ticketUrl ?: LIBRARY_URL)
-        Log.i(TAG, "prewarm load=${if (ticketUrl != null) "ticket" else "bare"}")
+        AppLog.i(TAG, "prewarm load=${if (ticketUrl != null) "ticket" else "bare"}")
     }
 }
 
@@ -483,7 +484,7 @@ fun LibraryScreen(
                 tries++
                 if (tries > 80) {
                     contentReady = true
-                    Log.w(TAG, "content probe gave up, showing page as-is")
+                    AppLog.w(TAG, "content probe gave up, showing page as-is")
                     continue
                 }
             }
@@ -492,7 +493,7 @@ fun LibraryScreen(
                     val r = result.orEmpty()
                     if (r != last) {
                         last = r
-                        Log.i(TAG, "probe#$tries $r")
+                        AppLog.i(TAG, "probe#$tries $r")
                     }
                     if (r.contains("ready") && !contentReady) {
                         contentReady = true
@@ -501,7 +502,7 @@ fun LibraryScreen(
                         } else {
                             -1L
                         }
-                        Log.i(TAG, "content ready after ${cost}ms (probes=$tries, $r)")
+                        AppLog.i(TAG, "content ready after ${cost}ms (probes=$tries, $r)")
                     }
                 }
             }
@@ -517,7 +518,7 @@ fun LibraryScreen(
                                 CookieManager.getInstance().getCookie(LIB_COOKIE_URL)
                             }.getOrNull()
                             val ok = AppGraph.libSessionSource.onWebViewLogin(t, cookie)
-                            Log.i(TAG, "captured lib session token (len=${t.length}, cookie=${cookie != null}, adopted=$ok)")
+                            AppLog.i(TAG, "captured lib session token (len=${t.length}, cookie=${cookie != null}, adopted=$ok)")
                             lastSessionToken = t
                             pendingSessionToken = ""
                         } else {
@@ -533,7 +534,7 @@ fun LibraryScreen(
                     val d = result.orEmpty().replace("\\u003d", "=").trim('"')
                     if (d.isNotEmpty() && d != lastDiag) {
                         lastDiag = d
-                        Log.i(TAG, "diagnostics $d")
+                        AppLog.i(TAG, "diagnostics $d")
                     }
                 }
             }
@@ -543,7 +544,7 @@ fun LibraryScreen(
                     val v = result.orEmpty().trim('"')
                     if (v != lastVhFix) {
                         lastVhFix = v
-                        Log.i(TAG, "vhfix -> $v")
+                        AppLog.i(TAG, "vhfix -> $v")
                     }
                 }
             }
@@ -592,7 +593,7 @@ fun LibraryScreen(
                     // 预热装好的实例也走这里（prewarmedReady 时页面已经在加载/加载完了）。
                     cachedWebView?.let { old ->
                         (old.parent as? ViewGroup)?.removeView(old)
-                        Log.i(TAG, "reuse cached WebView (prewarmedReady=$prewarmedReady)")
+                        AppLog.i(TAG, "reuse cached WebView (prewarmedReady=$prewarmedReady)")
                         return@AndroidView old
                     }
                     // ⚠️ 用 applicationContext 创建：实例会跨页面存活，挂 Activity 会泄漏
@@ -608,7 +609,7 @@ fun LibraryScreen(
                             if (width <= 0 || height <= 0) return
                             started = true
                             loadStartedAt = System.currentTimeMillis()
-                            Log.i(TAG, "loadUrl($how) view=${width}x$height")
+                            AppLog.i(TAG, "loadUrl($how) view=${width}x$height")
                             // 先在后台换一张 CAS 服务票据：带票据打开 = 进去就是登录态，
                             // 用户不必在网页里再登一次（TeishuCan 点开即进就是这么做）。
                             // 换票失败/未登录则退回裸地址，行为与优化前一致。
@@ -618,12 +619,12 @@ fun LibraryScreen(
                                         .libraryReservationTicketUrl()
                                 }.getOrNull()
                                 val target = ticketUrl ?: LIBRARY_URL
-                                Log.i(TAG, "load target=${if (ticketUrl != null) "ticket" else "bare"}")
+                                AppLog.i(TAG, "load target=${if (ticketUrl != null) "ticket" else "bare"}")
                                 loadUrl(target)
                             }
                         }
                         addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-                            Log.i(TAG, "view size ${right - left}x${bottom - top}")
+                            AppLog.i(TAG, "view size ${right - left}x${bottom - top}")
                             startOnce("onLayout")
                         }
 
@@ -631,22 +632,22 @@ fun LibraryScreen(
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 progress = 0
                                 lastUrl = url
-                                Log.i(TAG, "start $url")
+                                AppLog.i(TAG, "start $url")
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 progress = 100
-                                Log.i(TAG, "finish $url")
+                                AppLog.i(TAG, "finish $url")
                                 view?.postDelayed({
                                     runCatching {
                                         view.evaluateJavascript(NUDGE_JS) { r ->
-                                            Log.i(TAG, "nudge $url -> $r")
+                                            AppLog.i(TAG, "nudge $url -> $r")
                                         }
                                     }
                                     // 页面加载完立刻修 vh（弹层是后出现的，但样式表已经挂好，一出现就生效）
                                     runCatching {
                                         view.evaluateJavascript(VH_FIX_JS) { r ->
-                                            Log.i(TAG, "vhfix(finish) -> $r")
+                                            AppLog.i(TAG, "vhfix(finish) -> $r")
                                         }
                                     }
                                 }, 250)
@@ -657,7 +658,7 @@ fun LibraryScreen(
                                 request: WebResourceRequest?,
                                 err: WebResourceError?,
                             ) {
-                                Log.w(
+                                AppLog.i(
                                     TAG,
                                     "error main=${request?.isForMainFrame} code=${err?.errorCode} " +
                                         "desc=${err?.description} url=${request?.url}",
@@ -673,7 +674,7 @@ fun LibraryScreen(
                                 request: WebResourceRequest?,
                                 errorResponse: WebResourceResponse?,
                             ) {
-                                Log.w(TAG, "http ${errorResponse?.statusCode} ${request?.url}")
+                                AppLog.i(TAG, "http ${errorResponse?.statusCode} ${request?.url}")
                             }
 
                             /** 拦掉国外 CDN：连不上又一直等，正是页面卡住的常见原因 */
@@ -689,12 +690,12 @@ fun LibraryScreen(
                             }
 
                             override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
-                                Log.i(TAG, "console ${message?.messageLevel()} ${message?.message()}")
+                                AppLog.i(TAG, "console ${message?.messageLevel()} ${message?.message()}")
                                 return true
                             }
                         }
 
-                        Log.i(TAG, "factory created, waiting for layout")
+                        AppLog.i(TAG, "factory created, waiting for layout")
                         post { startOnce("post") }
                         postDelayed({ startOnce("fallback") }, 1200)
                         webView = this
@@ -709,7 +710,7 @@ fun LibraryScreen(
                     progress = progress,
                     showSkip = showSkip,
                     onSkip = {
-                        Log.i(TAG, "user skipped the loading veil")
+                        AppLog.i(TAG, "user skipped the loading veil")
                         contentReady = true
                     },
                 )

@@ -65,6 +65,24 @@ ui_bad=$(code_of "$SRC/ui" \
   | grep -vE "private val \w+: \w+Store" \
   || true)
 
+#
+# 2) src/main 禁止裸 Log.*，必须走 AppLog
+#
+# 为什么：Log.* 只进 logcat，用户导出诊断日志时拿不到。而用户报障时真正需要的
+# 证据（CAS 跳转、网关拦截、GMS 探测）恰好都在这些调用里 —— 「失败可解释」的
+# 承诺就断在这一步。
+#
+# AppLog 的规则：w/e 落盘、d/i 只 logcat（过程日志全落盘会淹没关键事件，
+# 512KB 的滚动窗口几天就满）。所以这里只禁裸 Log，不要求把每一条都改成落盘。
+#
+# 例外：
+#  a) AppLog / RollingLog / CrashCapture 自身 —— 它们就是日志出口的实现；
+#  b) 注入进 WebView 的 JavaScript 字符串里的 console.log（不是 Kotlin 调用）——
+#     grep 只认 Kotlin 的 `Log.x(` 形式，JS 的 `console.log(` 不会命中。
+log_bad=$(grep -rnE '\bLog\.(v|d|i|w|e)\(' "$SRC" --include='*.kt' 2>/dev/null \
+  | grep -vE '/core/log/(AppLog|RollingLog|CrashCapture)\.kt:' \
+  || true)
+
 fail=0
 report() { # $1=标题 $2=内容
   if [[ -n "$2" ]]; then
@@ -78,9 +96,11 @@ report "架构违规：domain 层反向依赖了 data/ui ——" "$domain_bad"
 report "架构违规：data 层反向依赖了 ui ——" "$data_bad"
 report "架构违规：core 层反向依赖了 domain/data/ui ——" "$core_bad"
 report "架构违规：ui 层直连了 data 的内部实现包（应经 AppGraph 或 domain 模型）——" "$ui_bad"
+report "日志违规：src/main 出现裸 Log.*（只进 logcat，用户导不出）—— 改用 AppLog" "$log_bad"
 
 if [[ $fail -eq 0 ]]; then
   echo "✅ 分层依赖方向检查通过（core → domain → data → ui 单向，ui 不碰 data 实现包）"
+  echo "✅ 日志出口检查通过（业务日志统一走 AppLog）"
 fi
 
 exit $fail

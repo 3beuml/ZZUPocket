@@ -1,6 +1,8 @@
 package com.zzupocket.app.data.gms
 
-import android.util.Log
+import com.zzupocket.app.core.log.AppLog
+
+
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -165,7 +167,7 @@ object GmsProbe {
             }
             // 响应原文只进 logcat（可能含姓名/学号，不能进要外发的报告）
             runCatching {
-                Log.i(TAG, "RAW $path [$status] ${body.take(4000)}")
+                AppLog.i(TAG, "RAW $path [$status] ${body.take(4000)}")
             }
         }
 
@@ -234,7 +236,7 @@ object GmsProbe {
                 }
             }
             val text = sb.toString()
-            runCatching { Log.i(TAG, "REPORT\n$text") }
+            runCatching { AppLog.i(TAG, "REPORT\n$text") }
             return text
         }
 
@@ -301,7 +303,7 @@ object GmsProbe {
         )
 
         val report = sb.toString()
-        runCatching { Log.i(TAG, "IDENTITY\n$report") }
+        runCatching { AppLog.i(TAG, "IDENTITY\n$report") }
         return report
     }
 

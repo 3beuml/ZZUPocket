@@ -1,6 +1,7 @@
 package com.zzupocket.app.ui.campus
 
-import android.util.Log
+
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.domain.ROOM_PAGE_SIZE_LARGE
 import com.zzupocket.app.domain.RoomCacheRow
@@ -82,17 +83,17 @@ internal object RoomPrefetch {
                     val day = LocalDate.now().plusDays(offset.toLong())
                     val result = runCatching { fetchAndSaveDay(campusId, buildings, day) }
                         .getOrElse { e ->
-                            Log.w(TAG, "预取 $day 失败", e)
+                            AppLog.w(TAG, "预取 $day 失败", e)
                             RoomDayResult(totalBatches = 0, savedBatches = 0, skippedBatches = 0)
                         }
                     consecutiveFailures = if (result.complete) 0 else consecutiveFailures + 1
-                    Log.i(
+                    AppLog.i(
                         TAG,
                         "预取 $day：${result.totalBatches} 批（存 ${result.savedBatches} / 跳 ${result.skippedBatches}）" +
                             "完整=${result.complete}",
                     )
                     if (!shouldContinuePrefetch(consecutiveFailures)) {
-                        Log.w(TAG, "连续 $consecutiveFailures 天不完整，本轮预取停止")
+                        AppLog.w(TAG, "连续 $consecutiveFailures 天不完整，本轮预取停止")
                         break
                     }
                 }
@@ -132,25 +133,25 @@ internal object RoomPrefetch {
             val rows = try {
                 fetchAllPages(batch, date, buildings)
             } catch (e: Throwable) {
-                Log.w(TAG, "快照批次 ${index + 1}/${batches.size} 抓取失败，跳过该批", e)
+                AppLog.w(TAG, "快照批次 ${index + 1}/${batches.size} 抓取失败，跳过该批", e)
                 continue
             }
             if (rows.isEmpty()) {
                 // 空响应不写库：删了好数据又没有替代行等于误删；该批留待下次重试
-                Log.w(TAG, "快照批次 ${index + 1}/${batches.size} 返回 0 间，留待重试")
+                AppLog.w(TAG, "快照批次 ${index + 1}/${batches.size} 返回 0 间，留待重试")
                 continue
             }
             runCatching {
                 scheduleRepo.saveRoomSnapshotBatch(date.toString(), campusId, batch, rows)
             }.onFailure { e ->
-                Log.w(TAG, "快照批次 ${index + 1}/${batches.size} 落库失败", e)
+                AppLog.w(TAG, "快照批次 ${index + 1}/${batches.size} 落库失败", e)
             }.onSuccess {
                 saved++
                 // 诊断（仅 debug 包）：该批请求了哪些楼、各回来多少间
                 if (com.zzupocket.app.BuildConfig.DEBUG) {
                     val byBuilding = rows.groupBy { it.buildingId }
                         .map { (b, r) -> "b$b:${r.size}" }.sorted()
-                    Log.i(TAG, "批次 ${index + 1}/${batches.size}：${rows.size} 间 [${byBuilding.joinToString(",")}]")
+                    AppLog.i(TAG, "批次 ${index + 1}/${batches.size}：${rows.size} 间 [${byBuilding.joinToString(",")}]")
                 }
             }
         }

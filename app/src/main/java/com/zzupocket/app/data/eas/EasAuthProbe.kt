@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.eas
 
-import android.util.Log
+
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.net.HttpClients
 import com.zzupocket.app.data.auth.AuthRepository
 import kotlinx.coroutines.Dispatchers
@@ -184,7 +185,7 @@ class EasAuthProbe(private val auth: AuthRepository) {
     )
 
     private fun finish(report: String): String {
-        report.lineSequence().forEach { Log.i(TAG, it) }
+        report.lineSequence().forEach { AppLog.i(TAG, it) }
         return report
     }
 

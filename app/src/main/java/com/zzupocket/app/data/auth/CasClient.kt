@@ -1,9 +1,10 @@
 package com.zzupocket.app.data.auth
 
 import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.domain.MfaChallenge
 import com.zzupocket.app.core.crypto.Crypto
-import android.util.Log
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -263,15 +264,16 @@ class CasClient(
                 noRedirectClient().newCall(request).execute().use { response ->
                     val location = response.header("Location")
                     if (location.isNullOrBlank()) {
-                        Log.w(TAG, "换票无 Location：HTTP ${response.code} service=${service.take(60)}")
+                        // 换票失败是用户登录链最常断的一环，落盘才能在报障时回溯
+                        AppLog.w(TAG, "换票无 Location：HTTP ${response.code} service=${service.take(60)}")
                         null
                     } else {
-                        Log.i(TAG, "换票成功 HTTP ${response.code} → ${location.take(120)}")
+                        AppLog.i(TAG, "换票成功 HTTP ${response.code} → ${location.take(120)}")
                         location
                     }
                 }
             }.getOrElse { cause ->
-                Log.w(TAG, "换票失败 service=${service.take(60)}", cause)
+                AppLog.w(TAG, "换票失败 service=${service.take(60)}", cause)
                 null
             }
         }

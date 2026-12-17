@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.auth
 
-import android.util.Log
+
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.net.HttpClients
 import com.zzupocket.app.domain.GatewayProbe
@@ -112,7 +113,7 @@ class NoxGatewayClient(private val store: TokenStore) {
             if (post in 300..399) return@withContext GatewayProbe.BLOCKED
             GatewayProbe.OPEN // 401/403 = 网关放行、教务鉴权层拒绝（正常）
         } catch (e: Exception) {
-            Log.w(TAG, "探测教务可达性失败（网络不通）", e)
+            AppLog.w(TAG, "探测教务可达性失败（网络不通）", e)
             GatewayProbe.UNREACHABLE
         }
     }
@@ -144,11 +145,11 @@ class NoxGatewayClient(private val store: TokenStore) {
         val account = store.noxAccount
         val password = store.noxPassword
         if (account.isNullOrBlank() || password.isNullOrEmpty()) {
-            Log.w(TAG, "网关自动认证缺凭据（用户尚未在 app 内重新登录过）")
+            AppLog.w(TAG, "网关自动认证缺凭据（用户尚未在 app 内重新登录过）")
             return false
         }
         if (!ignoreCooldown && System.currentTimeMillis() < cooldownUntil) {
-            Log.d(TAG, "网关自动认证冷却中，跳过")
+            AppLog.d(TAG, "网关自动认证冷却中，跳过")
             return false
         }
         return loginMutex.withLock {
@@ -158,13 +159,13 @@ class NoxGatewayClient(private val store: TokenStore) {
                 val ok = login(account, password, portalUrl)
                 if (ok) {
                     store.noxAuthAt = System.currentTimeMillis()
-                    Log.i(TAG, "网关自动认证成功")
+                    AppLog.i(TAG, "网关自动认证成功")
                 } else {
                     cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS
                 }
                 ok
             } catch (e: Exception) {
-                Log.w(TAG, "网关自动认证异常", e)
+                AppLog.w(TAG, "网关自动认证异常", e)
                 cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS
                 false
             }
@@ -181,7 +182,7 @@ class NoxGatewayClient(private val store: TokenStore) {
         // 门户整体挂掉时（2026-11-13 实测：连 TCP 都不响应），不探测的话每笔教务
         // 请求都会陪门户白等 3×8s，这正是"课表等很久才显示"的主要来源之一。
         if (!portalReachable(portalUrl.toHttpUrl())) {
-            Log.w(TAG, "门户不可达（4s 内连不上），跳过整条登录链")
+            AppLog.w(TAG, "门户不可达（4s 内连不上），跳过整条登录链")
             return false
         }
 
@@ -192,43 +193,43 @@ class NoxGatewayClient(private val store: TokenStore) {
             val result = httpGetRaw(portalUrl)
             when {
                 result.code == null -> {
-                    Log.w(TAG, "portal 连接失败（第 $attempt 次），不再重试")
+                    AppLog.w(TAG, "portal 连接失败（第 $attempt 次），不再重试")
                     null
                 }
                 result.code in 200..299 -> result.body
                 else -> {
-                    Log.w(TAG, "portal HTTP $result.code（第 $attempt 次）")
+                    AppLog.w(TAG, "portal HTTP $result.code（第 $attempt 次）")
                     Thread.sleep(PORTAL_RETRY_DELAY_MS)
                     null
                 }
             }
         }
-        Log.i(TAG, "portal 链落地：${landed != null}")
+        AppLog.i(TAG, "portal 链落地：${landed != null}")
         if (landed == null) return false
 
         // ② current/status：拿 LDAP instanceId
         val statusBody = httpPostJson(STATUS_URL, "{}")
-            ?: run { Log.w(TAG, "current/status 无响应"); return false }
+            ?: run { AppLog.w(TAG, "current/status 无响应"); return false }
         val instanceId = JSONObject(statusBody)
             .optJSONObject("data")
             ?.optJSONArray("nextAction")
             ?.let { findInstanceId(it) }
             ?: run {
-                Log.w(TAG, "current/status 里找不到 LDAP 实例：$statusBody")
+                AppLog.w(TAG, "current/status 里找不到 LDAP 实例：$statusBody")
                 return false
             }
-        if (com.zzupocket.app.BuildConfig.DEBUG) Log.i(TAG, "LDAP instanceId=$instanceId")
+        if (com.zzupocket.app.BuildConfig.DEBUG) AppLog.i(TAG, "LDAP instanceId=$instanceId")
 
         // ③ cypher：RSA 公钥
         val pubKey = JSONObject(httpGetBody(CYPHER_URL) ?: return false)
             .optJSONObject("data")?.optString("pubKey").orEmpty()
-        if (pubKey.isBlank()) { Log.w(TAG, "cypher 无公钥"); return false }
+        if (pubKey.isBlank()) { AppLog.w(TAG, "cypher 无公钥"); return false }
 
         // ④ RSA 加密密码（PKCS#1 v1.5，与页面 JSEncrypt 同格式）
         val credential = try {
             rsaEncrypt(pubKey, password)
         } catch (e: Exception) {
-            Log.w(TAG, "密码加密失败", e); return false
+            AppLog.w(TAG, "密码加密失败", e); return false
         }
 
         // ⑤ login
@@ -248,10 +249,10 @@ class NoxGatewayClient(private val store: TokenStore) {
             put("env", JSONObject())
         }
         val loginBody = httpPostJson(LOGIN_URL, payload.toString())
-            ?: run { Log.w(TAG, "login 无响应"); return false }
+            ?: run { AppLog.w(TAG, "login 无响应"); return false }
         val loginJson = JSONObject(loginBody)
         val status = loginJson.optInt("status", -1)
-        if (com.zzupocket.app.BuildConfig.DEBUG) Log.i(TAG, "login 响应：status=$status body=${loginBody.take(300)}")
+        if (com.zzupocket.app.BuildConfig.DEBUG) AppLog.i(TAG, "login 响应：status=$status body=${loginBody.take(300)}")
         // 状态语义按实测校正：200/204 视为成功；其余（验证码/绑定/密码错误）一律失败
         if (status != 200 && status != 204) return false
 
@@ -263,9 +264,9 @@ class NoxGatewayClient(private val store: TokenStore) {
             ?.optJSONObject("toUrls")?.optString("redirectUrl")
         if (!redirectUrl.isNullOrBlank()) {
             val follow = httpGetRaw(redirectUrl)
-            Log.i(TAG, "login 后回跳 ${redirectUrl.take(120)} → ${if (follow.code in 200..399) "已到达" else "未完成(${follow.code ?: "连接失败"})"}")
+            AppLog.i(TAG, "login 后回跳 ${redirectUrl.take(120)} → ${if (follow.code in 200..399) "已到达" else "未完成(${follow.code ?: "连接失败"})"}")
         } else {
-            Log.i(TAG, "login 响应无 toUrls.redirectUrl（可能网关侧流程变化）")
+            AppLog.i(TAG, "login 响应无 toUrls.redirectUrl（可能网关侧流程变化）")
         }
         return true
     }
@@ -292,12 +293,12 @@ class NoxGatewayClient(private val store: TokenStore) {
         client.newCall(Request.Builder().url(url.toHttpUrl()).get().build()).execute().use { r ->
             HttpResult(r.code, r.body?.string()).also { result ->
                 if (result.code != null && result.code !in 200..299) {
-                    Log.w(TAG, "GET 非成功状态：HTTP ${r.code} $url")
+                    AppLog.w(TAG, "GET 非成功状态：HTTP ${r.code} $url")
                 }
             }
         }
     } catch (e: Exception) {
-        Log.w(TAG, "GET 连接失败：$url", e)
+        AppLog.w(TAG, "GET 连接失败：$url", e)
         HttpResult(code = null, body = null)
     }
 
@@ -321,7 +322,7 @@ class NoxGatewayClient(private val store: TokenStore) {
             r.body?.string()?.takeIf { r.isSuccessful }
         }
     } catch (e: Exception) {
-        Log.w(TAG, "POST 失败：$url", e); null
+        AppLog.w(TAG, "POST 失败：$url", e); null
     }
 
     /** RSA/PKCS#1 v1.5 加密（公钥为 base64 DER SPKI，与页面 JSEncrypt 输入同格式） */
