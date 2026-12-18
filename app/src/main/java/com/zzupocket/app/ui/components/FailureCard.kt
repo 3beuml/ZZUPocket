@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SettingsInputAntenna
+import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
@@ -53,6 +55,15 @@ import com.zzupocket.app.core.dataAsOfLabel
 val LocalOpenLogin = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
+ * 「去 AI 提供商设置」的入口，由 AI 摘要弹层用 `CompositionLocalProvider` 下发。
+ *
+ * AI 弹层里已有「去配置 AI 提供商」的导航回调（先收起弹层再跳设置页），
+ * 失败卡的 `OPEN_AI_SETTINGS` 动作复用它，避免给弹层函数再加参数而触发静态检查基线漂移。
+ * 未下发（null）时该动作不显示按钮，只保留展开说明。
+ */
+val LocalOpenAiSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
  * **全 App 统一的失败提示卡**（「失败可解释」的呈现层）。
  *
  * 契约见 [FailurePresentation]：标题 + 一句话原因 + 一个可执行动作 + 数据截至时间；
@@ -64,6 +75,7 @@ val LocalOpenLogin = staticCompositionLocalOf<() -> Unit> { {} }
  *  - [FailureAction.RELOGIN] → `onRelogin` / [LocalOpenLogin]
  *  - [FailureAction.OPEN_GATEWAY_AUTH] → 系统浏览器打开教务系统（零信任网关认证）
  *  - [FailureAction.OPEN_WIFI_SETTINGS] / [FailureAction.OPEN_NETWORK_SETTINGS] → 系统网络设置
+ *  - [FailureAction.OPEN_AI_SETTINGS] → [LocalOpenAiSettings]（去 AI 提供商设置）
  *
  * @param subtle true = 灰底不抢眼的变体。给「有缓存、只是这次没刷新成功」的提示用
  *   （历史教训：红色错误会让用户以为账号坏了而反复重登）；硬失败用默认的红色调。
@@ -78,12 +90,19 @@ fun FailureCard(
 ) {
     val context = LocalContext.current
     val defaultRelogin = LocalOpenLogin.current
+    val defaultAiSettings = LocalOpenAiSettings.current
     val scheme = MaterialTheme.colorScheme
     var expanded by rememberSaveable(failure.kind, failure.title) { mutableStateOf(false) }
     val container = if (subtle) scheme.surfaceVariant else scheme.errorContainer
     val content = if (subtle) scheme.onSurfaceVariant else scheme.onErrorContainer
     val accent = if (subtle) scheme.primary else scheme.error
-    val action = resolveFailureAction(failure.action, context, onRetry, onRelogin ?: defaultRelogin)
+    val action = resolveFailureAction(
+        action = failure.action,
+        context = context,
+        onRetry = onRetry,
+        onRelogin = onRelogin ?: defaultRelogin,
+        onOpenAiSettings = defaultAiSettings,
+    )
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -111,15 +130,39 @@ fun FailureCard(
     }
 }
 
+/**
+ * 应用内动作（重试 / 重新登录 / 去 AI 配置）到回调的纯映射；系统级动作
+ * （浏览器认证 / 打开网络设置）需要 Context，由 [resolveFailureAction] 绑定。
+ *
+ * 单独拆成纯函数是为了能在 JVM 单测里锁定「呈现里的动作 → 页面回调」这条路由。
+ */
+internal fun failureActionCallback(
+    action: FailureAction,
+    onRetry: () -> Unit,
+    onRelogin: () -> Unit,
+    onOpenAiSettings: (() -> Unit)?,
+): (() -> Unit)? = when (action) {
+    FailureAction.RETRY -> onRetry
+    FailureAction.RELOGIN -> onRelogin
+    FailureAction.OPEN_AI_SETTINGS -> onOpenAiSettings
+    FailureAction.OPEN_GATEWAY_AUTH,
+    FailureAction.OPEN_WIFI_SETTINGS,
+    FailureAction.OPEN_NETWORK_SETTINGS,
+    FailureAction.NONE,
+    -> null
+}
+
 /** 把契约里的动作枚举落成真正可点的回调（集中一处，避免每个页面各写一遍 when）。 */
 internal fun resolveFailureAction(
     action: FailureAction,
     context: Context,
     onRetry: () -> Unit,
     onRelogin: () -> Unit,
+    onOpenAiSettings: (() -> Unit)? = null,
 ): (() -> Unit)? = when (action) {
     FailureAction.RETRY -> onRetry
     FailureAction.RELOGIN -> onRelogin
+    FailureAction.OPEN_AI_SETTINGS -> onOpenAiSettings
     FailureAction.OPEN_GATEWAY_AUTH -> { { openInBrowser(context, NoxGatewaySite.PORTAL_URL) } }
     FailureAction.OPEN_WIFI_SETTINGS -> { { openNetworkSettings(context, wifiOnly = true) } }
     FailureAction.OPEN_NETWORK_SETTINGS -> { { openNetworkSettings(context, wifiOnly = false) } }
@@ -127,7 +170,11 @@ internal fun resolveFailureAction(
 }
 
 @Composable
-private fun FailureHeader(failure: FailurePresentation, accent: Color, content: Color) {
+private fun FailureHeader(
+    failure: FailurePresentation,
+    accent: Color,
+    content: Color,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = iconOf(failure.kind),
@@ -143,11 +190,13 @@ private fun FailureHeader(failure: FailurePresentation, accent: Color, content: 
         )
     }
     Text(failure.reason, style = MaterialTheme.typography.bodySmall, color = content)
-    Text(
-        text = dataAsOfLabel(failure.dataAsOf),
-        style = MaterialTheme.typography.labelSmall,
-        color = content.copy(alpha = 0.75f),
-    )
+    if (failure.showDataAsOf) {
+        Text(
+            text = dataAsOfLabel(failure.dataAsOf),
+            style = MaterialTheme.typography.labelSmall,
+            color = content.copy(alpha = 0.75f),
+        )
+    }
     failure.note?.takeIf { it.isNotBlank() }?.let { note ->
         Text(note, style = MaterialTheme.typography.labelSmall, color = content.copy(alpha = 0.85f))
     }
@@ -200,12 +249,14 @@ private fun FailureExplanation(failure: FailurePresentation, accent: Color, cont
     }
 }
 
-private fun iconOf(kind: FailureKind): ImageVector = when (kind) {
+internal fun iconOf(kind: FailureKind): ImageVector = when (kind) {
     FailureKind.OFFLINE -> Icons.Filled.WifiOff
     FailureKind.CAMPUS_NETWORK_REQUIRED -> Icons.Filled.SettingsInputAntenna
     FailureKind.RELOGIN_REQUIRED -> Icons.Filled.Lock
     FailureKind.GATEWAY_AUTH_REQUIRED -> Icons.Filled.VpnKey
     FailureKind.BAD_CREDENTIALS -> Icons.Filled.Person
     FailureKind.MFA_REQUIRED -> Icons.Filled.Lock
+    FailureKind.PARTIAL_REFRESH -> Icons.Filled.SyncProblem
+    FailureKind.AI_SERVICE_ERROR -> Icons.Filled.AutoAwesome
     FailureKind.SERVER_ERROR, FailureKind.PARSE_ERROR, FailureKind.UNKNOWN -> Icons.Filled.ErrorOutline
 }

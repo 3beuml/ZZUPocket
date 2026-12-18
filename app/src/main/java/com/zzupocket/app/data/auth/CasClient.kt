@@ -2,6 +2,7 @@ package com.zzupocket.app.data.auth
 
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.log.AppLog
+import com.zzupocket.app.core.sanitizeUrlForDisplay
 import com.zzupocket.app.domain.MfaChallenge
 import com.zzupocket.app.core.crypto.Crypto
 
@@ -268,7 +269,8 @@ class CasClient(
                         AppLog.w(TAG, "换票无 Location：HTTP ${response.code} service=${service.take(60)}")
                         null
                     } else {
-                        AppLog.i(TAG, "换票成功 HTTP ${response.code} → ${location.take(120)}")
+                        // Location 带一次性 ticket（query 参数）：日志只留 scheme+host+path，与失败卡同一口径。
+                        AppLog.i(TAG, "换票成功 HTTP ${response.code} → ${sanitizeUrlForDisplay(location)}")
                         location
                     }
                 }

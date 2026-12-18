@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.news
 
 import com.zzupocket.app.core.net.HttpClients
+import com.zzupocket.app.core.AppError
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -74,15 +75,16 @@ class NewsClient internal constructor(
         val response = try {
             client.newCall(request).execute()
         } catch (e: IOException) {
-            throw IOException("无法连接${label}页面，请检查网络后重试", e)
+            // 类型化失败：仓库据此区分「连不上学校站点」与「服务端/页面异常」。
+            throw AppError.Network("无法连接${label}页面，请检查网络后重试", e)
         }
         response.use {
             if (it.code !in 200..299) {
-                throw IOException("${label}页面加载失败（HTTP ${it.code}）")
+                throw AppError.Server(it.code, "${label}页面加载失败（HTTP ${it.code}）")
             }
-            val body = it.body ?: throw IOException("${label}页面返回了空响应")
+            val body = it.body ?: throw AppError.Parse("${label}页面返回了空响应")
             return body.string().also { text ->
-                if (text.isBlank()) throw IOException("${label}页面内容为空")
+                if (text.isBlank()) throw AppError.Parse("${label}页面内容为空")
             }
         }
     }

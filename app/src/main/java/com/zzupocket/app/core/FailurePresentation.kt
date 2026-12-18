@@ -37,7 +37,13 @@ enum class FailureKind {
     /** 需要短信验证码（登录表单内） */
     MFA_REQUIRED,
 
-    /** 认不出来的其他失败 */
+    /** 资讯雷达只有部分栏目刷新失败，其余栏目已更新（灰底提示，不阻断阅读） */
+    PARTIAL_REFRESH,
+
+    /** 第三方 AI 摘要服务商调用失败（不是学校服务或校园网问题） */
+    AI_SERVICE_ERROR,
+
+    /** 认不出来的其他失败（含非校园网专属站点的网络失败，如公网可达的学校资讯官网） */
     UNKNOWN,
 }
 
@@ -53,6 +59,10 @@ enum class FailureAction {
     OPEN_GATEWAY_AUTH,
     OPEN_WIFI_SETTINGS,
     OPEN_NETWORK_SETTINGS,
+
+    /** 去「更多 → AI 提供商」检查 API Key / Base URL / 模型（第三方 AI 配置问题） */
+    OPEN_AI_SETTINGS,
+
     NONE,
 }
 
@@ -64,10 +74,15 @@ enum class FailureAction {
  *
  * @property dataAsOf 页面当前展示的数据是什么时候的（毫秒时间戳）；null = 还没有任何缓存。
  *   由页面从自己的缓存时间填进来——失败不等于数据消失，要如实告诉用户看的是几点钟的数据。
+ *   **有缓存可展示的页面（含兜底失败/补录/未登录刷新等路径）必须传缓存时间**；
+ *   只有确实没有任何数据快照的页面（图书馆 WebView、AI 摘要）才用 [showDataAsOf] = false
+ *   隐藏这一行——不要用 null 让卡片把「有缓存但没传时间」显示成「当前没有缓存数据」。
  * @property detail 技术细节（原始异常信息，可能很长）；只在展开区以"给开发者看的"小字出现。
  *   不放进标题/原因，避免把 `HTTP 500`、类名之类糊到用户脸上。
  * @property note 页面补充的上下文（如「本地已有快照：今天（36 间）」）；常显在卡片里，
  *   不影响统一契约的字段结构。
+ * @property showDataAsOf false = 不显示「数据截至」一行。只给 AI 摘要、图书馆 WebView 这类
+ *   确实没有学校数据快照概念的失败用；默认 true 保持其它页面既有行为，不要当成通用隐藏开关。
  */
 data class FailurePresentation(
     val kind: FailureKind,
@@ -80,6 +95,7 @@ data class FailurePresentation(
     val dataAsOf: Long? = null,
     val detail: String? = null,
     val note: String? = null,
+    val showDataAsOf: Boolean = true,
 )
 
 /**
@@ -120,4 +136,3 @@ fun dataAsOfLabel(
         else -> "数据截至 ${day.year}年${day.monthValue}月${day.dayOfMonth}日 $time"
     }
 }
-

@@ -3,6 +3,8 @@ package com.zzupocket.app.ui.news
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.FailurePresentation
+import com.zzupocket.app.data.ai.AiException
 import com.zzupocket.app.data.ai.AiPrompts
 import com.zzupocket.app.data.ai.AiProviderConfig
 import com.zzupocket.app.data.ai.AiSummaryClient
@@ -23,6 +25,7 @@ import com.zzupocket.app.domain.news.NewsClassifier
 import com.zzupocket.app.domain.news.NewsDigestExtractor
 import com.zzupocket.app.domain.news.NewsFeedFilter
 import com.zzupocket.app.domain.news.NewsFeedPolicy
+import com.zzupocket.app.domain.news.NewsRefreshFailure
 import com.zzupocket.app.domain.news.NewsSortMode
 import com.zzupocket.app.domain.news.NewsTopic
 import kotlinx.coroutines.CancellationException
@@ -44,7 +47,10 @@ import kotlinx.coroutines.launch
 data class NewsAiDetailUi(
     val text: String? = null,
     val loading: Boolean = false,
+    /** 兼容旧口径：真实调用失败时仍是原始 message；未配置/正文为空等指引也放这里 */
     val error: String? = null,
+    /** 真实调用失败的统一呈现；配置指引 / 空态 / 正文为空时为 null（不是失败卡） */
+    val failure: FailurePresentation? = null,
     val model: String = "",
     /** 地址 + 模型 + 正文指纹；任一变化都不能复用旧摘要 */
     val sourceKey: String = "",
@@ -56,6 +62,8 @@ data class NewsAiOverviewUi(
     val text: String? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    /** 真实调用失败的统一呈现；未配置 / 当前筛选无可速览资讯时为 null（不是失败卡） */
+    val failure: FailurePresentation? = null,
     val model: String = "",
     /** 生成时间；0 = 没有缓存 */
     val at: Long = 0,
@@ -138,8 +146,9 @@ class NewsViewModel(
             repository.refreshing,
             repository.lastError,
             repository.lastUpdated,
-        ) { articles, refreshing, error, updated ->
-            BaseState(articles, refreshing, error, updated)
+            repository.lastFailure,
+        ) { articles, refreshing, error, updated, failure ->
+            BaseState(articles, refreshing, error, updated, failure)
         }
     }
 
@@ -169,6 +178,14 @@ class NewsViewModel(
                 articles = NewsFeedPolicy.build(base.articles, filter),
                 refreshing = base.refreshing,
                 error = base.error,
+                failure = base.failure?.let { failure ->
+                    newsFailureUi(
+                        failure = failure,
+                        hasCache = base.articles.isNotEmpty(),
+                        dataAsOf = base.updated,
+                        isOnline = AppGraph.isOnline(),
+                    )
+                },
                 lastUpdated = base.updated,
                 filter = filter,
                 pendingCount = cache.pendingCount,
@@ -202,9 +219,9 @@ class NewsViewModel(
                     val next = current.toMutableMap()
                     cache.forEach { (id, entry) ->
                         val existing = next[id]
-                        if (existing == null ||
-                            (existing.text == null && existing.error == null && !existing.loading)
-                        ) {
+                    if (existing == null ||
+                        (existing.text == null && existing.error == null && !existing.loading)
+                    ) {
                             next[id] = NewsAiDetailUi(
                                 text = entry.text,
                                 model = entry.model,
@@ -254,12 +271,12 @@ class NewsViewModel(
         viewModelScope.launch {
             aiConfig.collect { config ->
                 if (config.configured) {
-                    _aiOverview.update { current ->
-                        if (current.error == AI_NOT_CONFIGURED) {
-                            current.copy(error = null)
-                        } else {
-                            current
-                        }
+                                _aiOverview.update { current ->
+                                    if (current.error == AI_NOT_CONFIGURED) {
+                                        current.copy(error = null, failure = null)
+                                    } else {
+                                        current
+                                    }
                     }
                 }
             }
@@ -361,9 +378,9 @@ class NewsViewModel(
             if (cached.error != null) {
                 _aiDetails.update { current ->
                     val entry = current[article.id] ?: return@update current
-                    if (entry.text != null && entry.sourceKey == sourceKey && entry.error != null) {
-                        current + (article.id to entry.copy(error = null))
-                    } else {
+                            if (entry.text != null && entry.sourceKey == sourceKey && entry.error != null) {
+                                current + (article.id to entry.copy(error = null, failure = null))
+                            } else {
                         current
                     }
                 }
@@ -441,6 +458,7 @@ class NewsViewModel(
                     it + (article.id to NewsAiDetailUi(
                         text = cached?.text,
                         error = e.message ?: "AI 摘要生成失败",
+                        failure = aiFailureFor(e),
                         model = if (keepsPrevious) cached.model else config.effectiveModel,
                         sourceKey = if (keepsPrevious) cached.sourceKey else sourceKey,
                         at = cached?.at ?: 0,
@@ -462,7 +480,7 @@ class NewsViewModel(
         if (current.text != null) {
             // 上次失败留下的 error 只属于那一次请求；重开展示旧缓存时清掉。
             if (current.error != null) {
-                _aiOverview.update { it.copy(error = null) }
+                _aiOverview.update { it.copy(error = null, failure = null) }
             }
             return
         }
@@ -521,21 +539,14 @@ class NewsViewModel(
         val config = aiConfig.value
         val targets = articles.take(5)
         if (!config.configured) {
-            _aiOverview.update { it.copy(error = AI_NOT_CONFIGURED) }
+            showOverviewGuidance(AI_NOT_CONFIGURED)
             return
         }
         if (targets.isEmpty()) {
-            _aiOverview.update { it.copy(error = "当前筛选下还没有可速览的资讯") }
+            showOverviewGuidance("当前筛选下还没有可速览的资讯")
             return
         }
-        val items = targets.map {
-            AiPrompts.OverviewItem(
-                title = it.title,
-                publisher = it.publisher,
-                publishedAt = it.publishedAt,
-                excerpt = it.excerpt,
-            )
-        }
+        val items = overviewItems(targets)
         // 生成时整份筛选列表的 id，最多 300 条；列表已按时间倒序，保留最新。
         val feedIds = trimFeedIds(articles.map { it.id })
         val topIds = targets.map { it.id }
@@ -543,7 +554,7 @@ class NewsViewModel(
 
         // 请求开始只进入 loading；旧的 text/model/filterKey/at/feedIds/topIds
         // 全部原样保留。成功才一次性写入新快照，失败/取消自然回到旧快照。
-        _aiOverview.update { it.copy(loading = true, error = null) }
+        _aiOverview.update { it.copy(loading = true, error = null, failure = null) }
         aiOverviewJob?.cancel()
         aiOverviewJob = viewModelScope.launch {
             try {
@@ -576,6 +587,7 @@ class NewsViewModel(
                     it.copy(
                         loading = false,
                         error = e.message ?: "AI 速览生成失败",
+                        failure = aiFailureFor(e),
                     )
                 }
             }
@@ -625,11 +637,37 @@ class NewsViewModel(
         return enriched
     }
 
+    /**
+     * AI 调用失败 → 统一失败呈现。AI 摘要没有「本次数据截至时间」：
+     * 生成失败时不拿旧摘要的生成时间冒充，`dataAsOf` 恒为 null 且卡片不显示该行。
+     */
+    private fun aiFailureFor(e: Exception): FailurePresentation = aiFailurePresentation(
+        cause = e,
+        aiFailure = (e as? AiException)?.aiFailure,
+        isOnline = AppGraph.isOnline(),
+    )
+
+    /** 展示速览的操作指引/空态（不是失败卡）；同时清掉上一次真实失败留下的 failure。 */
+    private fun showOverviewGuidance(message: String) {
+        _aiOverview.update { it.copy(error = message, failure = null) }
+    }
+
+    private fun overviewItems(targets: List<NewsArticle>): List<AiPrompts.OverviewItem> =
+        targets.map {
+            AiPrompts.OverviewItem(
+                title = it.title,
+                publisher = it.publisher,
+                publishedAt = it.publishedAt,
+                excerpt = it.excerpt,
+            )
+        }
+
     private data class BaseState(
         val articles: List<NewsArticle>,
         val refreshing: Boolean,
         val error: String?,
         val updated: Long?,
+        val failure: NewsRefreshFailure?,
     )
 
     private companion object {

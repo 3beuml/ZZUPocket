@@ -1,5 +1,7 @@
 package com.zzupocket.app.data.ai
 
+import com.zzupocket.app.domain.ai.AiFailure
+import com.zzupocket.app.domain.ai.AiFailureType
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -18,7 +20,33 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-class AiException(message: String, cause: Throwable? = null) : IOException(message, cause)
+/**
+ * AI 调用失败。仍继承 [IOException] 以兼容既有捕获方式；[aiFailure] 带结构化分类，
+ * 界面层据此生成「去检查 AI 配置 / 重试 / 打开网络设置」等针对性提示。
+ */
+class AiException(
+    message: String,
+    cause: Throwable? = null,
+    val aiFailure: AiFailure = AiFailure(AiFailureType.UNKNOWN, message = message),
+) : IOException(message, cause)
+
+private fun aiError(
+    message: String,
+    type: AiFailureType,
+    httpCode: Int? = null,
+    cause: Throwable? = null,
+): AiException = AiException(
+    message = message,
+    cause = cause,
+    aiFailure = AiFailure(type = type, httpCode = httpCode, message = message),
+)
+
+private fun httpFailureType(code: Int): AiFailureType = when (code) {
+    401, 402, 403, 404 -> AiFailureType.CONFIG
+    429 -> AiFailureType.RATE_LIMIT
+    in 500..599 -> AiFailureType.SERVER
+    else -> AiFailureType.UNKNOWN
+}
 
 /**
  * OpenAI 兼容的对话补全客户端。
@@ -80,9 +108,9 @@ class AiSummaryClient(
         maxTokens: Int,
     ): String {
         val key = config.apiKey.trim()
-        if (key.isBlank()) throw AiException("还没有配置 API Key")
+        if (key.isBlank()) throw aiError("还没有配置 API Key", AiFailureType.CONFIG)
         val url = runCatching { AiEndpoint.chatUrl(config.effectiveBaseUrl) }
-            .getOrElse { throw AiException(it.message ?: "Base URL 不正确") }
+            .getOrElse { throw aiError(it.message ?: "Base URL 不正确", AiFailureType.CONFIG) }
 
         val payload = ChatRequest(
             model = config.effectiveModel,
@@ -108,7 +136,11 @@ class AiSummaryClient(
                 override fun onFailure(call: Call, e: IOException) {
                     if (!continuation.isActive) return
                     continuation.resumeWithException(
-                        AiException("无法连接 AI 服务商，请检查网络或 Base URL", e),
+                        aiError(
+                            message = "无法连接 AI 服务商，请检查网络或 Base URL",
+                            type = AiFailureType.NETWORK,
+                            cause = e,
+                        ),
                     )
                 }
 
@@ -127,12 +159,18 @@ class AiSummaryClient(
     /** 读取并校验响应；[Response.use] 保证成功/失败/解析异常都会关闭连接。 */
     private fun readResponse(response: Response): String {
         val raw = response.body?.string().orEmpty()
-        if (!response.isSuccessful) throw AiException(httpMessage(response.code, raw))
+        if (!response.isSuccessful) {
+            throw aiError(
+                message = httpMessage(response.code, raw),
+                type = httpFailureType(response.code),
+                httpCode = response.code,
+            )
+        }
         val content = runCatching {
             json.decodeFromString(ChatResponse.serializer(), raw)
                 .choices.firstOrNull()?.message?.content.orEmpty().trim()
-        }.getOrElse { throw AiException("AI 返回格式无法解析") }
-        if (content.isBlank()) throw AiException("服务商返回了空摘要")
+        }.getOrElse { throw aiError("AI 返回格式无法解析", AiFailureType.RESPONSE) }
+        if (content.isBlank()) throw aiError("服务商返回了空摘要", AiFailureType.RESPONSE)
         return content
     }
 

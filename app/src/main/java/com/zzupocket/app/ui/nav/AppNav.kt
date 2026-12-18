@@ -80,6 +80,8 @@ import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.news.NewsArticle
 import com.zzupocket.app.ui.news.NewsAiDetailSheet
+import com.zzupocket.app.ui.news.NewsAiDetailActions
+import com.zzupocket.app.ui.news.NewsAiDetailUi
 import com.zzupocket.app.ui.news.NewsDetailScreen
 import com.zzupocket.app.ui.news.NewsScreen
 import com.zzupocket.app.ui.news.NewsViewModel
@@ -841,19 +843,17 @@ private fun NewsRadarHost(
         if (detailAiSheetOpen && displayedArticle != null) {
             val sheetAi = aiDetails[displayedArticle.id]
             NewsAiDetailSheet(
-                summary = sheetAi?.text,
-                loading = sheetAi?.loading == true,
-                error = sheetAi?.error,
-                model = sheetAi?.model.orEmpty(),
-                at = sheetAi?.at ?: 0,
+                detail = sheetAi ?: NewsAiDetailUi(),
                 configured = aiConfigured,
-                onGenerate = { vm.generateAiDetail(displayedArticle, force = true) },
-                onOpenSettings = {
-                    detailAiSheetOpen = false
-                    onOpenAiProvider()
-                },
-                onOpenOriginal = { openOriginal(displayedArticle.url) },
-                onDismiss = { detailAiSheetOpen = false },
+                actions = NewsAiDetailActions(
+                    onGenerate = { vm.generateAiDetail(displayedArticle, force = true) },
+                    onOpenSettings = {
+                        detailAiSheetOpen = false
+                        onOpenAiProvider()
+                    },
+                    onOpenOriginal = { openOriginal(displayedArticle.url) },
+                    onDismiss = { detailAiSheetOpen = false },
+                ),
             )
         }
     }

@@ -7,6 +7,7 @@ import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.NewsArticleEntity
 import com.zzupocket.app.domain.news.NewsArticle
 import com.zzupocket.app.domain.news.NewsCategory
+import com.zzupocket.app.domain.news.NewsRefreshFailure
 import com.zzupocket.app.domain.news.NewsSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +78,33 @@ internal fun mergeSectionResults(
         }
     }
     return SectionMerge(merged.values.toList(), hasFreshContent)
+}
+
+/**
+ * 把一轮按栏目的抓取结果归类成类型化失败（纯函数，便于单测）。
+ *
+ * @param results 每个栏目 -> 本轮抓到的列表；null 表示该栏目请求/解析抛了异常
+ * @param causes 失败栏目 -> 异常（按完成顺序记录）；只有 results 里为 null 的栏目才会出现
+ * @return 全部成功（含「个别栏目为空但其它栏目有内容」的旧行为）时返回 null
+ */
+internal fun resolveNewsRefreshFailure(
+    results: List<Pair<NewsSection, List<NewsArticle>?>>,
+    causes: Map<NewsSection, Throwable>,
+): NewsRefreshFailure? {
+    val failedSections = results.filter { it.second == null }.map { it.first.label }
+    val hasFreshContent = results.any { !it.second.isNullOrEmpty() }
+    val firstCause = causes.values.firstOrNull()
+    if (hasFreshContent) {
+        // 个别栏目解析为空但其它栏目有内容时沿用旧行为：不提示失败。
+        if (failedSections.isEmpty()) return null
+        return NewsRefreshFailure.Partial(failedSections, firstCause)
+    }
+    val blankSections = results.filter { it.second?.isEmpty() == true }.map { it.first.label }
+    return if (results.none { it.second != null }) {
+        NewsRefreshFailure.AllFailed(failedSections, firstCause)
+    } else {
+        NewsRefreshFailure.NoContent(failedSections, blankSections, firstCause)
+    }
 }
 
 /**
@@ -158,7 +186,12 @@ class NewsRepository(
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
     private val _lastError = MutableStateFlow<String?>(null)
+    /** 兼容旧字段：内容与 [lastFailure] 的 legacyMessage 一致。 */
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    /** 类型化失败：界面层据此渲染 [FailureCard]；成功时清空。 */
+    private val _lastFailure = MutableStateFlow<NewsRefreshFailure?>(null)
+    val lastFailure: StateFlow<NewsRefreshFailure?> = _lastFailure.asStateFlow()
 
     /** 最近一次**已经应用**的刷新时间；有待应用新资讯时仍是缓存时间。 */
     private val _lastUpdated = MutableStateFlow<Long?>(null)
@@ -212,7 +245,7 @@ class NewsRepository(
 
             _refreshing.value = true
             try {
-                val failures = mutableListOf<String>()
+                val failureCauses = mutableMapOf<NewsSection, Throwable>()
                 val results = coroutineScope {
                     NewsSource.ALL.map { source ->
                         async {
@@ -224,8 +257,8 @@ class NewsRepository(
                                 throw e
                             } catch (e: Exception) {
                                 AppLog.w(TAG, "${source.section.label}刷新失败", e)
-                                synchronized(failures) {
-                                    failures += source.section.label
+                                synchronized(failureCauses) {
+                                    failureCauses[source.section] = e
                                 }
                                 source.section to null
                             }
@@ -233,14 +266,12 @@ class NewsRepository(
                     }.map { it.await() }
                 }
 
-                val successCount = results.count { it.second != null }
+                val failure = resolveNewsRefreshFailure(results, synchronized(failureCauses) {
+                    failureCauses.toMap()
+                })
+                setFailure(failure)
                 val merge = mergeSectionResults(_articles.value, results)
                 if (!merge.hasFreshContent) {
-                    _lastError.value = if (successCount == 0) {
-                        "网络不可用，请检查网络后重试"
-                    } else {
-                        "没有读到资讯"
-                    }
                     // 有缓存时保留；无缓存时失败也不写空列表。
                     return@withLock NewsRefreshResult(applied = false, newCount = 0)
                 }
@@ -248,8 +279,6 @@ class NewsRepository(
                     compareByDescending<NewsArticle> { it.publishedAt }.thenByDescending { it.id },
                 )
 
-                _lastError.value = failures.takeIf { it.isNotEmpty() }
-                    ?.joinToString("、", prefix = "部分栏目暂未更新：")
                 val newCount = newArticleIds(_articles.value, freshList).size
                 val shouldWaitForUser = mode == NewsRefreshMode.AUTO &&
                     _articles.value.isNotEmpty() &&
@@ -267,6 +296,11 @@ class NewsRepository(
                 _refreshing.value = false
             }
         }
+
+    private fun setFailure(failure: NewsRefreshFailure?) {
+        _lastFailure.value = failure
+        _lastError.value = failure?.legacyMessage
+    }
 
     /** 用户点「有新新闻」：应用已经拉好的 pending，不再请求网络。 */
     suspend fun applyPending(): Boolean = refreshMutex.withLock {

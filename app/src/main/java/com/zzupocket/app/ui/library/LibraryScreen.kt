@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +62,7 @@ import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.LIB_COOKIE_URL
 import com.zzupocket.app.core.LIB_TOKEN_JS
+import com.zzupocket.app.ui.components.FailureCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,7 +131,7 @@ private val BLOCKED_HOSTS = listOf("unpkg.com", "cdn.jsdelivr.net", "fonts.googl
 private fun blockCdn(request: WebResourceRequest?): WebResourceResponse? {
     val url = request?.url?.toString().orEmpty()
     if (BLOCKED_HOSTS.any { url.contains(it) }) {
-        AppLog.i(TAG, "blocked $url")
+        AppLog.i(TAG, "blocked ${sanitizeLibraryUrl(url)}")
         return WebResourceResponse(
             "application/javascript",
             "utf-8",
@@ -198,7 +199,7 @@ internal fun prewarmLibrary(context: Context) {
                 // 落到 /h5/ 的任意路由即视为可用（#/cas/ 是登录中转，#/mo/home 是首页）
                 if (url?.contains("/h5/") == true) {
                     prewarmedReady = true
-                    AppLog.i(TAG, "prewarmed ready: $url")
+                    AppLog.i(TAG, "prewarmed ready: ${sanitizeLibraryUrl(url)}")
                 }
             }
 
@@ -435,6 +436,8 @@ fun LibraryScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** 捕获失败发生时的设备网络状态：断网与「有网但连不上」的归因不同。 */
+    var errorOnline by remember { mutableStateOf(true) }
     var lastUrl by remember { mutableStateOf<String?>(null) }
 
     /** 换 CAS 票据用的协程作用域（跟随本页生命周期，页面销毁即取消） */
@@ -631,17 +634,18 @@ fun LibraryScreen(
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 progress = 0
-                                lastUrl = url
-                                AppLog.i(TAG, "start $url")
+                                // 换票后的地址可能带 ticket / service 等 query：只保留 scheme+host+path。
+                                lastUrl = sanitizeLibraryUrl(url)
+                                AppLog.i(TAG, "start ${sanitizeLibraryUrl(url)}")
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 progress = 100
-                                AppLog.i(TAG, "finish $url")
+                                AppLog.i(TAG, "finish ${sanitizeLibraryUrl(url)}")
                                 view?.postDelayed({
                                     runCatching {
                                         view.evaluateJavascript(NUDGE_JS) { r ->
-                                            AppLog.i(TAG, "nudge $url -> $r")
+                                            AppLog.i(TAG, "nudge ${sanitizeLibraryUrl(url)} -> $r")
                                         }
                                     }
                                     // 页面加载完立刻修 vh（弹层是后出现的，但样式表已经挂好，一出现就生效）
@@ -661,9 +665,10 @@ fun LibraryScreen(
                                 AppLog.i(
                                     TAG,
                                     "error main=${request?.isForMainFrame} code=${err?.errorCode} " +
-                                        "desc=${err?.description} url=${request?.url}",
+                                        "desc=${err?.description} url=${sanitizeLibraryUrl(request?.url?.toString())}",
                                 )
                                 if (request?.isForMainFrame == true) {
+                                    errorOnline = AppGraph.isOnline()
                                     error = "打不开图书馆系统：${err?.description ?: "网络错误"}"
                                     contentReady = true
                                 }
@@ -674,7 +679,10 @@ fun LibraryScreen(
                                 request: WebResourceRequest?,
                                 errorResponse: WebResourceResponse?,
                             ) {
-                                AppLog.i(TAG, "http ${errorResponse?.statusCode} ${request?.url}")
+                                AppLog.i(
+                                    TAG,
+                                    "http ${errorResponse?.statusCode} ${sanitizeLibraryUrl(request?.url?.toString())}",
+                                )
                             }
 
                             /** 拦掉国外 CDN：连不上又一直等，正是页面卡住的常见原因 */
@@ -723,6 +731,7 @@ fun LibraryScreen(
                     // 预检结果只用来**解释原因**：预检也失败 ⇒ 大概率校外/网络问题；
                     // 预检成功但页面打不开 ⇒ 学校系统自身的问题。不再用它拦截用户。
                     reachable = reachable,
+                    isOnline = errorOnline,
                     onRetry = { restart() },
                 )
             }
@@ -782,44 +791,33 @@ private fun ErrorPane(
     lastUrl: String?,
     /** 预检结果：null = 还没探完；true = 服务器可达（那问题在学校侧）；false = 不可达（大概率校外/网络） */
     reachable: Boolean?,
+    isOnline: Boolean,
     onRetry: () -> Unit,
 ) {
-    // 同 LoadingVeil：底强制白，色全部钉浅色系，不吃全局深色主题。
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White)
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    // 底强制白（WebView 页面本身是浅色），所以失败卡必须在**局部浅色主题**里渲染：
+    // 否则深色模式下会沿用全局深色配色，浅色文字/深色容器压在白色错误页上不可读。
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = Color(0xFF2F6BDF),
+            onPrimary = Color.White,
+        ),
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFFB3261E),
-            textAlign = TextAlign.Center,
-        )
-        // 归因文案按预检结果分开写：让用户一眼知道该做什么，而不是一律怪"校外"。
-        val hint = when (reachable) {
-            false -> "看起来连不上图书馆服务器。它不是只限校园网，也可能只是网络波动；" +
-                "可以先换网络（校园网/移动数据）再试。"
-            true -> "能连上图书馆服务器，但页面没能加载完成 —— 可能是学校系统临时故障，稍后再试一次。"
-            null -> "页面没能加载完成；网络检查还没出结果，可以直接重试。"
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.White)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            FailureCard(
+                failure = libraryFailurePresentation(
+                    message = message,
+                    lastUrl = lastUrl,
+                    reachable = reachable,
+                    isOnline = isOnline,
+                ),
+                onRetry = onRetry,
+            )
         }
-        Text(
-            text = hint + (lastUrl?.let { "\n刚尝试的地址：$it" } ?: ""),
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF49454F),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
-        Button(
-            onClick = onRetry,
-            modifier = Modifier.padding(top = 16.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF2F6BDF),
-                contentColor = Color.White,
-            ),
-        ) { Text("重试") }
     }
 }

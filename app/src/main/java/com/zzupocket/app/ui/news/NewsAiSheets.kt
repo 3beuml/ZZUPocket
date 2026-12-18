@@ -1,73 +1,68 @@
 package com.zzupocket.app.ui.news
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zzupocket.app.core.FailurePresentation
 import com.zzupocket.app.data.news.overviewNewCount
 import com.zzupocket.app.domain.news.NewsArticle
+import com.zzupocket.app.ui.components.FailureCard
+import com.zzupocket.app.ui.components.LocalOpenAiSettings
 import com.zzupocket.app.ui.components.RelativeTime
 
 private val SheetMaxHeight = 600.dp
 
-/** 详情页的「AI 提炼」弹层：缓存、生成中、失败、未配置都在这里收口。 */
+/** 速览弹层的三个回调；打包成一个参数，避免弹层函数参数过多触发静态检查。 */
+internal data class NewsAiOverviewActions(
+    val onRegenerate: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onDismiss: () -> Unit,
+)
+
+/** 详情弹层的四个回调；同样打包，避免弹层函数参数过多。 */
+internal data class NewsAiDetailActions(
+    val onGenerate: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onOpenOriginal: () -> Unit,
+    val onDismiss: () -> Unit,
+)
+
+/**
+ * 详情页的「AI 提炼」弹层：缓存、生成中、真实失败、未配置/正文为空指引都在这里收口。
+ *
+ * 真实调用失败渲染统一的 [FailureCard]（不显示「数据截至」——AI 摘要不是学校数据快照）；
+ * 未配置、正文为空属于操作指引，保留中性文案与「去配置 AI 提供商 / 打开原文」入口，不套失败卡。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewsAiDetailSheet(
-    summary: String?,
-    loading: Boolean,
-    error: String?,
-    model: String,
-    at: Long,
+    detail: NewsAiDetailUi,
     configured: Boolean,
-    onGenerate: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenOriginal: () -> Unit,
-    onDismiss: () -> Unit,
+    actions: NewsAiDetailActions,
 ) {
     // 不保留半展开档：返回手势一次就把弹层关掉，再退详情。
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(onDismissRequest = actions.onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -78,8 +73,8 @@ internal fun NewsAiDetailSheet(
         ) {
             SheetHeader(
                 title = "AI 提炼",
-                status = if (summary != null && at > 0) RelativeTime.ago(at) else null,
-                onDismiss = onDismiss,
+                status = if (detail.text != null && detail.at > 0) RelativeTime.ago(detail.at) else null,
+                onDismiss = actions.onDismiss,
             )
             Column(
                 modifier = Modifier
@@ -88,61 +83,70 @@ internal fun NewsAiDetailSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                when {
-                    loading -> AiSheetSkeleton()
-                    !configured -> {
-                        Text(
-                            "配置一个 OpenAI 兼容的摘要服务后，可以把这篇资讯提炼成要点。" +
-                                "生成时才把正文发送给服务商。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Button(onClick = onOpenSettings) { Text("去配置 AI 提供商") }
-                    }
-                    error != null -> {
-                        Text(
-                            error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        TextButton(onClick = onGenerate) { Text("重试") }
-                        summary?.let {
-                            MarkdownText(
-                                markdown = it,
-                                textStyle = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                    summary != null -> MarkdownText(
-                        markdown = summary,
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                    )
-                    else -> Text(
-                        "还没有生成摘要，点下方「重新生成」开始。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (summary != null && !loading) {
-                    Text(
-                        "由 ${model.ifBlank { "AI" }} 生成，可能有误；具体以官网原文为准。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                AiDetailContent(detail, configured, actions)
+                AiAttribution(
+                    text = detail.text,
+                    loading = detail.loading,
+                    model = detail.model,
+                    disclaimer = "可能有误；具体以官网原文为准。",
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = onGenerate,
-                    enabled = configured && !loading,
+                    onClick = actions.onGenerate,
+                    enabled = configured && !detail.loading,
                     modifier = Modifier.weight(1f),
                 ) { Text("重新生成") }
                 Button(
-                    onClick = onOpenOriginal,
+                    onClick = actions.onOpenOriginal,
                     modifier = Modifier.weight(1f),
                 ) { Text("打开原文") }
             }
         }
+    }
+}
+
+@Composable
+private fun AiDetailContent(
+    detail: NewsAiDetailUi,
+    configured: Boolean,
+    actions: NewsAiDetailActions,
+) {
+    val failure = detail.failure
+    when {
+        detail.loading -> AiSheetSkeleton()
+        !configured -> AiGuidance(
+            text = "配置一个 OpenAI 兼容的摘要服务后，可以把这篇资讯提炼成要点。生成时才把正文发送给服务商。",
+            actionLabel = "去配置 AI 提供商",
+            onAction = actions.onOpenSettings,
+        )
+        failure != null -> {
+            AiFailureCard(
+                failure = failure,
+                subtle = detail.text != null,
+                onRetry = actions.onGenerate,
+                onOpenSettings = actions.onOpenSettings,
+            )
+            detail.text?.let { MarkdownText(markdown = it, textStyle = MaterialTheme.typography.bodyMedium) }
+        }
+        detail.error != null -> {
+            // 操作指引 / 空态（如正文为空），不是调用失败：用中性文案，不吓人。
+            Text(
+                detail.error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            detail.text?.let { MarkdownText(markdown = it, textStyle = MaterialTheme.typography.bodyMedium) }
+        }
+        detail.text != null -> MarkdownText(
+            markdown = detail.text,
+            textStyle = MaterialTheme.typography.bodyMedium,
+        )
+        else -> Text(
+            "还没有生成摘要，点下方「重新生成」开始。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -159,7 +163,12 @@ internal fun isOverviewFilterStale(
     overview.filterKey.isNotBlank() &&
     overview.filterKey != currentFilterKey
 
-/** 列表顶栏「AI 速览」弹层；结果与开关分开，关闭只收起。 */
+/**
+ * 列表顶栏「AI 速览」弹层；结果与开关分开，关闭只收起。
+ *
+ * 与详情弹层同一口径：真实调用失败走 [FailureCard]，未配置 / 当前筛选无可速览资讯
+ * 保留操作指引与空态，不显示「数据截至」，也不改变面板底部按钮布局。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewsAiOverviewSheet(
@@ -167,9 +176,7 @@ internal fun NewsAiOverviewSheet(
     articles: List<NewsArticle>,
     currentFilterKey: String,
     configured: Boolean,
-    onRegenerate: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onDismiss: () -> Unit,
+    actions: NewsAiOverviewActions,
 ) {
     val newCount = if (overview.text != null) {
         overviewNewCount(overview.feedIds, articles)
@@ -180,7 +187,7 @@ internal fun NewsAiOverviewSheet(
 
     // 不保留半展开档：返回手势一次就把弹层关掉。
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(onDismissRequest = actions.onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -192,7 +199,7 @@ internal fun NewsAiOverviewSheet(
             SheetHeader(
                 title = "AI 速览",
                 status = overviewStatus(overview, newCount, filterStale),
-                onDismiss = onDismiss,
+                onDismiss = actions.onDismiss,
             )
             Column(
                 modifier = Modifier
@@ -201,106 +208,137 @@ internal fun NewsAiOverviewSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                when {
-                    overview.loading -> AiSheetSkeleton()
-                    !configured -> {
-                        Text(
-                            "配置一个 OpenAI 兼容的摘要服务后，可以把当前列表提炼成今日速览。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Button(onClick = onOpenSettings) { Text("去配置 AI 提供商") }
-                    }
-                    overview.error != null -> {
-                        Text(
-                            overview.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        TextButton(onClick = onRegenerate) { Text("重试") }
-                        overview.text?.let {
-                            MarkdownText(
-                                markdown = it,
-                                textStyle = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                    overview.text != null -> MarkdownText(
-                        markdown = overview.text,
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                    )
-                    else -> Text(
-                        "正在准备速览…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (overview.text != null && !overview.loading) {
-                    Text(
-                        "由 ${overview.model.ifBlank { "AI" }} 生成，可能有误；以官网原文为准。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Button(
-                onClick = onRegenerate,
-                enabled = configured && !overview.loading,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (overview.loading) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    when {
-                        filterStale -> "更新速览"
-                        newCount > 0 -> "更新速览（+$newCount）"
-                        else -> "重新生成"
-                    },
+                AiOverviewContent(overview, configured, actions)
+                AiAttribution(
+                    text = overview.text,
+                    loading = overview.loading,
+                    model = overview.model,
+                    disclaimer = "可能有误；以官网原文为准。",
                 )
             }
+            AiOverviewFooter(overview, filterStale, newCount, configured, actions.onRegenerate)
         }
     }
 }
 
 @Composable
-private fun SheetHeader(
-    title: String,
-    onDismiss: () -> Unit,
-    model: String? = null,
-    status: String? = null,
+private fun AiOverviewContent(
+    overview: NewsAiOverviewUi,
+    configured: Boolean,
+    actions: NewsAiOverviewActions,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            Icons.Filled.AutoAwesome,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+    val failure = overview.failure
+    when {
+        overview.loading -> AiSheetSkeleton()
+        !configured -> AiGuidance(
+            text = "配置一个 OpenAI 兼容的摘要服务后，可以把当前列表提炼成今日速览。",
+            actionLabel = "去配置 AI 提供商",
+            onAction = actions.onOpenSettings,
         )
-        Spacer(Modifier.width(8.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (status != null) {
-            // 时间/新增条数放在标题右侧、紧挨关闭按钮；过长时单行省略。
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = status,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f),
+        failure != null -> {
+            AiFailureCard(
+                failure = failure,
+                subtle = overview.text != null,
+                onRetry = actions.onRegenerate,
+                onOpenSettings = actions.onOpenSettings,
             )
-        } else {
-            Spacer(Modifier.weight(1f))
+            overview.text?.let { MarkdownText(markdown = it, textStyle = MaterialTheme.typography.bodyMedium) }
         }
-        if (model != null && model.isNotBlank()) {
-            ModelChip(model)
-            Spacer(Modifier.width(4.dp))
+        overview.error != null -> {
+            // 空态（当前筛选下还没有可速览的资讯）或操作指引，不是调用失败。
+            Text(
+                overview.error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            overview.text?.let { MarkdownText(markdown = it, textStyle = MaterialTheme.typography.bodyMedium) }
         }
-        IconButton(onClick = onDismiss) {
-            Icon(Icons.Filled.Close, contentDescription = "关闭")
+        overview.text != null -> MarkdownText(
+            markdown = overview.text,
+            textStyle = MaterialTheme.typography.bodyMedium,
+        )
+        else -> Text(
+            "正在准备速览…",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AiOverviewFooter(
+    overview: NewsAiOverviewUi,
+    filterStale: Boolean,
+    newCount: Int,
+    configured: Boolean,
+    onRegenerate: () -> Unit,
+) {
+    Button(
+        onClick = onRegenerate,
+        enabled = configured && !overview.loading,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (overview.loading) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
         }
+        Text(
+            when {
+                filterStale -> "更新速览"
+                newCount > 0 -> "更新速览（+$newCount）"
+                else -> "重新生成"
+            },
+        )
+    }
+}
+
+@Composable
+private fun AiGuidance(
+    text: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Button(onClick = onAction) { Text(actionLabel) }
+}
+
+/**
+ * 失败卡在 AI 弹层里的唯一入口：不显示「数据截至」，并把「去检查 AI 配置」
+ * 动作接到弹层自己的 `onOpenSettings`（先收起弹层再跳设置页）。
+ */
+@Composable
+private fun AiFailureCard(
+    failure: FailurePresentation,
+    subtle: Boolean,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    CompositionLocalProvider(LocalOpenAiSettings provides onOpenSettings) {
+        FailureCard(
+            failure = failure,
+            subtle = subtle,
+            onRetry = onRetry,
+        )
+    }
+}
+
+@Composable
+private fun AiAttribution(
+    text: String?,
+    loading: Boolean,
+    model: String,
+    disclaimer: String,
+) {
+    if (text != null && !loading) {
+        Text(
+            "由 ${model.ifBlank { "AI" }} 生成，$disclaimer",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -314,50 +352,5 @@ private fun overviewStatus(
     return buildString {
         append(RelativeTime.ago(overview.at))
         append(if (newCount > 0) " · 还有 $newCount 条更新" else " · 暂无新资讯")
-    }
-}
-
-@Composable
-private fun ModelChip(model: String) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    ) {
-        Text(
-            text = model,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .widthIn(max = 150.dp)
-                .padding(horizontal = 9.dp, vertical = 4.dp),
-        )
-    }
-}
-
-/** 生成中的轻量骨架，和详情正文骨架同一套呼吸节奏。 */
-@Composable
-private fun AiSheetSkeleton() {
-    val transition = rememberInfiniteTransition(label = "news-ai-skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.10f,
-        targetValue = 0.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "news-ai-skeleton-alpha",
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(1f, 0.96f, 0.88f, 0.72f).forEach { fraction ->
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)),
-            )
-        }
     }
 }

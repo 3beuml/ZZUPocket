@@ -1,5 +1,6 @@
 package com.zzupocket.app.data.ai
 
+import com.zzupocket.app.domain.ai.AiFailureType
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
@@ -87,6 +88,78 @@ class AiSummaryClientTest {
         assertTrue(error.orEmptyMessage().contains("请求过于频繁"))
         assertTrue(error.orEmptyMessage().contains("slow down"))
         assertTrue(body.closed.get())
+    }
+
+    @Test
+    fun `429 响应标记为限流失败并带上 HTTP 状态码`() = runBlocking {
+        val body = TrackingResponseBody("""{"error":{"message":"slow down"}}""")
+        val client = AiSummaryClient(
+            callFactory = ImmediateCallFactory(code = 429, body = body),
+        )
+
+        val error = failureOf(client)
+
+        assertEquals(AiFailureType.RATE_LIMIT, error.aiFailure.type)
+        assertEquals(429, error.aiFailure.httpCode)
+    }
+
+    @Test
+    fun `401 响应标记为配置失败`() = runBlocking {
+        val body = TrackingResponseBody("""{"error":{"message":"bad key"}}""")
+        val client = AiSummaryClient(
+            callFactory = ImmediateCallFactory(code = 401, body = body),
+        )
+
+        val error = failureOf(client)
+
+        assertEquals(AiFailureType.CONFIG, error.aiFailure.type)
+        assertEquals(401, error.aiFailure.httpCode)
+        assertTrue(error.orEmptyMessage().contains("API Key 无效"))
+    }
+
+    @Test
+    fun `5xx 响应标记为服务商暂时不可用`() = runBlocking {
+        val body = TrackingResponseBody("""{"error":{"message":"overloaded"}}""")
+        val client = AiSummaryClient(
+            callFactory = ImmediateCallFactory(code = 503, body = body),
+        )
+
+        val error = failureOf(client)
+
+        assertEquals(AiFailureType.SERVER, error.aiFailure.type)
+        assertEquals(503, error.aiFailure.httpCode)
+        assertTrue(error.orEmptyMessage().contains("暂时不可用"))
+    }
+
+    @Test
+    fun `返回格式异常或空摘要标记为响应失败`() = runBlocking {
+        val malformed = AiSummaryClient(
+            callFactory = ImmediateCallFactory(code = 200, body = TrackingResponseBody("not json")),
+        )
+        val malformedError = failureOf(malformed)
+        assertEquals(AiFailureType.RESPONSE, malformedError.aiFailure.type)
+        assertTrue(malformedError.orEmptyMessage().contains("格式无法解析"))
+
+        val empty = AiSummaryClient(
+            callFactory = ImmediateCallFactory(code = 200, body = TrackingResponseBody("""{"choices":[]}""")),
+        )
+        val emptyError = failureOf(empty)
+        assertEquals(AiFailureType.RESPONSE, emptyError.aiFailure.type)
+        assertTrue(emptyError.orEmptyMessage().contains("空摘要"))
+    }
+
+    private suspend fun failureOf(client: AiSummaryClient): AiException {
+        val error = runCatching {
+            client.summarize(
+                config = config,
+                title = "标题",
+                body = "正文",
+                publisher = "发布者",
+                publishedAt = "2026-12-01",
+            )
+        }.exceptionOrNull()
+        assertTrue("应抛出 AiException，实际：$error", error is AiException)
+        return error as AiException
     }
 
     private fun Throwable?.orEmptyMessage(): String = this?.message.orEmpty()

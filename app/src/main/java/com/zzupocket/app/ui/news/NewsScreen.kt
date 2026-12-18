@@ -71,6 +71,7 @@ import com.zzupocket.app.domain.news.NewsFeedFilter
 import com.zzupocket.app.domain.news.NewsSection
 import com.zzupocket.app.domain.news.NewsSortMode
 import com.zzupocket.app.domain.news.NewsTopic
+import com.zzupocket.app.ui.components.FailureCard
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.components.RelativeTime
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
@@ -80,7 +81,10 @@ import com.zzupocket.app.ui.theme.ZZUPocketTheme
 data class NewsUiState(
     val articles: List<NewsArticle> = emptyList(),
     val refreshing: Boolean = false,
+    /** 兼容旧口径的字符串提示；新界面渲染 [failure]。 */
     val error: String? = null,
+    /** 统一失败呈现（含是否灰底）；null = 没有失败或只是空态/筛选无结果。 */
+    val failure: NewsFailureUi? = null,
     val lastUpdated: Long? = null,
     val filter: NewsFeedFilter = NewsFeedFilter(),
     /** 后台已经拉到、但用户还没点「有新新闻」的条数 */
@@ -215,33 +219,15 @@ fun NewsScreen(
             )
             // 错误提示固定在列表外：如果放在 LazyColumn 顶部，从缓存进入后
             // 列表会把当前首项锚住，提示就被顶到屏幕上方看不见了（真机复现）。
-            state.error?.takeIf { it.isNotBlank() }?.let { message ->
-                GlassCard(
-                    Modifier
-                        .fillMaxWidth()
+            state.failure?.let { failure ->
+                FailureCard(
+                    failure = failure.presentation,
+                    subtle = failure.subtle,
+                    onRetry = onRefresh,
+                    modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 4.dp),
-                ) {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text(
-                            text = if (state.articles.isEmpty()) {
-                                "资讯加载失败"
-                            } else {
-                                "暂时无法获取最新资讯"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                )
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 LazyColumn(
@@ -259,7 +245,7 @@ fun NewsScreen(
                         item {
                             NewsEmptyContent(
                                 refreshing = state.refreshing,
-                                hasError = !state.error.isNullOrBlank(),
+                                hasError = state.failure != null,
                                 filtered = state.filter.onlyFollowed && state.filter.topics.isNotEmpty(),
                                 onRefresh = onRefresh,
                                 onClearFilters = onClearFilters,
@@ -317,9 +303,11 @@ fun NewsScreen(
             articles = state.articles,
             currentFilterKey = aiOverviewFilterKey,
             configured = aiConfigured,
-            onRegenerate = onRegenerateAiOverview,
-            onOpenSettings = onOpenAiSettings,
-            onDismiss = onDismissAiOverview,
+            actions = NewsAiOverviewActions(
+                onRegenerate = onRegenerateAiOverview,
+                onOpenSettings = onOpenAiSettings,
+                onDismiss = onDismissAiOverview,
+            ),
         )
     }
 }
@@ -546,18 +534,27 @@ private fun NewsEmptyContent(
                 text = if (filtered) "当前关注内容暂无资讯" else "暂无资讯",
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(
-                text = when {
-                    hasError -> "请检查网络后重试，或稍后再来查看。"
-                    filtered -> "可更换关注主题，或清除筛选查看全部资讯。"
-                    else -> "还没有可显示的公开资讯，可点击刷新重试。"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             if (filtered) {
+                if (hasError) {
+                    Text(
+                        text = "可按上方提示处理，或清除筛选查看全部资讯。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        text = "可更换关注主题，或清除筛选查看全部资讯。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 OutlinedButton(onClick = onClearFilters) { Text("清除筛选") }
-            } else {
+            } else if (!hasError) {
+                Text(
+                    text = "还没有可显示的公开资讯，可点击刷新重试。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 OutlinedButton(onClick = onRefresh) { Text("刷新") }
             }
         }
