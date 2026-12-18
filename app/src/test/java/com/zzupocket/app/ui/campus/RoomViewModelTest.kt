@@ -126,4 +126,30 @@ class RoomViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         assertFalse("无缓存时用醒目样式而不是灰底", vm.state.value.failureSubtle)
         assertTrue("下一步要说清用浏览器打开教务系统完成认证", f.whatToDo.contains("浏览器"))
     }
+
+    @Test
+    fun bootstrap_notLoggedIn_showsNotLoggedInInsteadOfExpired() = runTest(dispatcher) {
+        val scheduleRepo = mockk<ScheduleRepository>(relaxed = true)
+        coEvery { scheduleRepo.periods() } returns emptyList()
+        coEvery { scheduleRepo.currentSemester() } returns null
+        coEvery { scheduleRepo.roomSnapshotSummary() } returns emptyList()
+        coEvery { scheduleRepo.cachedRoomSnapshotAnyCampus(any()) } returns null
+
+        val roomRepo = mockk<RoomRepository>(relaxed = true)
+        // 全新安装：本机没有令牌 → AuthRepository.requireCasToken 抛「未登录」而不是「过期」
+        coEvery { roomRepo.campuses(any()) } throws
+            AppError.ReLoginRequired("还没登录，请先登录", notLoggedIn = true)
+
+        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo }).also { created += it }
+        advanceUntilIdle()
+
+        val f = vm.state.value.failure
+        assertNotNull("失败时应给出统一失败呈现", f)
+        assertEquals(FailureKind.RELOGIN_REQUIRED, f!!.kind)
+        assertEquals("还没有登录", f.title)
+        assertEquals("去登录", f.actionLabel)
+        assertEquals(FailureAction.RELOGIN, f.action)
+        assertTrue("旧 error 字段也应说还没登录", vm.state.value.error?.contains("还没登录") == true)
+        assertFalse("新装用户不该被说成登录已过期", f.title.contains("过期"))
+    }
 }

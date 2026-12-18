@@ -11,8 +11,18 @@ package com.zzupocket.app.core
  */
 sealed class AppError(message: String, cause: Throwable? = null) : Exception(message, cause) {
 
-    /** 需要用户重新登录（令牌失效且无法自动刷新） */
-    class ReLoginRequired(message: String = "登录已失效，请重新登录") : AppError(message)
+    /**
+     * 需要用户重新登录（令牌失效且无法自动刷新）。
+     *
+     * [notLoggedIn] 区分两种完全不同的处境，界面文案必须分开：
+     *  - false（默认）：以前登录过、令牌过期/失效了 →「登录已过期，需要重新登录」；
+     *  - true：从没登录过（或已退出、本机没有令牌）→「还没有登录」，动作是「去登录」。
+     *   以前新装用户进空教室会被说成「登录已过期」，文案误导。
+     */
+    class ReLoginRequired(
+        message: String = "登录已失效，请重新登录",
+        val notLoggedIn: Boolean = false,
+    ) : AppError(message)
 
     /** 需要短信验证码才能继续登录 */
     class MfaRequired(val state: String, val gid: String, val attestBaseUrl: String) :

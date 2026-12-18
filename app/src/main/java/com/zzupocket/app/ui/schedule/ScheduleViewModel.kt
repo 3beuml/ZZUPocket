@@ -1797,7 +1797,7 @@ internal fun noticeForSyncFailure(e: Throwable, staleNotice: String?): String = 
 
 /** 未登录时点刷新：动作是重新登录（不是"登录已过期"，标题按实际情况写）。 */
 private fun notLoggedInRefreshFailure(): FailurePresentation =
-    AppError.ReLoginRequired("还没登录，所以暂时没法刷新课表，请先登录。")
+    AppError.ReLoginRequired("还没登录，所以暂时没法刷新课表，请先登录。", notLoggedIn = true)
         .toPageFailure()
         .copy(title = "还没登录，无法刷新课表")
 

@@ -272,7 +272,7 @@ class GmsClient(
     private suspend fun route(modulePath: String): String =
         "$GMS_BASE/stu/" + encodeRoute(modulePath, withGuid())
 
-    private fun unlogin() = AppError.ReLoginRequired("研究生教务未登录，请先完成账号登录")
+    private fun unlogin() = AppError.ReLoginRequired("研究生教务未登录，请先完成账号登录", notLoggedIn = true)
 
     /**
      * 会话切换后清掉缓存的会话标识（guid）。

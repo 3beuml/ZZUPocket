@@ -64,6 +64,41 @@ class FailurePresentationTest {
     }
 
     @Test
+    fun `未登录与登录过期文案不同 —— 未登录说还没有登录、动作是去登录`() {
+        val expired = AppError.ReLoginRequired().toFailurePresentation(dataAsOf = cachedAt)
+        val notLoggedIn = AppError.ReLoginRequired("还没登录，请先登录", notLoggedIn = true)
+            .toFailurePresentation(dataAsOf = cachedAt)
+
+        assertEquals(FailureKind.RELOGIN_REQUIRED, notLoggedIn.kind)
+        assertEquals("还没有登录", notLoggedIn.title)
+        assertTrue("原因要说明从未登录，而不是令牌过期", notLoggedIn.reason.contains("还没有登录"))
+        assertEquals(FailureAction.RELOGIN, notLoggedIn.action)
+        assertEquals("去登录", notLoggedIn.actionLabel)
+        assertEquals(cachedAt, notLoggedIn.dataAsOf)
+        assertTrue("下一步应引导去登录而不是重新登录", notLoggedIn.whatToDo.contains("去登录"))
+        assertTrue("要有展开解释", notLoggedIn.why.isNotBlank())
+
+        assertNotEquals("标题必须和「登录过期」不同", expired.title, notLoggedIn.title)
+        assertNotEquals("原因必须和「登录过期」不同", expired.reason, notLoggedIn.reason)
+        assertNotEquals("动作文案必须和「登录过期」不同", expired.actionLabel, notLoggedIn.actionLabel)
+        assertEquals("动作类型都是去登录页", expired.action, notLoggedIn.action)
+    }
+
+    @Test
+    fun `未登录但上下文明确（研究生系统）时保留上下文原因`() {
+        val p = AppError.ReLoginRequired("研究生教务未登录，请先完成账号登录", notLoggedIn = true)
+            .toFailurePresentation()
+        assertEquals("还没有登录", p.title)
+        assertEquals("去登录", p.actionLabel)
+        assertEquals("研究生教务未登录，请先完成账号登录", p.reason)
+    }
+
+    @Test
+    fun `默认的重新登录仍按登录过期处理`() {
+        assertFalse("不显式标记即为登录过期", AppError.ReLoginRequired().notLoggedIn)
+    }
+
+    @Test
     fun `网关拦截 —— 一键入口用系统浏览器完成校园网认证`() {
         val p = AppError.ZeroTrustAuthRequired("拦截").toFailurePresentation(dataAsOf = cachedAt)
 

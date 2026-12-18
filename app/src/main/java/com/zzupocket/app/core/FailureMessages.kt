@@ -36,6 +36,26 @@ internal fun campusNetworkPresentation(dataAsOf: Long?) = FailurePresentation(
 )
 
 internal fun reLoginPresentation(e: AppError.ReLoginRequired, dataAsOf: Long?): FailurePresentation {
+    // 「从没登录过」与「登录过期」是两回事：新装用户进空教室曾被说成"登录已过期"。
+    if (e.notLoggedIn) {
+        val notLoggedInGeneric = e.message.isNullOrBlank() ||
+            e.message == "还没登录，请先登录" ||
+            e.message == "登录已失效，请重新登录"
+        return FailurePresentation(
+            kind = FailureKind.RELOGIN_REQUIRED,
+            title = "还没有登录",
+            reason = if (notLoggedInGeneric) {
+                "你还没有登录学校统一身份认证；登录一次后才能获取最新数据。"
+            } else {
+                e.message.orEmpty()
+            },
+            action = FailureAction.RELOGIN,
+            actionLabel = "去登录",
+            why = "教务、一卡通、研究生系统或图书馆的数据都需要先登录一次才能读取；登录前页面只能显示本地已有的缓存。",
+            whatToDo = "点「去登录」，用学号和密码（以及短信验证码）登录一次；完成后回到本页点重试。",
+            dataAsOf = dataAsOf,
+        )
+    }
     val generic = e.message.isNullOrBlank() || e.message == "登录已失效，请重新登录"
     return FailurePresentation(
         kind = FailureKind.RELOGIN_REQUIRED,

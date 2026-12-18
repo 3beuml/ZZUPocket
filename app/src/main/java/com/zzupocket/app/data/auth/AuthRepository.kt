@@ -68,8 +68,14 @@ class AuthRepository(
     }
 
     /** 取可用的 userToken（教务等系统直接用这个当 Authorization） */
-    fun requireCasToken(): String =
-        currentCasToken() ?: throw AppError.ReLoginRequired()
+    fun requireCasToken(): String {
+        currentCasToken()?.let { return it }
+        // 从没登录过（或退出后本机没有令牌）→ 说「还没登录」；以前登录过、令牌过期/失效 → 说「登录已过期」。
+        if (store.casUserToken.isNullOrEmpty()) {
+            throw AppError.ReLoginRequired("还没登录，请先登录", notLoggedIn = true)
+        }
+        throw AppError.ReLoginRequired()
+    }
 
     /**
      * 用当前 CAS 登录态换一张**服务票据地址**，用于让内嵌网页「打开即已登录」。

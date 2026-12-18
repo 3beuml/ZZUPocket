@@ -130,6 +130,7 @@ class GmsScheduleSource(
         if (!hasSession()) {
             throw AppError.ReLoginRequired(
                 "研究生教务需要先登录一次：在课表页点「登录研究生系统」完成登录",
+                notLoggedIn = true,
             )
         }
     }
