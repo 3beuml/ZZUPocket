@@ -7,9 +7,9 @@ import android.os.Bundle
 
 import android.view.View
 import android.widget.RemoteViews
+import com.zzupocket.app.data.widget.WidgetSnapshot
 import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.R
-import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.nav.AppRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +50,7 @@ class TodayClassesWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        refresh(context, appWidgetManager, appWidgetIds)
+        refresh(context, appWidgetIds)
     }
 
     /** 拉大拉小：重新算能放几行、每行撑多高 */
@@ -60,22 +60,20 @@ class TodayClassesWidget : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle?,
     ) {
-        refresh(context, appWidgetManager, intArrayOf(appWidgetId))
+        refresh(context, intArrayOf(appWidgetId))
     }
 
     override fun onDisabled(context: Context) {
         Widgets.onProviderDisabled(context, TodayClassesWidget::class.java)
     }
 
-    private fun refresh(context: Context, mgr: AppWidgetManager, ids: IntArray) {
+    private fun refresh(context: Context, ids: IntArray) {
         if (ids.isEmpty()) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val ctx = context.applicationContext
-                val schedule = WidgetData.loadSchedule()
-                render(ctx, mgr, ids, schedule, WidgetData.prefs())
-                Widgets.scheduleNextBoundary(ctx, schedule.nextBoundaryMillis)
+                // 统一走防抖刷新入口：一次刷新只建一份快照，所有组件共用；边界闹钟也由入口统一重排
+                Widgets.refreshAll(context)
             } catch (t: Throwable) {
                 AppLog.w(TAG, "刷新「今明课表」失败", t)
             } finally {
@@ -92,9 +90,11 @@ class TodayClassesWidget : AppWidgetProvider() {
             context: Context,
             mgr: AppWidgetManager,
             ids: IntArray,
-            schedule: WidgetScheduleBundle,
-            prefs: UiPrefs,
+            snapshot: WidgetSnapshot,
         ) {
+            // Renderer 只读快照：偏好、课程、周次都已冻结在 snapshot 里，不再碰 Repository / AppGraph
+            val prefs = snapshot.prefs
+            val schedule = snapshot.toScheduleBundle()
             val colors = WidgetStyle.colors(context, prefs)
             val dark = WidgetStyle.isDark(context, prefs)
             val click = Widgets.openApp(context, AppRoutes.SCHEDULE)

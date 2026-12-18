@@ -8,6 +8,9 @@
 #   ui     ← 可依赖 core/domain/data（最上层），但**禁止 data.db / data.eas /
 #            data.ecard / data.gms / data.lib / data.auth / data.repo / data.update**
 #            这些内部实现细节之外的包，一律经 AppGraph 或 domain 模型收口。
+#            data.widget 是小组件快照的**窄契约**：ui 只允许 import `WidgetSnapshot`
+#            （纯数据模型，由 AppGraph.loadWidgetSnapshot() 产出）；builder / sources /
+#            仓库实现类一律留在 data 层，ui 不准直连。
 #
 # 本脚本被 CI 调用（见 .github/workflows/ci.yml），也可本地手动运行：
 #   bash tools/check-architecture.sh
@@ -43,7 +46,7 @@ data_bad=$(code_of "$SRC/data" | grep -E "com\.zzupocket\.app\.ui\." || true)
 # 3) core 禁止依赖 domain / data / ui
 core_bad=$(code_of "$SRC/core" | grep -E "com\.zzupocket\.app\.(domain|data|ui)\." || true)
 
-# 4) ui 禁止直接依赖 data 的**内部实现包**（只允许 data.prefs 里的 *Store）
+# 4) ui 禁止直接依赖 data 的**内部实现包**（只允许 data.prefs 里的 *Store、data.widget 的 WidgetSnapshot）
 #    这是 phase 3 + 模块化准备的成果：以前 ui 直连 Repository/Client/Entity，
 #    改完全部经 AppGraph；配置模型（UiPrefs/主题枚举/FocusPrefs）也已下沉 domain，
 #    所以 data.prefs 现在只该剩下真正碰 DataStore 的 *Store 类。
@@ -60,15 +63,20 @@ core_bad=$(code_of "$SRC/core" | grep -E "com\.zzupocket\.app\.(domain|data|ui)\
 #       返回值含 `GmsClient.TermDto / WeekEntry` 两个 data.gms 的原始 DTO，所以
 #       接口只能放 data.gms；ui 只 import 这一个接口（字段靠类型推断访问，
 #       不 import 任何 DTO）。同样是为了让 1,600 行的 ScheduleViewModel 能单测。
+#    d) **`data.widget.WidgetSnapshot`**：小组件路线图②的快照模型（纯数据，只依赖 domain）。
+#       4 个 widget Renderer 只读快照、不碰 Repository；快照由 AppGraph.loadWidgetSnapshot()
+#       经 WidgetSnapshotBuilder 产出，ui 不 import builder/sources。只放行这一个类型，
+#       将来 widget 数据模型加类型必须回来显式扩白名单，避免 data.widget 变成新后门。
 #    但 Entity / DTO / Client / UpdateCenter 等实现细节仍一律禁止。
 ui_bad=$(code_of "$SRC/ui" \
-  | grep -E "com\.zzupocket\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work|prefs)\." \
+  | grep -E "com\.zzupocket\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work|prefs|widget)\." \
   | grep -vE "import com\.zzupocket\.app\.data\.repo\.\w+Repository$" \
   | grep -vE "private val \w+: \w+Repository" \
   | grep -vE "import com\.zzupocket\.app\.data\.prefs\.\w+Store$" \
   | grep -vE "private val \w+: \w+Store" \
   | grep -vE "import com\.zzupocket\.app\.data\.gms\.GmsScheduleGateway$" \
   | grep -vE "private val \w+: GmsScheduleGateway" \
+  | grep -vE "import com\.zzupocket\.app\.data\.widget\.WidgetSnapshot$" \
   || true)
 
 #
@@ -94,6 +102,21 @@ log_bad=$(grep -rnE '\bLog\.(v|d|i|w|e)\(' "$SRC" --include='*.kt' 2>/dev/null \
   | grep -vE '/(data/(eas/RoomProbe|ecard/EcardProbe|lib/(LibProbe|LibRecordsProbe))|ui/diag/(DiagReportSink|GmsProbeDialog)|ui/web/WebViewVhFix)\.kt:' \
   || true)
 
+#
+# 5) 小组件 Renderer 只读快照、不碰 Repository（路线图②的验收边界）
+#
+# 真正画 RemoteViews 的 4 个 provider 文件（NextClass / TodayClasses / WeekClasses / EnergyCard）
+# 只允许接收 `WidgetSnapshot` 并调用纯映射/纯计划函数；不得引用 AppGraph / 旧 WidgetData /
+# 任何 Repository。取数与快照构建在 `data/widget`，刷新编排在 `ui/widget/Widgets.kt`（协调者），
+# 边界才不会随时间又退化成"每个组件各自查库"。
+#
+# 去注释后再匹配（与 code_of 同一口径），注释里提到历史实现不算违规。
+render_bad=$(grep -nE '\b(AppGraph|WidgetData|Repository)\b' \
+  "$SRC/ui/widget/"{NextClassWidget,TodayClassesWidget,WeekClassesWidget,EnergyCardWidget}.kt 2>/dev/null \
+  | tr -d '\r' \
+  | grep -vE ':[0-9]+: *(//|\*)' \
+  | sed -E 's://.*::' || true)
+
 fail=0
 report() { # $1=标题 $2=内容
   if [[ -n "$2" ]]; then
@@ -108,10 +131,12 @@ report "架构违规：data 层反向依赖了 ui ——" "$data_bad"
 report "架构违规：core 层反向依赖了 domain/data/ui ——" "$core_bad"
 report "架构违规：ui 层直连了 data 的内部实现包（应经 AppGraph 或 domain 模型）——" "$ui_bad"
 report "日志违规：src/main 出现裸 Log.*（只进 logcat，用户导不出）—— 改用 AppLog" "$log_bad"
+report "小组件渲染违规：Renderer 直连 AppGraph/Repository/旧 WidgetData（应只读 WidgetSnapshot）——" "$render_bad"
 
 if [[ $fail -eq 0 ]]; then
   echo "✅ 分层依赖方向检查通过（core → domain → data → ui 单向，ui 不碰 data 实现包）"
   echo "✅ 日志出口检查通过（业务日志统一走 AppLog）"
+  echo "✅ 小组件渲染边界检查通过（4 个 Renderer 只读 WidgetSnapshot，不碰 Repository）"
 fi
 
 exit $fail

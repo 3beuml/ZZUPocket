@@ -20,6 +20,9 @@ import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.data.repo.FocusRepository
 import com.zzupocket.app.data.repo.RoomRepository
 import com.zzupocket.app.data.repo.ScheduleRepository
+import com.zzupocket.app.data.widget.RepositoriesWidgetSnapshotSources
+import com.zzupocket.app.data.widget.WidgetSnapshot
+import com.zzupocket.app.data.widget.WidgetSnapshotBuilder
 import com.zzupocket.app.core.net.HttpClients
 import com.zzupocket.app.focus.PomodoroEngine
 import com.zzupocket.app.focus.PomodoroNotifications
@@ -405,4 +408,28 @@ object AppGraph {
     val aiProviderStore: com.zzupocket.app.data.ai.AiProviderStore by lazy {
         com.zzupocket.app.data.ai.AiProviderStore(appContext)
     }
+
+    /**
+     * 桌面小组件的一次性数据快照（路线图②）。
+     *
+     * 取数在 `data/widget`（只读本地 Room/DataStore，不联网），各数据域独立 2.5s 超时、
+     * 单域失败只留空该域；ui 层只消费 [WidgetSnapshot]，不 import `data.widget` 的实现类。
+     * 暴露成组装根上的 suspend 入口，渲染层无需知道 builder / sources 的存在。
+     */
+    private val widgetSnapshotBuilder: WidgetSnapshotBuilder by lazy {
+        WidgetSnapshotBuilder(
+            sources = RepositoriesWidgetSnapshotSources(
+                scheduleRepository = scheduleRepository,
+                uiPrefsStore = uiPrefsStore,
+                examRepository = examRepository,
+                electricityRepository = electricityRepository,
+                cardRepository = cardRepository,
+                cardBalanceStore = cardBalanceStore,
+                roomCatalog = roomCatalog,
+            ),
+        )
+    }
+
+    /** 构建一份小组件快照；各域超时/失败由 builder 内部隔离并记入 completeness，不会因单域失败抛出 */
+    suspend fun loadWidgetSnapshot(): WidgetSnapshot = widgetSnapshotBuilder.build()
 }

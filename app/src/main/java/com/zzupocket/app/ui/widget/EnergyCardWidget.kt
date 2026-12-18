@@ -8,9 +8,9 @@ import android.os.Bundle
 
 import android.view.View
 import android.widget.RemoteViews
+import com.zzupocket.app.data.widget.WidgetSnapshot
 import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.R
-import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.nav.AppRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +56,7 @@ class EnergyCardWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        refresh(context, appWidgetManager, appWidgetIds)
+        refresh(context, appWidgetIds)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -65,21 +65,20 @@ class EnergyCardWidget : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle?,
     ) {
-        refresh(context, appWidgetManager, intArrayOf(appWidgetId))
+        refresh(context, intArrayOf(appWidgetId))
     }
 
     override fun onDisabled(context: Context) {
         Widgets.onProviderDisabled(context, EnergyCardWidget::class.java)
     }
 
-    private fun refresh(context: Context, mgr: AppWidgetManager, ids: IntArray) {
+    private fun refresh(context: Context, ids: IntArray) {
         if (ids.isEmpty()) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val ctx = context.applicationContext
-                val prefs = WidgetData.prefs()
-                render(ctx, mgr, ids, WidgetData.loadBalance(prefs), prefs)
+                // 统一走防抖刷新入口：一次刷新只建一份快照，所有组件共用
+                Widgets.refreshAll(context)
             } catch (t: Throwable) {
                 AppLog.w(TAG, "刷新「电量与校园卡」失败", t)
             } finally {
@@ -107,9 +106,11 @@ class EnergyCardWidget : AppWidgetProvider() {
             context: Context,
             mgr: AppWidgetManager,
             ids: IntArray,
-            balance: WidgetBalanceBundle,
-            prefs: UiPrefs,
+            snapshot: WidgetSnapshot,
         ) {
+            // Renderer 只读快照：偏好、电量、校园卡都已冻结在 snapshot 里，不再碰 Repository / AppGraph
+            val prefs = snapshot.prefs
+            val balance = snapshot.toBalanceBundle()
             val colors = WidgetStyle.colors(context, prefs)
             val plan = balance.plan()
             // 三个目标必须用**不同的 requestCode**（见 Widgets.openApp 的注释）

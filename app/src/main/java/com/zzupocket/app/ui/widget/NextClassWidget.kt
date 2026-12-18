@@ -8,9 +8,9 @@ import android.os.Bundle
 
 import android.view.View
 import android.widget.RemoteViews
+import com.zzupocket.app.data.widget.WidgetSnapshot
 import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.R
-import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.nav.AppRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +56,7 @@ class NextClassWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        refresh(context, appWidgetManager, appWidgetIds)
+        refresh(context, appWidgetIds)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -65,7 +65,7 @@ class NextClassWidget : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle?,
     ) {
-        refresh(context, appWidgetManager, intArrayOf(appWidgetId))
+        refresh(context, intArrayOf(appWidgetId))
     }
 
     /** 桌面上最后一个本组件被删掉：如果别的课表组件也没了，就撤掉共用的那个闹钟 */
@@ -73,17 +73,15 @@ class NextClassWidget : AppWidgetProvider() {
         Widgets.onProviderDisabled(context, NextClassWidget::class.java)
     }
 
-    private fun refresh(context: Context, mgr: AppWidgetManager, ids: IntArray) {
+    private fun refresh(context: Context, ids: IntArray) {
         if (ids.isEmpty()) return
         // onUpdate 是主线程回调，而且函数一返回进程随时可能被回收：
         // 读库要挪到别的线程，同时用 goAsync() 向系统声明"还没干完"
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val ctx = context.applicationContext
-                val schedule = WidgetData.loadSchedule()
-                render(ctx, mgr, ids, schedule, WidgetData.prefs())
-                Widgets.scheduleNextBoundary(ctx, schedule.nextBoundaryMillis)
+                // 统一走防抖刷新入口：一次刷新只建一份快照，所有组件共用；边界闹钟也由入口统一重排
+                Widgets.refreshAll(context)
             } catch (t: Throwable) {
                 // 组件刷新失败不该让用户看到崩溃，桌面保持上一次的内容即可
                 AppLog.w(TAG, "刷新「下一节课」失败", t)
@@ -118,9 +116,11 @@ class NextClassWidget : AppWidgetProvider() {
             context: Context,
             mgr: AppWidgetManager,
             ids: IntArray,
-            schedule: WidgetScheduleBundle,
-            prefs: UiPrefs,
+            snapshot: WidgetSnapshot,
         ) {
+            // Renderer 只读快照：偏好、课程、周次都已冻结在 snapshot 里，不再碰 Repository / AppGraph
+            val prefs = snapshot.prefs
+            val schedule = snapshot.toScheduleBundle()
             val colors = WidgetStyle.colors(context, prefs)
             val dark = WidgetStyle.isDark(context, prefs)
             val click = Widgets.openApp(context, AppRoutes.SCHEDULE)

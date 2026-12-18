@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.ui.widget
+package com.zzupocket.app.ui.widget
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 
 import android.widget.RemoteViews
+import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.MainActivity
 import com.zzupocket.app.R
@@ -17,7 +18,6 @@ import com.zzupocket.app.ui.nav.AppRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * 两个课表小组件共用的东西：统一刷新入口、尺寸换算、点击打开 App、以及"该变的时候变一次"的闹钟。
@@ -31,57 +31,88 @@ object Widgets {
 
     private const val REQUEST_REFRESH = 4200
 
+    /** 调用方最近一次传进来的 applicationContext（防抖计时器跑在 AppGraph.applicationScope 上，不持有 Activity） */
+    @Volatile
+    private var refreshContext: Context? = null
+
     /**
-     * 把桌面上所有组件全部重画一遍。
+     * 300ms 尾沿防抖的刷新闸门：计时器挂在进程级 [AppGraph.applicationScope] 上，
+     * 调用方（设置页 / 开屏 / 补录保存 / 边界闹钟 / 系统 onUpdate）只等待结果。
+     * 连续触发在窗口内合并为一次刷新，最后一次触发不会因调用方协程被取消而丢失。
+     */
+    private val refreshGate: WidgetRefreshGate by lazy {
+        WidgetRefreshGate(AppGraph.applicationScope, WIDGET_REFRESH_DEBOUNCE_MS) {
+            // 刷新是桌面增强能力：任何失败都只记日志，绝不让异常逃出长期作用域
+            runCatching { refreshNow() }.onFailure { AppLog.w(TAG, "刷新组件失败", it) }
+        }
+    }
+
+    /**
+     * 请求把桌面上所有组件重画一遍（300ms 防抖，窗口内多次触发只真正刷一次）。
      *
      * 触发时机：
      *  · **打开 App 时**（`MainActivity`）—— 用户刚同步完课表、刚改完配色、刚查完余额，
      *    桌面应该立刻是新的；
      *  · **课程边界闹钟**（见 [scheduleNextBoundary]）—— 上课/下课的那一刻，
-     *    让「下一节」正好在该变的时候变。
+     *    让「下一节」正好在该变的时候变；
+     *  · **设置页连续改开关 / 保存补录 / 课表变化** —— 快速连续触发会被合并成一次；
+     *  · 各 `AppWidgetProvider.onUpdate / onAppWidgetOptionsChanged`。
      *
-     * 课表数据只读一次、几个组件共用，避免口径不一致（也少查一遍库）。
+     * 一次刷新只构建一份 [com.zzupocket.app.data.widget.WidgetSnapshot]，所有组件共用；
+     * 各域独立超时（2.5s），某域读不到只影响该域（显示「—」），其余组件照常更新。
      * 一个组件都没加时直接返回，不做任何多余的事。
      */
     suspend fun refreshAll(context: Context) {
-        val appContext = context.applicationContext
+        refreshContext = context.applicationContext
+        refreshGate.request()
+    }
+
+    /**
+     * 真正的一轮刷新：构建快照 → 逐 provider 渲染（相邻组件间隔 300ms）→ 定下一个课程边界闹钟。
+     *
+     * 只在 [AppGraph.applicationScope] 上由 [refreshGate] 触发；组件只读快照，不再各自查库。
+     */
+    private suspend fun refreshNow() {
+        val appContext = refreshContext ?: AppGraph.appContextOrNull() ?: return
         val mgr = AppWidgetManager.getInstance(appContext) ?: return
         val nextIds = idsOf(appContext, mgr, NextClassWidget::class.java)
         val todayIds = idsOf(appContext, mgr, TodayClassesWidget::class.java)
         val weekIds = idsOf(appContext, mgr, WeekClassesWidget::class.java)
         val balanceIds = idsOf(appContext, mgr, EnergyCardWidget::class.java)
-        if (nextIds.isEmpty() && todayIds.isEmpty() && weekIds.isEmpty() && balanceIds.isEmpty()) return
-
-        withContext(Dispatchers.Default) {
-            val prefs = WidgetData.prefs()
-
-            if (nextIds.isNotEmpty() || todayIds.isNotEmpty()) {
-                val schedule = runCatching { WidgetData.loadSchedule() }.getOrElse {
-                    AppLog.w(TAG, "读取课表失败，本轮不刷新课表组件", it)
-                    null
-                }
-                if (schedule != null) {
-                    if (nextIds.isNotEmpty()) {
-                        NextClassWidget.render(appContext, mgr, nextIds, schedule, prefs)
-                    }
-                    if (todayIds.isNotEmpty()) {
-                        TodayClassesWidget.render(appContext, mgr, todayIds, schedule, prefs)
-                    }
-                    scheduleNextBoundary(appContext, schedule.nextBoundaryMillis)
-                }
+        val providers = buildList {
+            if (nextIds.isNotEmpty()) {
+                add(WidgetRefreshEngine.Provider("NextClassWidget") { snapshot ->
+                    NextClassWidget.render(appContext, mgr, nextIds, snapshot)
+                })
             }
-
+            if (todayIds.isNotEmpty()) {
+                add(WidgetRefreshEngine.Provider("TodayClassesWidget") { snapshot ->
+                    TodayClassesWidget.render(appContext, mgr, todayIds, snapshot)
+                })
+            }
             if (weekIds.isNotEmpty()) {
-                runCatching { WidgetData.loadWeekSchedule() }
-                    .onSuccess { WeekClassesWidget.render(appContext, mgr, weekIds, it, prefs) }
-                    .onFailure { AppLog.w(TAG, "读取周课表失败，本轮不刷新该组件", it) }
+                add(WidgetRefreshEngine.Provider("WeekClassesWidget") { snapshot ->
+                    WeekClassesWidget.render(appContext, mgr, weekIds, snapshot)
+                })
             }
-
             if (balanceIds.isNotEmpty()) {
-                runCatching { WidgetData.loadBalance(prefs) }
-                    .onSuccess { EnergyCardWidget.render(appContext, mgr, balanceIds, it, prefs) }
-                    .onFailure { AppLog.w(TAG, "读取电量/余额失败，本轮不刷新该组件", it) }
+                add(WidgetRefreshEngine.Provider("EnergyCardWidget") { snapshot ->
+                    EnergyCardWidget.render(appContext, mgr, balanceIds, snapshot)
+                })
             }
+        }
+        if (providers.isEmpty()) return
+
+        // 一次刷新只加载一份快照：口径一致，也让每个域只受一次超时保护
+        val snapshot = AppGraph.loadWidgetSnapshot()
+        WidgetRefreshEngine(
+            providerSpacingMs = WIDGET_PROVIDER_SPACING_MS,
+            onProviderError = { name, t -> AppLog.w(TAG, "组件 $name 渲染失败，其余组件继续", t) },
+        ).render(snapshot, providers)
+
+        // 课表域没读到时不改闹钟（保留上一轮的有效边界，避免把已定闹钟误撤掉）
+        if ((nextIds.isNotEmpty() || todayIds.isNotEmpty()) && snapshot.isScheduleAvailable) {
+            scheduleNextBoundary(appContext, snapshot.toScheduleBundle().nextBoundaryMillis)
         }
     }
 
