@@ -56,6 +56,10 @@ core_bad=$(code_of "$SRC/core" | grep -E "com\.zzupocket\.app\.(domain|data|ui)\
 #       判据是「类名以 Store 结尾」而不是硬编码 PrefsStore —— 后者在新增
 #       CardBalanceStore 时漏掉，逼得 ViewModel 里留一个 AppGraph 硬引用，
 #       结果这个 VM 无法单测。
+#    c) **`GmsScheduleGateway`**：给课表页的窄口子（会话 + 拉取 + DTO→领域映射）。
+#       返回值含 `GmsClient.TermDto / WeekEntry` 两个 data.gms 的原始 DTO，所以
+#       接口只能放 data.gms；ui 只 import 这一个接口（字段靠类型推断访问，
+#       不 import 任何 DTO）。同样是为了让 1,600 行的 ScheduleViewModel 能单测。
 #    但 Entity / DTO / Client / UpdateCenter 等实现细节仍一律禁止。
 ui_bad=$(code_of "$SRC/ui" \
   | grep -E "com\.zzupocket\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work|prefs)\." \
@@ -63,6 +67,8 @@ ui_bad=$(code_of "$SRC/ui" \
   | grep -vE "private val \w+: \w+Repository" \
   | grep -vE "import com\.zzupocket\.app\.data\.prefs\.\w+Store$" \
   | grep -vE "private val \w+: \w+Store" \
+  | grep -vE "import com\.zzupocket\.app\.data\.gms\.GmsScheduleGateway$" \
+  | grep -vE "private val \w+: GmsScheduleGateway" \
   || true)
 
 #

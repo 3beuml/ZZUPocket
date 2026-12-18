@@ -210,6 +210,28 @@ object AppGraph {
         }
     }
 
+    /**
+     * 课表页需要的窄口子：登录态 + 学籍探测。
+     *
+     * 同 [loginPorts] / [electricityPorts] 的理由 —— AuthRepository 在 data.auth，
+     * 学籍探测是 AppGraph 上的函数，都没有可注入的类型；不注入
+     * [com.zzupocket.app.ui.schedule.ScheduleViewModel] 就无法在纯 JVM 单测里构造它。
+     */
+    val schedulePorts: com.zzupocket.app.ui.schedule.SchedulePorts by lazy {
+        object : com.zzupocket.app.ui.schedule.SchedulePorts {
+            override fun isLoggedIn(): Boolean = authRepository.isLoggedIn()
+            override suspend fun requireCasToken(): String = authRepository.requireCasToken()
+            override suspend fun detectAcademicTrack(
+                token: String,
+            ): com.zzupocket.app.domain.AcademicTrack? =
+                // 真网络调用放在 IO 线程（原先这层 withContext 在 ViewModel 里，
+                // 挪到实现的目的是让单测的假端口跑在测试调度器上，不触发真实 IO 线程）
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    this@AppGraph.detectAcademicTrack(token)
+                }
+        }
+    }
+
     val electricityRepository: ElectricityRepository by lazy {
         ElectricityRepository(db, ecardClient, authRepository)
     }
@@ -334,6 +356,16 @@ object AppGraph {
      */
     val gmsScheduleMapper: com.zzupocket.app.data.gms.GmsScheduleMapper
         get() = com.zzupocket.app.data.gms.GmsScheduleMapper
+
+    /**
+     * 研究生课表网关：把 `gmsScheduleSource` + `gmsScheduleMapper` 合成一个可替身的窄口子。
+     *
+     * 接口定义在 data.gms（返回值含原始 DTO），护栏对它单独放行；不注入
+     * [com.zzupocket.app.ui.schedule.ScheduleViewModel] 就无法在纯 JVM 单测里构造它。
+     */
+    val gmsScheduleGateway: com.zzupocket.app.data.gms.GmsScheduleGateway by lazy {
+        com.zzupocket.app.data.gms.DefaultGmsScheduleGateway(gmsScheduleSource, gmsScheduleMapper)
+    }
 
     /**
      * 学籍层次探测（本科 / 研究生分流）：拿本校教务的用户信息接口问一次。

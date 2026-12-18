@@ -9,6 +9,8 @@ import com.zzupocket.app.core.Enrollment
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.data.exam.ExamRepository
+import com.zzupocket.app.data.gms.GmsScheduleGateway
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
@@ -284,22 +286,25 @@ data class ConflictDetails(
 /**
  * 课表页的状态与业务逻辑。
  *
- * [repo] 与 [uiPrefs] 做成构造参数（带默认值），`viewModel()` 照常可用，单测可传假实现。
+ * 外部依赖全部做成构造参数（带默认值 = AppGraph 的真实实现），`viewModel()` 照常可用，
+ * 单测可传假实现 —— 这是这个 1,600+ 行文件能在纯 JVM 单测里构造出来的前提：
  *
- * [auth]、[gmsSource]、[gmsMapper] 仍从 [AppGraph] 取：它们所在的包
- * （`data.auth` / `data.gms`）不在 `tools/check-architecture.sh` 允许 ui 直接依赖的白名单里，
- * 要注入得先在 domain 层定义接口，属于单独一批工作。
+ *  - [repo] / [uiPrefs] / [examRepository]：真实类，单测用 mockk 替身；
+ *  - [ports]：登录态 + 学籍探测的窄口子（见 [SchedulePorts]）；
+ *  - [gms]：研究生课表的会话/拉取/映射网关（见 [com.zzupocket.app.data.gms.GmsScheduleGateway]）。
+ *
+ * 后两者为什么是接口而不是直接注入实现：`AuthRepository` 在 `data.auth`、
+ * `GmsScheduleSource / GmsScheduleMapper` 在 `data.gms`，都不在
+ * `tools/check-architecture.sh` 允许 ui 依赖的白名单里。
  */
 class ScheduleViewModel(
     private val repo: ScheduleRepository = AppGraph.scheduleRepository,
     private val uiPrefs: UiPrefsStore = AppGraph.uiPrefsStore,
-) : ViewModel() {
-
-    private val auth = AppGraph.authRepository
-    private val gmsSource = AppGraph.gmsScheduleSource
-    private val gmsMapper = AppGraph.gmsScheduleMapper
+    private val ports: SchedulePorts = AppGraph.schedulePorts,
+    private val gms: GmsScheduleGateway = AppGraph.gmsScheduleGateway,
     /** 考试是课表页的附加信息，失败不影响课表本身（见 [loadExams]）。 */
-    private val examRepository = AppGraph.examRepository
+    private val examRepository: ExamRepository = AppGraph.examRepository,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(ScheduleUiState())
     val state: StateFlow<ScheduleUiState> = _state.asStateFlow()
@@ -320,7 +325,7 @@ class ScheduleViewModel(
         // 学籍判定：本科教务认不认这个账号。判为"非本科"就切到研究生视图。
         // gmsSource 是 lazy 的，在协程里首次访问时参数已就绪。
         viewModelScope.launch {
-            if (detectGradMode() && gmsSource.hasSession()) {
+            if (detectGradMode() && gms.hasSession()) {
                 loadGmsWeek()
             }
         }
@@ -341,10 +346,9 @@ class ScheduleViewModel(
         if (gradProbed) return _state.value.gradMode
         gradProbed = true
         val track = runCatching {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                // 探测本身在 data 层（真网络调用）；这里只要判定结论
-                AppGraph.detectAcademicTrack(auth.requireCasToken())
-            }
+            // 探测本身是真网络调用：IO 线程的切换收在 AppGraph 的 SchedulePorts 实现里，
+            // 这样单测传入的假端口可以完全跑在测试调度器上（不碰真实 IO 线程）。
+            ports.detectAcademicTrack(ports.requireCasToken())
         }.getOrNull()
         // 断网/探测失败时不能把研究生打回本科视图：他已经登录过研究生系统、
         // 或者本地就有研究生课表缓存，这就是比一次探测更硬的证据。
@@ -352,7 +356,7 @@ class ScheduleViewModel(
         val gradByEvidence = if (track == com.zzupocket.app.domain.AcademicTrack.NOT_UNDERGRAD) {
             true
         } else if (track == null || track == com.zzupocket.app.domain.AcademicTrack.UNKNOWN) {
-            val hasSession = runCatching { gmsSource.hasSession() }.getOrDefault(false)
+            val hasSession = runCatching { gms.hasSession() }.getOrDefault(false)
             val hasCache = runCatching {
                 repo.cachedSessionCount(
                     SOURCE_GMS,
@@ -379,7 +383,7 @@ class ScheduleViewModel(
     fun useGradSchedule() {
         gradProbed = true
         _state.update { it.copy(gradMode = true, error = null, gmsError = null) }
-        if (gmsSource.hasSession()) {
+        if (gms.hasSession()) {
             loadGmsWeek(force = true)
         } else {
             openGmsLogin()
@@ -400,7 +404,7 @@ class ScheduleViewModel(
                 android.webkit.CookieManager.getInstance()
                     .getCookie(GMS_COOKIE_URL)
             }.getOrNull()
-            val adopted = gmsSource.onWebViewLogin(cookie)
+            val adopted = gms.onWebViewLogin(cookie)
             if (!adopted) {
                 _state.update {
                     it.copy(gmsBusy = false, gmsError = "没拿到研究生系统的登录会话 —— 可能还没登录成功")
@@ -456,7 +460,7 @@ class ScheduleViewModel(
             .getOrDefault(emptyList())
         val choices = repo.conflictDisplayChoices(GRAD_SEMESTER_ID)
         val scope = repo.timetableScope(SOURCE_GMS, GRAD_SEMESTER_ID)
-        val periods = _state.value.periods.ifEmpty { gmsMapper.defaultPeriods() }
+        val periods = _state.value.periods.ifEmpty { gms.defaultPeriods() }
         val start = settings.weekOneStart
         val week = start?.let { WeekMath.weekIndexAt(it, today) }
             ?.coerceIn(weeks.firstOrNull() ?: 1, weeks.lastOrNull() ?: Int.MAX_VALUE)
@@ -525,15 +529,14 @@ class ScheduleViewModel(
             val result = runCatching {
                 // 兜底超时：网络卡住时给一句人话，而不是让界面永远转圈
                 kotlinx.coroutines.withTimeout(GMS_TIMEOUT_MS) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val source = gmsSource
-                        val terms = source.terms()
-                        val term = terms.firstOrNull { it.selected } ?: terms.firstOrNull()
-                            ?: throw AppError.Parse("研究生系统没有返回学期")
-                        val entries = source.weekEntries(term.value)
-                        val current = runCatching { source.currentWeek() }.getOrDefault(emptyList())
-                        Triple(term, entries, current)
-                    }
+                    // IO 线程切换收在 gateway 的默认实现里（GmsClient 的请求本身也在 IO），
+                    // 这样单测的假 gateway 可以完全跑在测试调度器上。
+                    val terms = gms.terms()
+                    val term = terms.firstOrNull { it.selected } ?: terms.firstOrNull()
+                        ?: throw AppError.Parse("研究生系统没有返回学期")
+                    val entries = gms.weekEntries(term.value)
+                    val current = runCatching { gms.currentWeek() }.getOrDefault(emptyList())
+                    Triple(term, entries, current)
                 }
             }
             result.onSuccess { (term, entries, current) ->
@@ -545,10 +548,10 @@ class ScheduleViewModel(
                     return@onSuccess
                 }
                 val today = LocalDate.now()
-                val (guessedWeek, guessedUnique) = gmsMapper.currentWeekGuess(entries, current)
-                val periods = _state.value.periods.ifEmpty { gmsMapper.defaultPeriods() }
-                val sessions = gmsMapper.toSessions(entries, periods)
-                val courses = gmsMapper.toCourses(sessions)
+                val (guessedWeek, guessedUnique) = gms.currentWeekGuess(entries, current)
+                val periods = _state.value.periods.ifEmpty { gms.defaultPeriods() }
+                val sessions = gms.toSessions(entries, periods)
+                val courses = gms.toCourses(sessions)
                 val dataWeeks = entries.map { it.weekIndex }.distinct().sorted()
 
                 // 周次参数：已设置就用；没有就把"唯一解"的推断结果填进去（标记待确认，绝不当成事实）
@@ -568,13 +571,12 @@ class ScheduleViewModel(
                         }
                     }
                 }
-                val semester = gmsMapper.toSemester(
+                val semester = gms.toSemester(
                     term = term,
                     entries = entries,
                     current = current,
                     today = today,
                     anchoredMonday = settings.weekOneStart,
-                    anchoredWeek = null,
                 )
                 val rawWeek = if (settings.weekOneStart != null) {
                     WeekMath.weekIndexAt(settings.weekOneStart, today)
@@ -681,7 +683,7 @@ cacheNoticeNeedsLogin = expired,
         viewModelScope.launch { reloadWeekSettings() }
         if (!_state.value.started) {
             viewModelScope.launch { bootstrap() }
-        } else if (_state.value.loggedIn != auth.isLoggedIn()) {
+        } else if (_state.value.loggedIn != ports.isLoggedIn()) {
             viewModelScope.launch { bootstrap() }
         } else if (_state.value.gradMode) {
             // 研究生周次是用「本周课表」反推的；跨天后重新对齐一次。
@@ -723,7 +725,7 @@ cacheNoticeNeedsLogin = expired,
         // 与「登录后查看课表 + 登录按钮」（那两处分别由 error 与 !loggedIn 决定渲染），
         // 用户重登一次、界面一模一样，形成死循环（2026-10-14 用户报告）。
         // 本地令牌有效就按"已登录"渲染；教务被拒是另一回事，交给 error 说明。
-        val loggedIn = auth.isLoggedIn()
+        val loggedIn = ports.isLoggedIn()
         _state.update { it.copy(started = true, loading = true, error = null, loggedIn = loggedIn) }
         try {
             var all = repo.semesters()
@@ -807,7 +809,7 @@ cacheNoticeNeedsLogin = expired,
         _state.update { it.copy(semesters = visible, notice = notice, selectedSemester = selected) }
         if (selected != null && selected.id != currentId) {
             _state.update { it.copy(loading = true) }
-            loadSemester(selected, auth.isLoggedIn(), forceSync = false)
+            loadSemester(selected, ports.isLoggedIn(), forceSync = false)
         }
     }
 
@@ -958,18 +960,6 @@ cacheNoticeNeedsLogin = expired,
                 ClassReminderScheduler.rescheduleAsync(it)
             }
         }
-    }
-
-    /** 后台同步失败 → 一行准确的灰字提示（null 表示让 renderLocal 清掉提示） */
-    private fun noticeForSyncFailure(e: Throwable, staleNotice: String?): String = when (e) {
-        is com.zzupocket.app.core.AppError.ZeroTrustAuthRequired ->
-            "学校验证网关要求认证 · 点此重试"
-        is com.zzupocket.app.core.AppError.ReLoginRequired ->
-            "登录已失效 · 重新登录"
-        is com.zzupocket.app.core.AppError.Network,
-        is kotlinx.coroutines.TimeoutCancellationException ->
-            staleNotice ?: "暂时连不上教务系统 · 点此重试"
-        else -> "教务系统暂时异常 · 点此重试"
     }
 
     /**
@@ -1186,7 +1176,7 @@ cacheNoticeNeedsLogin = expired,
                 it.copy(planNotice = "已保存到课表 · 「首页」与桌面小组件已同步")
             }
         }
-        loadSemester(semester, auth.isLoggedIn(), forceSync = false)
+        loadSemester(semester, ports.isLoggedIn(), forceSync = false)
     }
 
     fun deletePlan(code: String) {
@@ -1206,7 +1196,7 @@ cacheNoticeNeedsLogin = expired,
                     it.copy(planNotice = "已从课表移除 · 桌面小组件已同步")
                 }
             }
-            loadSemester(semester, auth.isLoggedIn(), forceSync = false)
+            loadSemester(semester, ports.isLoggedIn(), forceSync = false)
         }
     }
 
@@ -1367,7 +1357,7 @@ cacheNoticeNeedsLogin = expired,
                     weekResolvedOn = null,
                 )
             }
-            loadSemester(semester, auth.isLoggedIn(), forceSync = false)
+            loadSemester(semester, ports.isLoggedIn(), forceSync = false)
         }
     }
 
@@ -1462,7 +1452,7 @@ cacheNoticeNeedsLogin = expired,
             if (s.gradMode) {
                 loadGmsWeek(force = true)
             } else {
-                s.selectedSemester?.let { loadSemester(it, auth.isLoggedIn(), forceSync = false) }
+                s.selectedSemester?.let { loadSemester(it, ports.isLoggedIn(), forceSync = false) }
             }
         }
     }
@@ -1551,7 +1541,7 @@ cacheNoticeNeedsLogin = expired,
             // 上一轮的变更弹窗没关掉就再点刷新：以这次为准，先清掉旧摘要
             _state.update { it.copy(loading = true, error = null, syncing = true, courseChange = null) }
             try {
-                if (!auth.isLoggedIn()) {
+                if (!ports.isLoggedIn()) {
                     _state.update { it.copy(loading = false, error = "未登录，无法刷新课表") }
                     return@launch
                 }
@@ -1685,7 +1675,7 @@ cacheNoticeNeedsLogin = expired,
         val conflict = _state.value.detailConflict
         val semester = _state.value.selectedSemester
         if (semester != null) {
-            loadSemester(semester, auth.isLoggedIn(), forceSync = false)
+            loadSemester(semester, ports.isLoggedIn(), forceSync = false)
         } else if (_state.value.gradMode) {
             // 研究生：缓存路径也要重新读一遍覆盖
             val cached = runCatching {
@@ -1716,4 +1706,22 @@ cacheNoticeNeedsLogin = expired,
 
     /** 课程总览用的排序（按课程名） */
     fun overviewCourses(): List<Course> = _state.value.courses.sortedBy { it.nameZh }
+}
+
+/**
+ * 后台同步失败 → 一行准确的灰字提示（null 表示让 renderLocal 清掉提示）。
+ *
+ * 提到 top-level 是为了能直接单测：这是用户能看到的唯一「失败解释」，
+ * 4 个分支各对应不同的下一步动作（去网关认证 / 重新登录 / 重试），
+ * 映射错了用户就会做错事。
+ */
+internal fun noticeForSyncFailure(e: Throwable, staleNotice: String?): String = when (e) {
+    is com.zzupocket.app.core.AppError.ZeroTrustAuthRequired ->
+        "学校验证网关要求认证 · 点此重试"
+    is com.zzupocket.app.core.AppError.ReLoginRequired ->
+        "登录已失效 · 重新登录"
+    is com.zzupocket.app.core.AppError.Network,
+    is kotlinx.coroutines.TimeoutCancellationException ->
+        staleNotice ?: "暂时连不上教务系统 · 点此重试"
+    else -> "教务系统暂时异常 · 点此重试"
 }
