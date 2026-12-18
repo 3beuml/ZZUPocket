@@ -73,6 +73,8 @@ class FailurePresentationTest {
         assertEquals("用浏览器完成校园网认证", p.actionLabel)
         assertTrue("原因要说明教务令牌没失效、重登教务没用", p.reason.contains("教务"))
         assertTrue("下一步要说清浏览器完成后回来刷新", p.whatToDo.contains("浏览器"))
+        assertTrue("下一步要说明打开的是统一身份验证页面", p.whatToDo.contains("统一身份验证"))
+        assertFalse("不能再让用户去打开会 404 的教务根地址", p.whatToDo.contains("打开教务系统"))
     }
 
     @Test

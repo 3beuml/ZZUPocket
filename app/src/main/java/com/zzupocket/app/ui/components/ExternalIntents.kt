@@ -14,7 +14,7 @@ import android.widget.Toast
  * App 只负责带路。
  *
  * 零信任网关认证也走这里：网关按设备记录信任，浏览器里完成一次统一身份验证后，
- * App 的直连请求即恢复（见 `core.ExternalLinks.JWXT_HOME`）。
+ * App 的直连请求即恢复（入口是 `core.NoxGatewaySite.PORTAL_URL` 的认证门户）。
  *
  * 打不开时给一句 Toast：设备上没有浏览器（极少见但确实存在，如精简 ROM）时
  * `startActivity` 会抛 ActivityNotFoundException，静默失败用户只会以为"点了没反应"。

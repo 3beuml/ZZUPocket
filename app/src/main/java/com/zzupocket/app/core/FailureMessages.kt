@@ -67,7 +67,7 @@ internal fun gatewayPresentation(e: AppError.ZeroTrustAuthRequired, dataAsOf: Lo
             actionLabel = "重新登录（记住密码后可自动认证）",
             why = "$why App 只有在保存过登录凭据时才能自动续期，新版会在登录时记住凭据。",
             whatToDo = "点上方按钮，用学号和密码登录一次（必要时完成短信验证），App 会保存凭据；" +
-                "登录完成后回到本页点重试。也可以暂时用浏览器打开教务系统完成认证。",
+                "登录完成后回到本页点重试。也可以暂时用浏览器打开学校统一身份验证页面完成认证。",
             dataAsOf = dataAsOf,
             detail = e.message.takeIf { !it.isNullOrBlank() },
         )
@@ -80,7 +80,7 @@ internal fun gatewayPresentation(e: AppError.ZeroTrustAuthRequired, dataAsOf: Lo
         action = FailureAction.OPEN_GATEWAY_AUTH,
         actionLabel = "用浏览器完成校园网认证",
         why = why,
-        whatToDo = "点上方按钮，系统浏览器会打开教务系统；按页面提示完成学校统一身份验证后，回到 App 点刷新或重新进入本页。",
+        whatToDo = "点上方按钮，系统浏览器会打开学校统一身份验证页面；按页面提示完成认证后，回到 App 点刷新或重新进入本页。",
         dataAsOf = dataAsOf,
         detail = e.message.takeIf { !it.isNullOrBlank() },
     )

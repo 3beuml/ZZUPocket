@@ -21,14 +21,4 @@ object ExternalLinks {
      * 那个是只读 JSON 接口的基址，感受完全不同的用途，合并会让两边改一个动另一个。
      */
     const val CHARGE_PILE = "https://www.zzucharge.cn"
-
-    /**
-     * 本科教务系统首页（学校零信任网关认证的一键入口）。
-     *
-     * 必须用**系统浏览器**打开：网关的信任是按设备/IP 记录的，浏览器里完成一次统一身份
-     * 验证后，App 的直连请求就会恢复（见 `NoxGatewayClient` 的类注释）。这也是
-     * [AppError.ZeroTrustAuthRequired] 的默认处置动作——不能拿去登录页重登教务令牌，
-     * 那解决不了网关拦截。
-     */
-    const val JWXT_HOME = "https://jwxt.zzu.edu.cn"
 }

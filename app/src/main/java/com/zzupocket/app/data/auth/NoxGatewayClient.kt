@@ -3,6 +3,7 @@ package com.zzupocket.app.data.auth
 
 import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.NoxGatewaySite
 import com.zzupocket.app.core.net.HttpClients
 import com.zzupocket.app.domain.GatewayProbe
 import java.security.KeyFactory
@@ -356,7 +357,8 @@ class NoxGatewayClient(private val store: TokenStore) {
     companion object {
         private const val TAG = "NoxGateway"
 
-        const val HOST = "nox.zzu.edu.cn"
+        /** 与一键浏览器认证入口共用同一份主机名/门户地址（见 [NoxGatewaySite]） */
+        const val HOST = NoxGatewaySite.HOST
 
         /** 一轮失败后的冷却（学校可能有失败锁定策略，不自动重试） */
         const val COOLDOWN_MS = 2L * 60 * 1000
@@ -372,9 +374,7 @@ class NoxGatewayClient(private val store: TokenStore) {
          * 内置门户地址：jwxt 被拦时 302 到这里（app_uuid 各接口共用同一枚，
          * 2026-11-12 实测稳定）。手动"立即认证"在没有历史 302 时的兜底。
          */
-        const val DEFAULT_PORTAL_URL =
-            "https://$HOST/portal.php?app_uuid=6e1c257b-1bf8-40ca-b66a-6c7e9fea0acf" +
-                "&qaxtrustsso=true&redirect_url=https%3A%2F%2Fjwxt.zzu.edu.cn%2F"
+        const val DEFAULT_PORTAL_URL = NoxGatewaySite.PORTAL_URL
 
         /** portal 链尝试次数与间隔（nox 时通时断，多试几次撞活的） */
         const val PORTAL_ATTEMPTS = 3

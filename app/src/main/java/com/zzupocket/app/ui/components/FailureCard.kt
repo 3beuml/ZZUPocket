@@ -38,10 +38,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.zzupocket.app.core.ExternalLinks
 import com.zzupocket.app.core.FailureAction
 import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.core.FailurePresentation
+import com.zzupocket.app.core.NoxGatewaySite
 import com.zzupocket.app.core.dataAsOfLabel
 
 /**
@@ -120,7 +120,7 @@ internal fun resolveFailureAction(
 ): (() -> Unit)? = when (action) {
     FailureAction.RETRY -> onRetry
     FailureAction.RELOGIN -> onRelogin
-    FailureAction.OPEN_GATEWAY_AUTH -> { { openInBrowser(context, ExternalLinks.JWXT_HOME) } }
+    FailureAction.OPEN_GATEWAY_AUTH -> { { openInBrowser(context, NoxGatewaySite.PORTAL_URL) } }
     FailureAction.OPEN_WIFI_SETTINGS -> { { openNetworkSettings(context, wifiOnly = true) } }
     FailureAction.OPEN_NETWORK_SETTINGS -> { { openNetworkSettings(context, wifiOnly = false) } }
     FailureAction.NONE -> null
