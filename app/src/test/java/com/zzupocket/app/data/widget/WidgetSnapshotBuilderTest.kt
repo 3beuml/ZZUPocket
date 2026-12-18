@@ -207,6 +207,220 @@ class WidgetSnapshotBuilderTest {
         assertNotNull(snapshot.energy)
     }
 
+    // ── 按需取数（build(domains)）：未请求的域不调 source、不读库、不占超时 ──────────
+
+    @Test
+    fun `completeness边界_全部SKIPPED既非完整也非部分缺失_请求的域成败决定语义`() {
+        val skipped3 = DomainStatus.SKIPPED
+        // 全部 SKIPPED：没有请求任何域 → isComplete=false、isPartial=false、无缺失域
+        val allSkipped = WidgetSnapshot.Completeness(
+            schedule = skipped3,
+            exams = skipped3,
+            week = skipped3,
+            energy = skipped3,
+            balance = skipped3,
+        )
+        assertFalse(allSkipped.isComplete)
+        assertFalse(allSkipped.isPartial)
+        assertEquals(0, allSkipped.okCount)
+        assertTrue(allSkipped.missingDomains.isEmpty())
+        assertEquals(Domain.entries.toSet(), allSkipped.skippedDomains)
+
+        // 只请求 energy+balance 且都成功：SKIPPED 不算缺失 → 对本次请求而言是完整的
+        val partialOk = WidgetSnapshot.Completeness(
+            schedule = skipped3,
+            exams = skipped3,
+            week = skipped3,
+            energy = DomainStatus.OK,
+            balance = DomainStatus.OK,
+        )
+        assertTrue(partialOk.isComplete)
+        assertFalse(partialOk.isPartial)
+        assertEquals(2, partialOk.okCount)
+        assertTrue(partialOk.missingDomains.isEmpty())
+        assertEquals(setOf(Domain.SCHEDULE, Domain.EXAMS, Domain.WEEK), partialOk.skippedDomains)
+
+        // 请求的域一成一败：missing 只列失败域（不含 SKIPPED），isPartial=true
+        val partialMissing = WidgetSnapshot.Completeness(
+            schedule = skipped3,
+            exams = skipped3,
+            week = skipped3,
+            energy = DomainStatus.OK,
+            balance = DomainStatus.TIMEOUT,
+        )
+        assertFalse(partialMissing.isComplete)
+        assertTrue(partialMissing.isPartial)
+        assertEquals(setOf(Domain.BALANCE), partialMissing.missingDomains)
+        assertEquals(setOf(Domain.SCHEDULE, Domain.EXAMS, Domain.WEEK), partialMissing.skippedDomains)
+
+        // 请求的域全失败：既非完整也非 partial；missing 只列被请求且失败的域
+        val requestedFailed = WidgetSnapshot.Completeness(
+            schedule = skipped3,
+            exams = skipped3,
+            week = skipped3,
+            energy = DomainStatus.FAILED,
+            balance = DomainStatus.TIMEOUT,
+        )
+        assertFalse(requestedFailed.isComplete)
+        assertFalse(requestedFailed.isPartial)
+        assertEquals(setOf(Domain.ENERGY, Domain.BALANCE), requestedFailed.missingDomains)
+        assertEquals(setOf(Domain.SCHEDULE, Domain.EXAMS, Domain.WEEK), requestedFailed.skippedDomains)
+    }
+
+    @Test
+    fun `域选择映射_课表带考试_电量带校园卡_默认全部`() {
+        assertEquals(
+            setOf(Domain.SCHEDULE, Domain.EXAMS),
+            widgetDomainsFor(needSchedule = true, needWeek = false, needEnergy = false),
+        )
+        assertEquals(
+            setOf(Domain.WEEK),
+            widgetDomainsFor(needSchedule = false, needWeek = true, needEnergy = false),
+        )
+        assertEquals(
+            setOf(Domain.ENERGY, Domain.BALANCE),
+            widgetDomainsFor(needSchedule = false, needWeek = false, needEnergy = true),
+        )
+        assertEquals(Domain.entries.toSet(), widgetDomainsFor())
+        assertEquals(Domain.entries.toSet(), widgetDomainsFor(true, true, true))
+        assertTrue(widgetDomainsFor(false, false, false).isEmpty())
+    }
+
+    @Test
+    fun `只请求电量与校园卡域时课表考试周课表完全不调用且不占超时`() = runTest {
+        val sources = FakeSources(today, fixedNow)
+        // 未请求的域即使会卡住也不该被触发（一旦被调用就会多等 2.5s 或抛错）
+        sources.scheduleHandler = { _, _ ->
+            delay(10_000)
+            sampleSchedule(today)
+        }
+        sources.weekHandler = { _, monday ->
+            delay(10_000)
+            sampleWeek(monday)
+        }
+        sources.examsHandler = { throw IllegalStateException("考试域不该被读取") }
+        val snapshot = WidgetSnapshotBuilder(sources, clock = fixedClock)
+            .build(widgetDomainsFor(needSchedule = false, needWeek = false, needEnergy = true))
+
+        assertEquals(setOf("prefs", "energy", "card"), sources.calls.toSet())
+        assertEquals(3, sources.calls.size)
+        assertEquals(0L, currentTime)
+        // 未请求的域：状态为 SKIPPED，值留空；既不算成功也不算缺失
+        assertEquals(DomainStatus.SKIPPED, snapshot.completeness.schedule)
+        assertEquals(DomainStatus.SKIPPED, snapshot.completeness.exams)
+        assertEquals(DomainStatus.SKIPPED, snapshot.completeness.week)
+        assertEquals(DomainStatus.OK, snapshot.completeness.energy)
+        assertEquals(DomainStatus.OK, snapshot.completeness.balance)
+        assertEquals(setOf(Domain.SCHEDULE, Domain.EXAMS, Domain.WEEK), snapshot.completeness.skippedDomains)
+        assertTrue(snapshot.completeness.missingDomains.isEmpty())
+        assertTrue(snapshot.completeness.isComplete)
+        assertFalse(snapshot.completeness.isPartial)
+        assertEquals(2, snapshot.completeness.okCount)
+        assertNull(snapshot.todayCourses)
+        assertNull(snapshot.tomorrowCourses)
+        assertNull(snapshot.exams)
+        assertNull(snapshot.weekCoursesByDay)
+        assertFalse(snapshot.isScheduleAvailable)
+        assertFalse(snapshot.isWeekAvailable)
+        // 请求到的域照常进入快照
+        assertEquals("示例楼 A-101", snapshot.energy?.roomLabel)
+        assertEquals(36.5, snapshot.balance?.yuan ?: 0.0, 0.0)
+        assertEquals(sources.prefs, snapshot.prefs) // 偏好不是数据域，仍然读取
+    }
+
+    @Test
+    fun `只挂周课表时只读取周课表域`() = runTest {
+        val sources = FakeSources(today, fixedNow)
+        sources.scheduleHandler = { _, _ -> throw IllegalStateException("日课表域不该被读取") }
+        sources.examsHandler = { throw IllegalStateException("考试域不该被读取") }
+        sources.energyHandler = { _, _ -> throw IllegalStateException("电量域不该被读取") }
+        sources.cardHandler = { throw IllegalStateException("校园卡域不该被读取") }
+        val snapshot = WidgetSnapshotBuilder(sources, clock = fixedClock)
+            .build(widgetDomainsFor(needSchedule = false, needWeek = true, needEnergy = false))
+
+        assertEquals(setOf("prefs", "week"), sources.calls.toSet())
+        assertEquals(2, sources.calls.size)
+        assertEquals(DomainStatus.OK, snapshot.completeness.week)
+        assertEquals(
+            setOf(Domain.SCHEDULE, Domain.EXAMS, Domain.ENERGY, Domain.BALANCE),
+            snapshot.completeness.skippedDomains,
+        )
+        assertTrue(snapshot.completeness.isComplete)
+        assertFalse(snapshot.completeness.isPartial)
+        assertEquals(1, snapshot.completeness.okCount)
+        assertTrue(snapshot.isWeekAvailable)
+        assertFalse(snapshot.isScheduleAvailable)
+        assertEquals((1..7).toSet(), snapshot.weekCoursesByDay?.keys)
+        assertEquals(5, snapshot.weekCurrentWeek)
+        assertNull(snapshot.todayCourses)
+        assertNull(snapshot.exams)
+        assertNull(snapshot.energy)
+        assertNull(snapshot.balance)
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun `按需请求的域超时时只影响该域且只等一个超时窗口`() = runTest {
+        val sources = FakeSources(today, fixedNow)
+        sources.energyHandler = { _, _ ->
+            delay(10_000)
+            WidgetSnapshot.Energy(lightKwh = 1.0)
+        }
+        val snapshot = WidgetSnapshotBuilder(sources, clock = fixedClock)
+            .build(widgetDomainsFor(needSchedule = false, needWeek = false, needEnergy = true))
+
+        // 只有被请求的电量域超时：总耗时仍是一个 2.5s 窗口
+        assertEquals(WidgetSnapshotBuilder.DEFAULT_DOMAIN_TIMEOUT_MS, currentTime)
+        assertEquals(setOf("prefs", "energy", "card"), sources.calls.toSet())
+        assertEquals(DomainStatus.TIMEOUT, snapshot.completeness.energy)
+        assertEquals(DomainStatus.OK, snapshot.completeness.balance)
+        assertEquals(setOf(Domain.ENERGY), snapshot.completeness.missingDomains)
+        assertEquals(setOf(Domain.SCHEDULE, Domain.EXAMS, Domain.WEEK), snapshot.completeness.skippedDomains)
+        assertTrue(snapshot.completeness.isPartial)
+        assertFalse(snapshot.completeness.isComplete)
+        assertEquals(1, snapshot.completeness.okCount)
+        assertNull(snapshot.energy)
+        assertEquals(36.5, snapshot.balance?.yuan ?: 0.0, 0.0)
+    }
+
+    @Test
+    fun `空域请求时只读偏好且全部域标记为跳过`() = runTest {
+        val sources = FakeSources(today, fixedNow)
+        val snapshot = WidgetSnapshotBuilder(sources, clock = fixedClock).build(emptySet())
+
+        assertEquals(listOf("prefs"), sources.calls)
+        assertEquals(0L, currentTime)
+        assertEquals(Domain.entries.toSet(), snapshot.completeness.skippedDomains)
+        assertEquals(0, snapshot.completeness.okCount)
+        assertTrue(snapshot.completeness.missingDomains.isEmpty())
+        assertFalse(snapshot.completeness.isComplete)
+        assertFalse(snapshot.completeness.isPartial)
+        assertNull(snapshot.todayCourses)
+        assertNull(snapshot.exams)
+        assertNull(snapshot.weekCoursesByDay)
+        assertNull(snapshot.energy)
+        assertNull(snapshot.balance)
+        assertEquals(sources.prefs, snapshot.prefs)
+    }
+
+    @Test
+    fun `显式请求全部五域与默认构建结果完全等价`() = runTest {
+        val defaultSources = FakeSources(today, fixedNow)
+        val defaultSnapshot = WidgetSnapshotBuilder(defaultSources, clock = fixedClock).build()
+
+        val explicitSources = FakeSources(today, fixedNow)
+        val explicitSnapshot = WidgetSnapshotBuilder(explicitSources, clock = fixedClock)
+            .build(widgetDomainsFor(needSchedule = true, needWeek = true, needEnergy = true))
+
+        assertEquals(setOf("prefs", "schedule", "exams", "week", "energy", "card"), explicitSources.calls.toSet())
+        assertEquals(6, explicitSources.calls.size)
+        assertEquals(defaultSnapshot, explicitSnapshot)
+        assertTrue(explicitSnapshot.completeness.isComplete)
+        assertEquals(5, explicitSnapshot.completeness.okCount)
+        assertTrue(explicitSnapshot.completeness.skippedDomains.isEmpty())
+        assertTrue(explicitSnapshot.completeness.missingDomains.isEmpty())
+    }
+
     // ── 假数据源 ──────────────────────────────────────────────────────────
 
     private class FakeSources(

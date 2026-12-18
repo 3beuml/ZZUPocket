@@ -23,6 +23,7 @@ import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.data.widget.RepositoriesWidgetSnapshotSources
 import com.zzupocket.app.data.widget.WidgetSnapshot
 import com.zzupocket.app.data.widget.WidgetSnapshotBuilder
+import com.zzupocket.app.data.widget.widgetDomainsFor
 import com.zzupocket.app.core.net.HttpClients
 import com.zzupocket.app.focus.PomodoroEngine
 import com.zzupocket.app.focus.PomodoroNotifications
@@ -440,10 +441,32 @@ object AppGraph {
                 cardRepository = cardRepository,
                 cardBalanceStore = cardBalanceStore,
                 roomCatalog = roomCatalog,
+                gradSchedulePort = gradSchedulePort,
             ),
         )
     }
 
-    /** 构建一份小组件快照；各域超时/失败由 builder 内部隔离并记入 completeness，不会因单域失败抛出 */
-    suspend fun loadWidgetSnapshot(): WidgetSnapshot = widgetSnapshotBuilder.build()
+    /**
+     * 构建一份小组件快照；各域超时/失败由 builder 内部隔离并记入 completeness，不会因单域失败抛出。
+     *
+     * 按需取数：三个开关由调用方（`Widgets.refreshNow`）按桌面上**实际挂载的组件**计算，
+     * 未请求的域不读库、不占 2.5s 超时，快照里记为 `SKIPPED`：
+     *  - [needSchedule]：日课表 + 考试（考试会并入今明课表）—— 下一节 / 今日课表组件需要；
+     *  - [needWeek]：周课表 —— 一周课表组件需要；
+     *  - [needEnergy]：宿舍电量 + 校园卡余额/消费 —— 电量与校园卡组件需要。
+     *
+     * 偏好（外观 / 显示开关）总是读取。三个参数默认都是 true（全部五域，与旧行为等价），
+     * 既有调用方零改动。ui 层只传布尔量，不必 import `data.widget` 的 `Domain` 等实现类型。
+     */
+    suspend fun loadWidgetSnapshot(
+        needSchedule: Boolean = true,
+        needWeek: Boolean = true,
+        needEnergy: Boolean = true,
+    ): WidgetSnapshot = widgetSnapshotBuilder.build(
+        widgetDomainsFor(
+            needSchedule = needSchedule,
+            needWeek = needWeek,
+            needEnergy = needEnergy,
+        ),
+    )
 }

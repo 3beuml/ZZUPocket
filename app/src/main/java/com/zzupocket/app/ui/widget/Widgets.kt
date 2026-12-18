@@ -60,6 +60,8 @@ object Widgets {
      *
      * 一次刷新只构建一份 [com.zzupocket.app.data.widget.WidgetSnapshot]，所有组件共用；
      * 各域独立超时（2.5s），某域读不到只影响该域（显示「—」），其余组件照常更新。
+     * 按需取数：只读桌面上实际挂载的组件所需的域（见 [widgetSnapshotNeeds]），
+     * 没挂的组件对应域不读库、不占超时。
      * 一个组件都没加时直接返回，不做任何多余的事。
      */
     suspend fun refreshAll(context: Context) {
@@ -103,8 +105,20 @@ object Widgets {
         }
         if (providers.isEmpty()) return
 
-        // 一次刷新只加载一份快照：口径一致，也让每个域只受一次超时保护
-        val snapshot = AppGraph.loadWidgetSnapshot()
+        // 按桌面上实际挂载的组件（各 provider 的 widget id 是否非空）决定本轮读哪些域：
+        // 没挂的组件对应域不读库、不占超时。纯计算见 [widgetSnapshotNeedsFor]（JVM 单测覆盖 16 种组合）。
+        val needs = widgetSnapshotNeedsFor(
+            nextClassIds = nextIds,
+            todayClassesIds = todayIds,
+            weekClassesIds = weekIds,
+            energyCardIds = balanceIds,
+        )
+        // 一次刷新只加载一份快照：口径一致，也让每个被请求的域只受一次超时保护
+        val snapshot = AppGraph.loadWidgetSnapshot(
+            needSchedule = needs.schedule,
+            needWeek = needs.week,
+            needEnergy = needs.energy,
+        )
         WidgetRefreshEngine(
             providerSpacingMs = WIDGET_PROVIDER_SPACING_MS,
             onProviderError = { name, t -> AppLog.w(TAG, "组件 $name 渲染失败，其余组件继续", t) },

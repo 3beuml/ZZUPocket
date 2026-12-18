@@ -1,6 +1,7 @@
 package com.zzupocket.app.data.widget
 
 import com.zzupocket.app.data.exam.ExamRepository
+import com.zzupocket.app.data.gms.GradSchedulePort
 import com.zzupocket.app.data.prefs.CardBalanceStore
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.CardRepository
@@ -16,6 +17,7 @@ import com.zzupocket.app.domain.EnergyStats
 import com.zzupocket.app.domain.Exam
 import com.zzupocket.app.domain.UiPrefs
 import kotlinx.coroutines.flow.first
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -43,7 +45,8 @@ class RepositoriesWidgetSnapshotSources(
     private val cardRepository: CardRepository,
     private val cardBalanceStore: CardBalanceStore,
     private val roomCatalog: RoomCatalog,
-) : WidgetSnapshotSources {
+    private val gradSchedulePort: GradSchedulePort,
+) : WidgetSnapshotSources, WidgetTimetableAggregator {
 
     override suspend fun prefs(): UiPrefs = uiPrefsStore.flow.first()
 
@@ -51,12 +54,12 @@ class RepositoriesWidgetSnapshotSources(
         today: LocalDate,
         tomorrow: LocalDate,
     ): WidgetSnapshotSources.ScheduleDay {
-        val hasSchedule = TodayTimetable.hasAnySchedule(scheduleRepository, uiPrefsStore)
+        val hasSchedule = TodayTimetable.hasAnySchedule(scheduleRepository, uiPrefsStore, gradSchedulePort)
         val periods = scheduleRepository.periods()
-        val currentWeek = TodayTimetable.currentWeekAt(scheduleRepository, uiPrefsStore, today)
-        val tomorrowWeek = TodayTimetable.currentWeekAt(scheduleRepository, uiPrefsStore, tomorrow)
-        val todayCourses = TodayTimetable.sessionsOn(scheduleRepository, uiPrefsStore, today)
-        val tomorrowCourses = TodayTimetable.sessionsOn(scheduleRepository, uiPrefsStore, tomorrow)
+        val currentWeek = TodayTimetable.currentWeekAt(scheduleRepository, uiPrefsStore, today, gradSchedulePort)
+        val tomorrowWeek = TodayTimetable.currentWeekAt(scheduleRepository, uiPrefsStore, tomorrow, gradSchedulePort)
+        val todayCourses = TodayTimetable.sessionsOn(scheduleRepository, uiPrefsStore, today, gradSchedulePort)
+        val tomorrowCourses = TodayTimetable.sessionsOn(scheduleRepository, uiPrefsStore, tomorrow, gradSchedulePort)
         return WidgetSnapshotSources.ScheduleDay(
             hasSchedule = hasSchedule,
             currentWeek = currentWeek,
@@ -73,18 +76,68 @@ class RepositoriesWidgetSnapshotSources(
         today: LocalDate,
         monday: LocalDate,
     ): WidgetSnapshotSources.Week {
-        val hasSchedule = TodayTimetable.hasAnySchedule(scheduleRepository, uiPrefsStore)
+        val hasSchedule = TodayTimetable.hasAnySchedule(scheduleRepository, uiPrefsStore, gradSchedulePort)
         val periods = scheduleRepository.periods()
-        val currentWeek = TodayTimetable.currentWeekAt(scheduleRepository, uiPrefsStore, today)
+        val currentWeek = TodayTimetable.currentWeekAt(scheduleRepository, uiPrefsStore, today, gradSchedulePort)
         val coursesByDay = (1..7).associateWith { day ->
             val date = monday.plusDays((day - 1).toLong())
-            TodayTimetable.sessionsOn(scheduleRepository, uiPrefsStore, date)
+            TodayTimetable.sessionsOn(scheduleRepository, uiPrefsStore, date, gradSchedulePort)
         }
         return WidgetSnapshotSources.Week(
             hasSchedule = hasSchedule,
             currentWeek = currentWeek,
             periods = periods,
             coursesByDay = coursesByDay,
+        )
+    }
+
+    /**
+     * 同时需要日课表 + 周课表时的合并读取：两域共享的底层查询只做一遍。
+     *
+     *  - `hasAnySchedule` / `periods` / `currentWeekAt(today)` 原本日、周各读一次 → 这里各读一次；
+     *  - `currentWeekAt(tomorrow)` 只给日课表用（算明日预告周次），读一次；
+     *  - 周一..周日 7 天的 `sessionsOn` 只读一遍；今天的课就是本周「今天 weekday」那一格，
+     *    明天只要还在本周（周二..周日）也直接复用那一格；
+     *  - 只有当今天是周日、明天是下周一（不在本周周一到周日里）时，明天才单独再读一次。
+     *
+     * 用的是与 [schedule] / [week] 完全相同的 [TodayTimetable] 函数，口径不变；
+     * 等价性由 `RepositoriesWidgetSnapshotSourcesTest` 对仓库调用次数与快照字段逐项钉住。
+     */
+    override suspend fun timetable(
+        today: LocalDate,
+        tomorrow: LocalDate,
+        monday: LocalDate,
+    ): WidgetSnapshotSources.Timetable {
+        val hasSchedule = TodayTimetable.hasAnySchedule(scheduleRepository, uiPrefsStore, gradSchedulePort)
+        val periods = scheduleRepository.periods()
+        val currentWeek = TodayTimetable.currentWeekAt(scheduleRepository, uiPrefsStore, today, gradSchedulePort)
+        val tomorrowWeek = TodayTimetable.currentWeekAt(scheduleRepository, uiPrefsStore, tomorrow, gradSchedulePort)
+        val coursesByDay = (1..7).associateWith { day ->
+            val date = monday.plusDays((day - 1).toLong())
+            TodayTimetable.sessionsOn(scheduleRepository, uiPrefsStore, date, gradSchedulePort)
+        }
+        // 今天必在本周（monday..sunday）内；明天只有「今天周日 → 明天是下周一」时才不在本周
+        val todayCourses = coursesByDay.getValue(today.dayOfWeek.value)
+        val tomorrowCourses = if (tomorrow.dayOfWeek == DayOfWeek.MONDAY) {
+            TodayTimetable.sessionsOn(scheduleRepository, uiPrefsStore, tomorrow, gradSchedulePort)
+        } else {
+            coursesByDay.getValue(tomorrow.dayOfWeek.value)
+        }
+        return WidgetSnapshotSources.Timetable(
+            day = WidgetSnapshotSources.ScheduleDay(
+                hasSchedule = hasSchedule,
+                currentWeek = currentWeek,
+                tomorrowWeek = tomorrowWeek,
+                periods = periods,
+                todayCourses = todayCourses,
+                tomorrowCourses = tomorrowCourses,
+            ),
+            week = WidgetSnapshotSources.Week(
+                hasSchedule = hasSchedule,
+                currentWeek = currentWeek,
+                periods = periods,
+                coursesByDay = coursesByDay,
+            ),
         )
     }
 

@@ -15,6 +15,9 @@ import java.time.LocalDate
  * 现在一次刷新只构建**一份** [WidgetSnapshot]，所有组件都读它：
  *  - 数据口径一致（同一份 `todayCourses`，同一套周次）；
  *  - 单个域超时/失败只把该域留空（[Completeness.missingDomains] 记录），其余域照常画；
+ *  - 按需取数：只构建本轮请求的域（[WidgetSnapshotBuilder.build] 的 `domains` 参数；
+ *    生产上由 ui 协调层经 AppGraph 按桌面实际挂载的组件传入），
+ *    未请求的域不读库、不占超时，状态记为 [DomainStatus.SKIPPED]；
  *  - 后续"组件做减法"时，只需改快照消费者，不用再动取数。
  *
  * ## 字段与缺失语义
@@ -86,17 +89,26 @@ data class WidgetSnapshot(
         BALANCE,
     }
 
-    /** 单个数据域的读取结果：成功 / 超时 / 抛异常 */
+    /** 单个数据域的读取结果：成功 / 超时 / 抛异常 / 本次未请求 */
     enum class DomainStatus {
         OK,
         TIMEOUT,
         FAILED,
+
+        /** 本次按需取数没有请求该域（例如桌面上没挂对应组件）——既不成功也不算缺失 */
+        SKIPPED,
     }
 
     /**
      * 一次快照的完整性：每个域各自成败，互不拖累。
      *
-     * `isComplete` 只在五个域都读到数据时为 true；[missingDomains] 指出哪几域本次缺失。
+     * 按需取数时，未请求的域为 [DomainStatus.SKIPPED]；它不算缺失也不算成功：
+     *  - [isComplete]：**本次请求的域**全部读到（没有超时/失败，且至少有一个域成功）；
+     *    默认构建全部五域时，等价于「五个域都读到」；
+     *  - [isPartial]：有请求的域缺失、但并非全军覆没（至少一个域读到）；
+     *  - [missingDomains]：只列请求了但没读到的域（超时或失败），不含 [DomainStatus.SKIPPED]；
+     *  - [skippedDomains]：本次没请求的域。
+     *
      * 「读到了但数据为空」（没课 / 没考试 / 没配房间 / 没同步过流水）仍是 `OK` ——
      * 那是真实的空状态，不是读取故障。
      */
@@ -107,17 +119,24 @@ data class WidgetSnapshot(
         val energy: DomainStatus = DomainStatus.OK,
         val balance: DomainStatus = DomainStatus.OK,
     ) {
-        /** 全部域都成功读取 */
-        val isComplete: Boolean get() = okCount == Domain.entries.size
+        /** 本次请求的域全部成功读取（未请求的 SKIPPED 不计入；全部 SKIPPED 时为 false） */
+        val isComplete: Boolean get() = missingDomains.isEmpty() && okCount > 0
 
-        /** 有域缺失、但并非全军覆没 */
-        val isPartial: Boolean get() = okCount in 1 until Domain.entries.size
+        /** 有请求的域缺失、但并非全军覆没（至少一个域成功） */
+        val isPartial: Boolean get() = missingDomains.isNotEmpty() && okCount > 0
 
+        /** 本次读取成功的域数量（SKIPPED 不计） */
         val okCount: Int get() = Domain.entries.count { status(it) == DomainStatus.OK }
 
-        /** 本次没读到的域（超时或失败） */
+        /** 本次请求了但没读到的域（超时或失败）；未请求的 SKIPPED 不算缺失 */
         val missingDomains: Set<Domain>
-            get() = Domain.entries.filter { status(it) != DomainStatus.OK }.toSet()
+            get() = Domain.entries.filter {
+                status(it) == DomainStatus.TIMEOUT || status(it) == DomainStatus.FAILED
+            }.toSet()
+
+        /** 本次没有请求的域（按需取数时未挂载组件对应的数据域） */
+        val skippedDomains: Set<Domain>
+            get() = Domain.entries.filter { status(it) == DomainStatus.SKIPPED }.toSet()
 
         fun status(domain: Domain): DomainStatus = when (domain) {
             Domain.SCHEDULE -> schedule
