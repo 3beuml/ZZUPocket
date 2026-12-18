@@ -8,53 +8,45 @@ import com.zzupocket.app.domain.Session
 import java.time.LocalDate
 
 /**
- * 研究生课表对 ui 的**窄口子**：会话 + 拉取 + DTO→领域映射。
+ * 研究生课表对 ui（`ScheduleViewModel`）的**窄口子**：在 [GradSchedulePort] 的
+ * 会话 / 拉取 / 周次之上，补上「协议记录 → 领域模型」的 5 个映射方法。
  *
- * ## 为什么要有它
+ * ## 与 [GradSchedulePort] 的关系
  *
- * `ScheduleViewModel` 原先直接拿 `AppGraph.gmsScheduleSource` / `AppGraph.gmsScheduleMapper`
- * 两个单例。这带来两个问题：
- *  1. data.gms 不在 `tools/check-architecture.sh` 允许 ui 依赖的白名单里；
- *  2. 单例无法替身 → 全仓最大的 `ScheduleViewModel`（1,600+ 行）在 VM 层**没有任何测试**。
+ * 本接口是端口的**超集**（`GradScheduleGateway : GradSchedulePort`）：
+ *  - 只需要专科课表数据/周次的消费方（`TodayTimetable`、诊断页）注入 [GradSchedulePort]；
+ *  - `ScheduleViewModel` 还要把记录映射成 `Session / Course / Semester`，所以注入本接口。
  *
- * ## 为什么接口放在 data.gms（而不是像 LoginPorts 放 ui）
+ * 默认实现 [DefaultGmsScheduleGateway] = 一个 [GradSchedulePort] 实现（gms 数据源）
+ * + [GmsScheduleMapper]（gms 映射规则）。换代时替换的是端口实现类与 `AppGraph` 的绑定
+ * （见 [GradSchedulePort] 的 KDoc），本接口与消费方不动。
  *
- * 返回值里带着 `GmsClient.TermDto` / `GmsClient.WeekEntry` —— 那是这套接口的原始 DTO，
- * 只有 data 层知道。ui 只 `import com.zzupocket.app.data.gms.GmsScheduleGateway`
- * **一个类型**，不 import 任何 DTO（字段访问靠类型推断）。
- * `tools/check-architecture.sh` 对这个接口单独放行 —— 和 `*Repository` / `*Store`
- * 同等处理：它是**边界**，不是 data 内部实现。
+ * ## 为什么还留在这个文件里
  *
- * ## 为什么不拆成更细的 interface
- *
- * 这些方法就是「一次研究生课表加载」的完整数据链路（会话→学期→周表→映射）。
- * 拆碎只会让调用方更啰嗦；单测里一个 fake 网关实现全部即可。
+ * 上一轮为 `ScheduleViewModel` 可测性加的 `GmsScheduleGateway` 就是它的旧名。本轮把它
+ * 升级为「端口 + 映射」的 UI 窄口子，并用 `typealias GmsScheduleGateway` 保留旧名，
+ * 既有 `ScheduleViewModelTest.FakeGms : GmsScheduleGateway` 零改动仍可编译。
+ * 返回值里的 `GmsClient.TermDto / WeekEntry` 是端口的规范化记录，只有 data 层知道；
+ * ui 只 `import` 本接口（及端口）这一个边界类型，不 import 任何 DTO。
  */
-interface GmsScheduleGateway {
+interface GradScheduleGateway : GradSchedulePort {
 
-    /** 是否已有可用会话（决定直接拉课表还是先弹 WebView 登录） */
-    fun hasSession(): Boolean
-
-    /** 从 WebView 的 Cookie 采用会话；成功返回 true */
-    fun onWebViewLogin(cookieHeader: String?): Boolean
-
-    suspend fun terms(): List<GmsClient.TermDto>
-
-    suspend fun weekEntries(termCode: String): List<GmsClient.WeekEntry>
-
-    suspend fun currentWeek(): List<GradLesson>
-
+    /** 研究生系统页面只给「第N节」，用学校作息时间表补全时刻（10 节） */
     fun defaultPeriods(): List<Period>
 
+    /** 「当前第几周 + 是否唯一解」；只在没有用户设置时兜底，结果不可信，必须让用户可校正 */
     fun currentWeekGuess(
         termEntries: List<GmsClient.WeekEntry>,
         currentWeekEntries: List<GradLesson>,
     ): Pair<Int?, Boolean>
 
+    /** 整学期条目 → 网格可用的 [Session]（同一天连续节次合并） */
     fun toSessions(entries: List<GmsClient.WeekEntry>, periods: List<Period> = emptyList()): List<Session>
 
+    /** 同一门课的多个时段聚成 [Course] */
     fun toCourses(sessions: List<Session>): List<Course>
 
+    /** 研究生学期：周次区间来自整学期条目，起始日来自锚点 / 周次反推 */
     fun toSemester(
         term: GmsClient.TermDto,
         entries: List<GmsClient.WeekEntry>,
@@ -64,48 +56,10 @@ interface GmsScheduleGateway {
     ): Semester
 }
 
-/** 默认实现：把 [GmsScheduleSource] 与 [GmsScheduleMapper] 合成一个网关。 */
-class DefaultGmsScheduleGateway(
-    private val source: GmsScheduleSource,
-    private val mapper: GmsScheduleMapper,
-) : GmsScheduleGateway {
-    override fun hasSession(): Boolean = source.hasSession()
-    override fun onWebViewLogin(cookieHeader: String?): Boolean = source.onWebViewLogin(cookieHeader)
-
-    // 三处网络/解析调用原先由 ScheduleViewModel 包 withContext(Dispatchers.IO)；
-    // 现在这层切换收到实现里（GmsClient 的请求本身也在 IO），ViewModel 只 await。
-    override suspend fun terms(): List<GmsClient.TermDto> =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { source.terms() }
-
-    override suspend fun weekEntries(termCode: String): List<GmsClient.WeekEntry> =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { source.weekEntries(termCode) }
-
-    override suspend fun currentWeek(): List<GradLesson> =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { source.currentWeek() }
-
-    override fun defaultPeriods(): List<Period> = mapper.defaultPeriods()
-    override fun currentWeekGuess(
-        termEntries: List<GmsClient.WeekEntry>,
-        currentWeekEntries: List<GradLesson>,
-    ): Pair<Int?, Boolean> = mapper.currentWeekGuess(termEntries, currentWeekEntries)
-    override fun toSessions(
-        entries: List<GmsClient.WeekEntry>,
-        periods: List<Period>,
-    ): List<Session> = mapper.toSessions(entries, periods)
-    override fun toCourses(sessions: List<Session>): List<Course> = mapper.toCourses(sessions)
-    override fun toSemester(
-        term: GmsClient.TermDto,
-        entries: List<GmsClient.WeekEntry>,
-        current: List<GradLesson>,
-        today: LocalDate,
-        anchoredMonday: LocalDate?,
-    ): Semester = mapper.toSemester(
-        term = term,
-        entries = entries,
-        current = current,
-        today = today,
-        anchoredMonday = anchoredMonday,
-        // 网关只暴露课表页实际用到的入参（anchoredWeek 恒为 null，见调用方）
-        anchoredWeek = null,
-    )
-}
+/**
+ * 兼容旧名：`GmsScheduleGateway` = [GradScheduleGateway]（同一个类型）。
+ *
+ * 仅用于既有测试/旧引用的源码兼容；新代码请直接使用 [GradScheduleGateway] /
+ * [GradSchedulePort]。
+ */
+typealias GmsScheduleGateway = GradScheduleGateway

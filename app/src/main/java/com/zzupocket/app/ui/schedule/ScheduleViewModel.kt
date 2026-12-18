@@ -13,7 +13,7 @@ import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.ui.components.toPageFailure
 import com.zzupocket.app.data.exam.ExamRepository
-import com.zzupocket.app.data.gms.GmsScheduleGateway
+import com.zzupocket.app.data.gms.GradScheduleGateway
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Course
@@ -67,7 +67,7 @@ data class ScheduleUiState(
     // ── 研究生课表（gmsstu / 研究生院那套系统）────────────────────────────
     /**
      * 学籍判定为"非本科"（本科教务拒绝了这个账号）。此时课表不在本科教务里，
-     * 而要走进研究生系统 —— 见 `domain.AcademicTrack` 与 `data.gms.GmsScheduleSource`。
+     * 而要走进研究生系统 —— 见 `domain.AcademicTrack` 与 `data.gms.GradSchedulePort`。
      */
     val gradMode: Boolean = false,
     /** 研究生本周课表（服务端按当前周返回，所以没有日期也能正确显示） */
@@ -300,17 +300,19 @@ data class ConflictDetails(
  *
  *  - [repo] / [uiPrefs] / [examRepository]：真实类，单测用 mockk 替身；
  *  - [ports]：登录态 + 学籍探测的窄口子（见 [SchedulePorts]）；
- *  - [gms]：研究生课表的会话/拉取/映射网关（见 [com.zzupocket.app.data.gms.GmsScheduleGateway]）。
+ *  - [gms]：研究生课表的会话/拉取/映射端口（[com.zzupocket.app.data.gms.GradScheduleGateway]
+ *    是 [com.zzupocket.app.data.gms.GradSchedulePort] 的超集，只多 5 个 DTO→领域映射方法）。
  *
  * 后两者为什么是接口而不是直接注入实现：`AuthRepository` 在 `data.auth`、
- * `GmsScheduleSource / GmsScheduleMapper` 在 `data.gms`，都不在
+ * `GmsScheduleSource / GmsScheduleMapper` 等 gms 实现细节在 `data.gms`（已收口到
+ * `GradScheduleGateway` / `GradSchedulePort` 后面），都不在
  * `tools/check-architecture.sh` 允许 ui 依赖的白名单里。
  */
 class ScheduleViewModel(
     private val repo: ScheduleRepository = AppGraph.scheduleRepository,
     private val uiPrefs: UiPrefsStore = AppGraph.uiPrefsStore,
     private val ports: SchedulePorts = AppGraph.schedulePorts,
-    private val gms: GmsScheduleGateway = AppGraph.gmsScheduleGateway,
+    private val gms: GradScheduleGateway = AppGraph.gradScheduleGateway,
     /** 考试是课表页的附加信息，失败不影响课表本身（见 [loadExams]）。 */
     private val examRepository: ExamRepository = AppGraph.examRepository,
 ) : ViewModel() {
@@ -332,7 +334,7 @@ class ScheduleViewModel(
         viewModelScope.launch { bootstrap() }
         viewModelScope.launch { observeEnrollmentYear() }
         // 学籍判定：本科教务认不认这个账号。判为"非本科"就切到研究生视图。
-        // gmsSource 是 lazy 的，在协程里首次访问时参数已就绪。
+        // gradScheduleGateway 是 lazy 的，在协程里首次访问时参数已就绪。
         viewModelScope.launch {
             if (detectGradMode() && gms.hasSession()) {
                 loadGmsWeek()

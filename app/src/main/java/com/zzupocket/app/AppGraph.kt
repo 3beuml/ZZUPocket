@@ -369,21 +369,35 @@ object AppGraph {
     /**
      * 研究生课表的 DTO→领域映射器（创建 Session/Course/Semester、默认节次、教学周反推）。
      *
-     * 课表页是唯一消费它的地方，但它是 data 层的协议细节；放在组装根上，
-     * ui 的 ViewModel 就不必 `import data.gms.GmsScheduleMapper`。
+     * 它是 data 层的协议细节；消费方一律经 [gradSchedulePort]，这里保留只是给端口默认
+     * 实现 [com.zzupocket.app.data.gms.DefaultGradSchedulePort] 装配用，ui 不直接碰它。
      */
     val gmsScheduleMapper: com.zzupocket.app.data.gms.GmsScheduleMapper
         get() = com.zzupocket.app.data.gms.GmsScheduleMapper
 
     /**
-     * 研究生课表网关：把 `gmsScheduleSource` + `gmsScheduleMapper` 合成一个可替身的窄口子。
+     * **研究生课表的端口绑定**：整个 App 唯一决定「用哪套研究生教务实现」的地方。
+     *
+     * 当前默认实现 [com.zzupocket.app.data.gms.DefaultGradSchedulePort] 把 gms 的
+     * `gmsScheduleSource` + `gmsScheduleMapper` 合起来（它同时是 `GradSchedulePort` 与
+     * `GradScheduleGateway`）。换代时只需新增一个实现类，并改这里的一行绑定 ——
+     * `TodayTimetable` / `ScheduleRepository` / `ScheduleViewModel` / 诊断页 / 日历导出
+     * 全部只认端口与 `domain.ScheduleSources` 常量，不需要跟着改。
      *
      * 接口定义在 data.gms（返回值含原始 DTO），护栏对它单独放行；不注入
-     * [com.zzupocket.app.ui.schedule.ScheduleViewModel] 就无法在纯 JVM 单测里构造它。
+     * `ScheduleViewModel` 就无法在纯 JVM 单测里构造它。
      */
-    val gmsScheduleGateway: com.zzupocket.app.data.gms.GmsScheduleGateway by lazy {
-        com.zzupocket.app.data.gms.DefaultGmsScheduleGateway(gmsScheduleSource, gmsScheduleMapper)
+    val gradScheduleGateway: com.zzupocket.app.data.gms.GradScheduleGateway by lazy {
+        com.zzupocket.app.data.gms.DefaultGradSchedulePort(gmsScheduleSource, gmsScheduleMapper)
     }
+
+    /** 同一个绑定的端口视角：只需要会话/拉取/周次的消费方（TodayTimetable、诊断页）用它。 */
+    val gradSchedulePort: com.zzupocket.app.data.gms.GradSchedulePort
+        get() = gradScheduleGateway
+
+    /** 兼容旧名：等价于 [gradScheduleGateway]；新代码请用 [gradScheduleGateway] / [gradSchedulePort]。 */
+    val gmsScheduleGateway: com.zzupocket.app.data.gms.GmsScheduleGateway
+        get() = gradScheduleGateway
 
     /**
      * 学籍层次探测（本科 / 研究生分流）：拿本校教务的用户信息接口问一次。

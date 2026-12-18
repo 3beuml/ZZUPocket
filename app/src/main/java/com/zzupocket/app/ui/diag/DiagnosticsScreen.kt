@@ -151,8 +151,8 @@ class DiagnosticsViewModel : ViewModel() {
                 lightRoomId = light.ifBlank { settings.lightRoomId.orEmpty() },
                 acRoomId = ac.ifBlank { settings.acRoomId.orEmpty() },
                 readingCount = repo.readingCount(),
-                gmsLoggedIn = AppGraph.gmsScheduleSource.hasSession(),
-                gmsLoginAt = AppGraph.gmsScheduleSource.loginAt(),
+                gmsLoggedIn = AppGraph.gradSchedulePort.hasSession(),
+                gmsLoginAt = AppGraph.gradSchedulePort.loginAt(),
                 libSessionAt = AppGraph.libSessionSource.capturedAt(),
             )
         }
@@ -325,7 +325,7 @@ class DiagnosticsViewModel : ViewModel() {
                 android.webkit.CookieManager.getInstance()
                     .getCookie(GMS_COOKIE_URL)
             }.getOrNull()
-            val ok = AppGraph.gmsScheduleSource.onWebViewLogin(cookie)
+            val ok = AppGraph.gradSchedulePort.onWebViewLogin(cookie)
             refreshGmsState()
             if (!ok) {
                 _state.update {
@@ -338,7 +338,7 @@ class DiagnosticsViewModel : ViewModel() {
 
     /** 刷新卡片上的会话状态（是否已登录 + 登录时间） */
     fun refreshGmsState() {
-        val src = AppGraph.gmsScheduleSource
+        val src = AppGraph.gradSchedulePort
         _state.update {
             it.copy(gmsLoggedIn = src.hasSession(), gmsLoginAt = src.loginAt(), gmsAlive = null)
         }
@@ -347,18 +347,15 @@ class DiagnosticsViewModel : ViewModel() {
     /** 「检查会话」：真发一次请求确认还有效 */
     fun checkGmsSession() {
         viewModelScope.launch {
-            val alive = runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    AppGraph.gmsScheduleSource.sessionAlive()
-                }
-            }.getOrDefault(false)
+            // IO 切换收在端口实现里（会真发一次请求），这里只 await。
+            val alive = runCatching { AppGraph.gradSchedulePort.sessionAlive() }.getOrDefault(false)
             _state.update { it.copy(gmsAlive = alive) }
         }
     }
 
     /** 只退出研究生教务会话，不动统一认证登录 */
     fun logoutGms() {
-        AppGraph.gmsScheduleSource.clear()
+        AppGraph.gradSchedulePort.clear()
         refreshGmsState()
     }
 
@@ -388,7 +385,7 @@ class DiagnosticsViewModel : ViewModel() {
     fun logout(onDone: () -> Unit) {
         // ⚠️ 统一认证退出时，研究生教务的会话必须一起清 ——
         // 否则会出现"已经退出登录、但研究生课表还能看"的怪状态。
-        runCatching { AppGraph.gmsScheduleSource.clear() }
+        runCatching { AppGraph.gradSchedulePort.clear() }
         // 研究生课表缓存也一起清：它是按账号抓的，退出后不该留在设备上
         // （本科课表随学期走、且与账号绑定方式不同，不在此处处理）
         viewModelScope.launch {

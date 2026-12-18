@@ -59,10 +59,12 @@ core_bad=$(code_of "$SRC/core" | grep -E "com\.zzupocket\.app\.(domain|data|ui)\
 #       判据是「类名以 Store 结尾」而不是硬编码 PrefsStore —— 后者在新增
 #       CardBalanceStore 时漏掉，逼得 ViewModel 里留一个 AppGraph 硬引用，
 #       结果这个 VM 无法单测。
-#    c) **`GmsScheduleGateway`**：给课表页的窄口子（会话 + 拉取 + DTO→领域映射）。
-#       返回值含 `GmsClient.TermDto / WeekEntry` 两个 data.gms 的原始 DTO，所以
-#       接口只能放 data.gms；ui 只 import 这一个接口（字段靠类型推断访问，
-#       不 import 任何 DTO）。同样是为了让 1,600 行的 ScheduleViewModel 能单测。
+#    c) **`GradSchedulePort` / `GradScheduleGateway`**（旧名 `GmsScheduleGateway`）：
+#       研究生课表的可替换边界。给课表页的窄口子是 `GradScheduleGateway`（端口 + DTO→领域映射），
+#       `ScheduleViewModel` 只注入它；`TodayTimetable` / 诊断页只依赖更窄的 `GradSchedulePort`。
+#       返回值含 `GmsClient.TermDto / WeekEntry` 两个 data.gms 的规范化记录，所以接口只能放
+#       data.gms；ui 只 import 边界接口（字段靠类型推断访问，不 import 任何 DTO）。
+#       换代时只替换端口实现类 + AppGraph.kt 的绑定（见下面第 3 条护栏）。
 #    d) **`data.widget.WidgetSnapshot`**：小组件路线图②的快照模型（纯数据，只依赖 domain）。
 #       4 个 widget Renderer 只读快照、不碰 Repository；快照由 AppGraph.loadWidgetSnapshot()
 #       经 WidgetSnapshotBuilder 产出，ui 不 import builder/sources。只放行这一个类型，
@@ -74,8 +76,8 @@ ui_bad=$(code_of "$SRC/ui" \
   | grep -vE "private val \w+: \w+Repository" \
   | grep -vE "import com\.zzupocket\.app\.data\.prefs\.\w+Store$" \
   | grep -vE "private val \w+: \w+Store" \
-  | grep -vE "import com\.zzupocket\.app\.data\.gms\.GmsScheduleGateway$" \
-  | grep -vE "private val \w+: GmsScheduleGateway" \
+  | grep -vE "import com\.zzupocket\.app\.data\.gms\.(GradSchedulePort|GradScheduleGateway|GmsScheduleGateway)$" \
+  | grep -vE "private val \w+: (GradSchedulePort|GradScheduleGateway|GmsScheduleGateway)" \
   | grep -vE "import com\.zzupocket\.app\.data\.widget\.WidgetSnapshot$" \
   || true)
 
@@ -117,6 +119,23 @@ render_bad=$(grep -nE '\b(AppGraph|WidgetData|Repository)\b' \
   | grep -vE ':[0-9]+: *(//|\*)' \
   | sed -E 's://.*::' || true)
 
+# 3) 研究生课表的可替换边界（GradSchedulePort）：
+#    南软 2025-12 中标、合同 180 天 → 2026 年内 gmsstu 有换代风险，验收是「换实现只改 1 个文件」。
+#    规则：gms 的协议/解析/映射/周次反推实现类只能出现在 data/gms/ 内部，以及组装根
+#    AppGraph.kt 的唯一绑定点；其他文件（TodayTimetable、ScheduleRepository、
+#    ScheduleViewModel、诊断页、日历导出…）只许经 GradSchedulePort / GradScheduleGateway
+#    与 domain.ScheduleSources 的常量使用研究生课表。
+#    注意：GmsProbe / GmsProbeDialog 是独立的开发期接口自检工具（不进课表数据链路），
+#    不在本规则范围内；`GmsProbe` 这个名字也是 AppGraph 上的探针属性，故不列入名单。
+gms_impl_bad=$(grep -rnE '\b(GmsScheduleSource|GmsScheduleMapper|GmsClient|GmsWeekAlign|GmsCookieJar|GmsCookie|GmsScheduleParser|GmsRedact|DefaultGradSchedulePort|GmsSourcePort|DefaultGmsScheduleGateway)\b' "$SRC" --include='*.kt' 2>/dev/null \
+  | tr -d '\r' \
+  | grep -vE "^$SRC/data/gms/" \
+  | grep -vE "^$SRC/AppGraph\.kt:" \
+  | grep -vE ':[0-9]+: *(//|\*)' \
+  | sed -E 's://.*::' \
+  | grep -vE ':[0-9]+: *\*' \
+  || true)
+
 fail=0
 report() { # $1=标题 $2=内容
   if [[ -n "$2" ]]; then
@@ -132,11 +151,13 @@ report "架构违规：core 层反向依赖了 domain/data/ui ——" "$core_bad
 report "架构违规：ui 层直连了 data 的内部实现包（应经 AppGraph 或 domain 模型）——" "$ui_bad"
 report "日志违规：src/main 出现裸 Log.*（只进 logcat，用户导不出）—— 改用 AppLog" "$log_bad"
 report "小组件渲染违规：Renderer 直连 AppGraph/Repository/旧 WidgetData（应只读 WidgetSnapshot）——" "$render_bad"
+report "架构违规：研究生课表 gms 实现细节泄漏到边界外（应只经 GradSchedulePort / 领域常量）——" "$gms_impl_bad"
 
 if [[ $fail -eq 0 ]]; then
   echo "✅ 分层依赖方向检查通过（core → domain → data → ui 单向，ui 不碰 data 实现包）"
   echo "✅ 日志出口检查通过（业务日志统一走 AppLog）"
   echo "✅ 小组件渲染边界检查通过（4 个 Renderer 只读 WidgetSnapshot，不碰 Repository）"
+  echo "✅ 研究生课表可替换边界检查通过（gms 实现只在 data/gms 与 AppGraph 绑定点）"
 fi
 
 exit $fail

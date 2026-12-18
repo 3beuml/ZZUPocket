@@ -17,6 +17,7 @@ import com.zzupocket.app.domain.RoomOccupation
 import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.ConflictDisplayChoice
+import com.zzupocket.app.domain.GRAD_SEMESTER_ID
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.nestPlansIntoCourse
 import com.zzupocket.app.domain.Period
@@ -463,7 +464,7 @@ class ScheduleRepository(
 
     /** 研究生课表存在合成学期 id 下；查撞课时一并看它（只有本科学期时通常为空）。 */
     private suspend fun gradSessionsForConflictCheck(semesterId: Int): List<Session> {
-        val gradId = com.zzupocket.app.data.gms.GmsScheduleMapper.GRAD_SEMESTER_ID
+        val gradId = GRAD_SEMESTER_ID
         if (semesterId == gradId) return emptyList()
         return runCatching { sessionsOfSemester(gradId) }.getOrDefault(emptyList())
     }
@@ -476,7 +477,8 @@ class ScheduleRepository(
     /**
      * 把某个来源的课表整体写入（先按来源删、再插；**不会碰 `custom` 日程**）。
      *
-     * 研究生走这条：`semesterId = GmsScheduleMapper.GRAD_SEMESTER_ID`、`source = "gms"`。
+     * 研究生走这条：`semesterId = domain.GRAD_SEMESTER_ID`、`source = "gms"`。
+     * 合成学期 ID 是领域约定（`domain/ScheduleSources.kt`），本仓储不依赖任何 gms 实现类。
      *
      * @return true = 内容与上次不同（界面上课表确实变了）；false = 只是刷新了一遍，内容一模一样
      *   —— 后者按用户要求**界面一个字都不该动**，但"获取时间"仍会更新。
