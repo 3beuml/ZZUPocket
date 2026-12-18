@@ -29,12 +29,13 @@ const val WIDGET_PROVIDER_SPACING_MS = 300L
  *  - 窗口到点时只跑一次 [onFlush]；所有等待中的调用方在 flush 结束后一起返回；
  *  - 两次触发间隔 > 窗口 → 各自 flush 一次；
  *  - flush 进行中再来新触发：旧 flush 不会被取消（它已到点），新触发在窗口后安排下一轮；
+ *    且新调用方会等到**自己那一轮** flush 结束才返回（上一轮收尾不会把它提前唤醒）；
  *  - 没有持有调用方作用域、也没有常驻轮询，计时器跑完即释放；`waiters` 在 flush 后清空。
  *
  * 纯协程实现（无 Android 依赖），可在 `runTest` 虚拟时间里验证时序与次数。
  *
  * @param onFlush 真正干活（加载快照 + 渲染）；应自行吞掉业务异常（生产由 `Widgets` 包 `runCatching`），
- *   若抛出则会传播给等待中的调用方。
+ *   若抛出则会把异常传播给**本轮**等待中的调用方（不会泄漏成作用域里的未捕获异常）。
  */
 class WidgetRefreshGate(
     private val scope: CoroutineScope,
@@ -62,24 +63,24 @@ class WidgetRefreshGate(
 
     private suspend fun flushAfterDelay(myGeneration: Long) {
         delay(debounceMs)
-        val shouldFlush = mutex.withLock {
+        // 只取「本轮 flush 开始时已经在等待」的调用方。flush 进行中新增的触发属于下一轮，
+        // 不能被这一轮的收尾提前唤醒——否则调用方以为刷完了，实际第二轮还没跑。
+        val batch = mutex.withLock {
             if (generation == myGeneration) {
                 timer = null
-                true
-            } else {
-                false
-            }
-        }
-        if (!shouldFlush) return
-        try {
-            onFlush()
-        } finally {
-            val pending = mutex.withLock {
                 val current = waiters
                 waiters = mutableListOf()
                 current
+            } else {
+                null
             }
-            pending.forEach { it.complete(Unit) }
+        } ?: return
+        try {
+            onFlush()
+            batch.forEach { it.complete(Unit) }
+        } catch (t: Throwable) {
+            // 不 rethrow：计时器跑在进程级作用域上，抛出会变成未捕获异常；交给本轮的等待者处理。
+            batch.forEach { it.completeExceptionally(t) }
         }
     }
 }

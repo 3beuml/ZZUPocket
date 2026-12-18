@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -202,5 +203,32 @@ class WidgetRefreshTest {
         assertEquals(1, flushes)
         assertEquals(300L, flushAt)
         assertTrue(caller.isCancelled)
+    }
+
+    @Test
+    fun `flush进行中再次触发会排到下一轮且新调用方等自己那轮完成`() = runTest {
+        val flushStarts = mutableListOf<Long>()
+        var secondDone = false
+        val gate = WidgetRefreshGate(this, 300L) {
+            flushStarts += currentTime
+            // 第一轮 flush 持续 200ms（300ms 开始 → 500ms 结束），期间会有新触发进来
+            if (flushStarts.size == 1) kotlinx.coroutines.delay(200)
+        }
+
+        val first = launch { gate.request() }
+        advanceTimeBy(320) // 第一轮 300ms 已开始、仍未结束；此刻再触发一次（320ms）
+        val second = launch {
+            gate.request()
+            secondDone = true
+        }
+        advanceTimeBy(220) // 到 540ms：第一轮 500ms 已结束，但第二轮要到 620ms 才开始
+
+        assertTrue("第一轮应已结束", first.isCompleted)
+        assertFalse("第二轮还没刷，新调用方不能被上一轮提前唤醒", secondDone)
+
+        advanceUntilIdle()
+
+        assertEquals("两轮 flush 各自在 300ms / 620ms 开始", listOf(300L, 620L), flushStarts)
+        assertTrue("新调用方应等到自己那一轮完成", second.isCompleted && secondDone)
     }
 }
