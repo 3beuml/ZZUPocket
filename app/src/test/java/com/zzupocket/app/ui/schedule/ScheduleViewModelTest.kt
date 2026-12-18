@@ -300,6 +300,7 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         val s = f.vm.state.value
         assertTrue("首屏必须标记 started", s.started)
         assertFalse("未登录应标记 loggedIn=false", s.loggedIn)
+        assertFalse("未登录且没有本地学期时应落到登录入口，不能一直卡在 loading 转圈", s.loading)
         assertNull("未登录不该报错", s.error)
         assertNull("没有学期 → 无选中学期", s.selectedSemester)
     }

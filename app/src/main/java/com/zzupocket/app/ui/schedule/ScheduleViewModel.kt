@@ -803,7 +803,9 @@ class ScheduleViewModel(
             val selected = visible.firstOrNull { it.isCurrent } ?: visible.firstOrNull()
             _state.update {
                 it.copy(
-                    loading = selected == null,
+                    // loading 只表示"正在取课表/等学期列表"：未登录且本地没有学期时没有在跑的请求，
+                    // 置 true 会让首装用户一直停在「正在获取课表…」转圈（应落到「登录后查看课表」）。
+                    loading = selected == null && loggedIn,
                     loggedIn = loggedIn,
                     error = null,
                     failure = null,
