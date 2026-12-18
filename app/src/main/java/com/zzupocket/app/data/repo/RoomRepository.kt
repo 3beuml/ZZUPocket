@@ -9,6 +9,8 @@ import com.zzupocket.app.domain.Building
 import com.zzupocket.app.domain.Campus
 import com.zzupocket.app.domain.ClassroomPage
 import com.zzupocket.app.domain.RoomQueryBody
+import com.zzupocket.app.core.runCatchingCancellable
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
@@ -45,6 +47,9 @@ class RoomRepository(
             }
         val list = try {
             eas.fetchCampuses(auth.requireCasToken())
+        } catch (e: CancellationException) {
+            // 取消不是「网络失败」：不能回退旧字典 / 继续落盘或返回缓存，原样上抛
+            throw e
         } catch (e: Exception) {
             // 网络失败：盘里就算过期也当降级兜底——总好过筛选弹窗空空如也
             persistedDict<List<Campus>>(KEY_CAMPUSES, requireFresh = false)
@@ -67,6 +72,8 @@ class RoomRepository(
             }
         val list = try {
             eas.fetchBuildings(auth.requireCasToken(), campusId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             persistedDict<List<Building>>(keyBuildings(campusId), requireFresh = false)
                 ?.takeIf { it.isNotEmpty() }?.also { buildingsCache[campusId] = it }
@@ -101,7 +108,7 @@ class RoomRepository(
     }
 
     private suspend inline fun <reified T> persistDict(key: String, value: T) {
-        runCatching {
+        runCatchingCancellable {
             db.kvCacheDao().put(
                 KvCacheEntity(
                     key = key,

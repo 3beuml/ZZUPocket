@@ -15,6 +15,7 @@ import com.zzupocket.app.domain.FocusTag
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.focus.PomodoroEngine
 import com.zzupocket.app.focus.TimerUi
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -105,7 +106,7 @@ class FocusViewModel(
             tagName.value = defaultSubjectName(p.lastTagName)
         }
         viewModelScope.launch {
-            val names = runCatching {
+            val names = runCatchingCancellable {
                 scheduleRepo.currentSemester()?.let { sem ->
                     scheduleRepo.courses(sem.id).map { it.nameZh }.distinct()
                 }

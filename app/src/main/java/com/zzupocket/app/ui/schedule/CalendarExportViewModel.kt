@@ -29,6 +29,7 @@ import com.zzupocket.app.core.WeekSettings
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.domain.CalendarEvent
 import com.zzupocket.app.domain.Semester
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -136,6 +137,9 @@ class CalendarExportViewModel(
                     it.copy(working = false, message = "已写入 $count 条课程日程$skippedNote", isError = false)
                 }
                 reload()
+            } catch (cause: CancellationException) {
+                // 取消不是「导出失败」：不能把 working 写回 false 并弹错误文案，原样上抛
+                throw cause
             } catch (cause: Throwable) {
                 _state.update {
                     it.copy(working = false, isError = true, message = cause.toUserMessage())
@@ -154,6 +158,8 @@ class CalendarExportViewModel(
                     it.copy(working = false, message = "已移除 $removed 条课程日程", isError = false)
                 }
                 reload()
+            } catch (cause: CancellationException) {
+                throw cause
             } catch (cause: Throwable) {
                 _state.update {
                     it.copy(working = false, isError = true, message = cause.toUserMessage())

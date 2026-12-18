@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.zzupocket.app.domain.ACCOUNT_TYPE_LIGHT
 import com.zzupocket.app.domain.ACCOUNT_TYPE_AC
+import com.zzupocket.app.core.runCatchingCancellable
 
 /** 一行"按日明细" */
 data class UsageDayRow(
@@ -201,7 +202,7 @@ class ElectricityViewModel(
     /** 房间表是 assets 里的静态文件，读一次就够了；读不出来也不影响手动填 ID */
     private fun loadRoomCatalog() {
         viewModelScope.launch {
-            runCatching { ports.loadRoomCatalog() }
+            runCatchingCancellable { ports.loadRoomCatalog() }
                 .onSuccess { catalog -> _state.update { it.copy(roomCatalog = catalog) } }
                 .onFailure { e ->
                     _state.update { it.copy(roomCatalogError = e.message ?: "读取失败") }
@@ -255,7 +256,7 @@ class ElectricityViewModel(
         if (_state.value.roomReading) return
         _state.update { it.copy(roomReading = true, roomRead = null) }
         viewModelScope.launch {
-            val result = runCatching { repo.boundRoom() }
+            val result = runCatchingCancellable { repo.boundRoom() }
             val location = result.getOrNull()
             if (location == null) {
                 // 「从学校账户读取房间」失败是最常见的求助场景之一（接口变了 / 未绑定 /
@@ -358,7 +359,7 @@ class ElectricityViewModel(
             )
         }
         viewModelScope.launch {
-            val result = runCatching { repo.locationLevel(request.requestType, request.scope) }
+            val result = runCatchingCancellable { repo.locationLevel(request.requestType, request.scope) }
             val level = result.getOrNull()
             if (level == null) {
                 _state.update {

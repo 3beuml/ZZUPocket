@@ -24,9 +24,11 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -103,6 +105,9 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         var current: List<GradLesson> = emptyList(),
         var failWith: Throwable? = null,
     ) : GmsScheduleGateway {
+        /** 非 null 时 currentWeek() 改为执行它（用来模拟「本周课表接口卡住」）。 */
+        var currentWeekBlock: (suspend () -> List<GradLesson>)? = null
+
         override fun hasSession(): Boolean = session
         override fun onWebViewLogin(cookieHeader: String?): Boolean = loginAccepted
         override suspend fun terms(): List<GmsClient.TermDto> {
@@ -113,7 +118,7 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
             failWith?.let { throw it }
             return entries
         }
-        override suspend fun currentWeek(): List<GradLesson> = current
+        override suspend fun currentWeek(): List<GradLesson> = currentWeekBlock?.invoke() ?: current
         override fun defaultPeriods(): List<Period> = GmsScheduleMapper.defaultPeriods()
         override fun currentWeekGuess(
             termEntries: List<GmsClient.WeekEntry>,
@@ -529,5 +534,82 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         assertEquals(FailureAction.RELOGIN, failure.action)
         assertEquals("已有课表缓存时不能显示「当前没有缓存数据」", ts, failure.dataAsOf)
         assertTrue("数据页仍显示数据截至行", failure.showDataAsOf)
+    }
+
+    // ── 5. 取消 / 超时语义（cancellation debt 回归）────────────────────
+
+    @Test
+    fun `研究生本周课表接口卡住时整体超时仍然生效并给出超时提示`() = runTest(dispatcher) {
+        // 非取消路径行为保持：本周课表接口卡住时，30s 超时仍给出原来的超时提示/失败呈现，
+        // 不卡 gmsBusy/refreshing。（事实前提：kotlinx-coroutines 1.9.0 的 withTimeout 在块内
+        // 吞掉取消后仍会抛 TimeoutCancellationException，所以这条在旧实现上也成立；
+        // 留着是防止改用 runCatchingWithTimeout 后把超时文案与状态收尾改坏。）
+        val gms = FakeGms(
+            session = true,
+            terms = listOf(GmsClient.TermDto(value = "2025-2026-1", text = "第一学期", selected = true)),
+            entries = listOf(weekEntry(weekIndex = 3)),
+        )
+        gms.currentWeekBlock = { awaitCancellation() }
+        val f = buildVm(track = AcademicTrack.UNDERGRAD, gms = gms)
+        advanceUntilIdle()
+
+        f.vm.useGradSchedule()
+        advanceTimeBy(30_001L)
+        advanceUntilIdle()
+
+        val s = f.vm.state.value
+        assertEquals(
+            "研究生系统 30 秒内没有响应，请检查网络后重试",
+            s.gmsError,
+        )
+        assertNotNull("超时应给出统一失败呈现", s.gmsFailure)
+        assertFalse("超时后不能卡在 gmsBusy", s.gmsBusy)
+        assertFalse("超时后不能卡在 refreshing", s.refreshing)
+        assertTrue("超时不应把课表当成功写进状态", s.gmsSessions.isEmpty())
+        assertTrue("超时不应写入学期标识", s.gmsTermValue.isNullOrBlank())
+    }
+
+    @Test
+    fun `研究生加载在读缓存时被取消不能继续写 gmsBusy 等状态`() = runTest(dispatcher) {
+        // 回归：旧实现 `runCatching { repo.cachedSessions(...) }.getOrDefault(emptyList())`
+        // 会把取消吞成「没有缓存」，接着照常写 gmsBusy=true / refreshing=true；
+        // 若后续请求又被取消，界面就停在「一直在刷新」。
+        val gms = FakeGms(
+            session = true,
+            terms = listOf(GmsClient.TermDto(value = "2025-2026-1", text = "第一学期", selected = true)),
+            entries = listOf(weekEntry(weekIndex = 3)),
+        )
+        val f = buildVm(track = AcademicTrack.UNDERGRAD, gms = gms)
+        advanceUntilIdle()
+        coEvery { f.repo.cachedSessions(any(), any()) } coAnswers { awaitCancellation() }
+
+        f.vm.useGradSchedule()
+        advanceTimeBy(100L) // 已进入 cachedSessions() 挂起
+        f.vm.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        val s = f.vm.state.value
+        assertFalse("取消后不应把 gmsBusy 写成 true", s.gmsBusy)
+        assertFalse("取消后不应把 refreshing 写成 true", s.refreshing)
+        assertNull("取消不是失败，不能写 gmsFailure", s.gmsFailure)
+        assertNull("取消不是失败，不能写 gmsError", s.gmsError)
+        assertTrue("取消后不应把课表当成功写进状态", s.gmsSessions.isEmpty())
+    }
+
+    @Test
+    fun `课表 bootstrap 在学期同步中被取消时不能把取消写成失败`() = runTest(dispatcher) {
+        // 回归：旧实现 runCatching { repo.refreshSemesters() } 吞掉取消后，
+        // 把异常当「学期列表刷新失败」写入 failure（取消被展示成「出了点意外」失败卡）；
+        // 外层 catch (e: Throwable) 同样会把取消误收成失败。
+        val f = buildVm(loggedIn = true, semesters = emptyList())
+        coEvery { f.repo.refreshSemesters() } coAnswers { awaitCancellation() }
+        // 让 init 的 bootstrap 走到 refreshSemesters 并挂起
+        advanceTimeBy(1_000L)
+        f.vm.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        val s = f.vm.state.value
+        assertNull("取消不是失败，不能写 failure", s.failure)
+        assertNull("取消不是失败，不能写 error", s.error)
     }
 }

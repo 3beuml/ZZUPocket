@@ -9,6 +9,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -328,5 +329,62 @@ class LoginViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         runCurrent()
 
         assertEquals(0, model.state.value.resendCooldownSec)
+    }
+
+    // ── 取消语义（cancellation debt 回归）──────────────────────────
+
+    @Test
+    fun `登录请求进行中被取消时不能写成登录失败`() = runTest(dispatcher) {
+        // 回归：旧实现 try { ports.beginLogin } catch (e: Throwable) 会把取消吞成
+        // 登录失败（busy=false + 错误文案），取消后仍写状态。
+        val p = ports(begin = { _, _ -> awaitCancellation() })
+        val model = vm(p)
+        model.onAccountChange("202400000001")
+        model.onPasswordChange("password123")
+        model.submitCredentials()
+        advanceTimeBy(100L)
+        assertTrue("提交后应处于 busy", model.state.value.busy)
+
+        model.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        val s = model.state.value
+        assertNull("取消不是登录失败，不能写 error", s.error)
+        assertNull("取消不是登录失败，不能写 notice", s.notice)
+        assertTrue("取消不应把 busy 按失败收尾", s.busy)
+        assertEquals(LoginPhase.Credentials, s.phase)
+    }
+
+    @Test
+    fun `重发验证码进行中被取消时既不写失败也不再记一次发送`() = runTest(dispatcher) {
+        // 回归：旧实现 catch (e: Throwable) 捕获取消后还会走失败分支里的 markSmsSent()
+        // （在已取消的协程上又写一次发送时间）并写回 busy=false + 错误文案。
+        val prefs = prefs()
+        val p = ports(
+            begin = { _, _ -> LoginStep.NeedSms(challenge) },
+            onResend = { awaitCancellation() },
+        )
+        val model = vm(p, loginPrefs = prefs)
+        model.onAccountChange("202400000001")
+        model.onPasswordChange("password123")
+        model.submitCredentials()
+        advanceTimeBy(100L)
+        // 等冷却倒计时走完，才允许点重发；倒计时本身不应把测试留在后台
+        advanceTimeBy(61_000L)
+        runCurrent()
+        assertEquals(0, model.state.value.resendCooldownSec)
+
+        model.resendSms()
+        advanceTimeBy(100L)
+        assertTrue("重发中应处于 busy", model.state.value.busy)
+        val noticeBeforeCancel = model.state.value.notice
+        model.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        val s = model.state.value
+        assertNull("取消不是重发失败，不能写 error", s.error)
+        assertEquals("取消不是重发失败，不能改成功 notice", noticeBeforeCancel, s.notice)
+        assertTrue("取消不应把 busy 按失败收尾", s.busy)
+        coVerify(exactly = 1) { prefs.setSmsSentAt(any()) }
     }
 }

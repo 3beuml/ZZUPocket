@@ -9,7 +9,9 @@ import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.TodayTimetable
 import com.zzupocket.app.domain.WakeDayPart
 import com.zzupocket.app.domain.formatMinuteOfDay
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
@@ -39,6 +41,9 @@ class AutomationReceiver : BroadcastReceiver() {
                     AutomationScheduler.ACTION_MUTE_FIRE -> fireMute(appContext, intent)
                     else -> AutomationScheduler.reschedule(appContext)
                 }
+            } catch (e: CancellationException) {
+                // 取消不是广播处理失败：不写失败日志，原样抛出（finally 仍会 finish goAsync）
+                throw e
             } catch (t: Throwable) {
                 AppLog.w(TAG, "处理自动化广播失败: $action", t)
                 // 闹钟/免打扰这类系统唤醒出错时用户只感知到「没响/没静音」，
@@ -51,7 +56,7 @@ class AutomationReceiver : BroadcastReceiver() {
     }
 
     private suspend fun fireWake(context: Context, intent: Intent) {
-        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        val prefs = runCatchingCancellable { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
         val anyTier = prefs.wakeTierSettings.values.any { it.enabled }
         val part = runCatching { WakeDayPart.valueOf(intent.getStringExtra(AutomationScheduler.EXTRA_PART).orEmpty()) }
             .getOrNull()
@@ -84,7 +89,7 @@ class AutomationReceiver : BroadcastReceiver() {
     }
 
     private suspend fun firePreview(context: Context) {
-        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        val prefs = runCatchingCancellable { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
         if (!prefs.tomorrowPreviewEnabled) {
             AutomationScheduler.cancelPreview(context)
             return
@@ -92,16 +97,16 @@ class AutomationReceiver : BroadcastReceiver() {
         val zone = ZoneId.systemDefault()
         val tomorrow = LocalDate.now(zone).plusDays(1)
         // 同一晚重排可能重复触发：按「是否已发过今天的预告」去重
-        if (runCatching { AppGraph.uiPrefsStore.previewLastDate() }.getOrNull() == tomorrow.toEpochDay()) {
+        if (runCatchingCancellable { AppGraph.uiPrefsStore.previewLastDate() }.getOrNull() == tomorrow.toEpochDay()) {
             AutomationScheduler.reschedule(context)
             return
         }
-        val sessions = runCatching {
+        val sessions = runCatchingCancellable {
             TodayTimetable.sessionsOn(AppGraph.scheduleRepository, AppGraph.uiPrefsStore, tomorrow)
         }.getOrDefault(emptyList())
         val first = sessions.filter { it.startUnit in 1..10 }.minByOrNull { it.startUnit }
         if (first != null) {
-            val periods = runCatching { AppGraph.scheduleRepository.periods() }
+            val periods = runCatchingCancellable { AppGraph.scheduleRepository.periods() }
                 .getOrDefault(emptyList()).associateBy { it.indexNo }
             val timeText = periods[first.startUnit]?.startText ?: first.startTime.orEmpty()
             val place = first.roomText ?: first.campusText
@@ -115,19 +120,19 @@ class AutomationReceiver : BroadcastReceiver() {
                 title,
                 body.ifBlank { "记得查看课表" },
             )
-            runCatching { AppGraph.uiPrefsStore.setPreviewLastDate(tomorrow.toEpochDay()) }
+            runCatchingCancellable { AppGraph.uiPrefsStore.setPreviewLastDate(tomorrow.toEpochDay()) }
         }
         AutomationScheduler.reschedule(context)
     }
 
     private suspend fun fireDnd(context: Context, intent: Intent) {
-        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        val prefs = runCatchingCancellable { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
         val controller = AppGraph.dndController
         val store = AppGraph.uiPrefsStore
         if (!prefs.dndAutoEnabled || !controller.hasAccess()) {
-            if (runCatching { store.dndOwned() }.getOrDefault(false)) {
+            if (runCatchingCancellable { store.dndOwned() }.getOrDefault(false)) {
                 if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
-                runCatching { store.setDndOwned(false) }
+                runCatchingCancellable { store.setDndOwned(false) }
             }
             AutomationScheduler.reschedule(context)
             return
@@ -140,7 +145,7 @@ class AutomationReceiver : BroadcastReceiver() {
             if (!controller.isDndOn()) {
                 val prev = controller.currentFilter()
                 if (controller.enable()) {
-                    runCatching {
+                    runCatchingCancellable {
                         store.setDndPrevFilter(prev)
                         store.setDndOwned(true)
                     }
@@ -148,22 +153,22 @@ class AutomationReceiver : BroadcastReceiver() {
             }
         } else {
             // 下课边界：若仍是我们开的勿扰 → 还原；若已被用户改过 → 尊重用户，不还原
-            if (runCatching { store.dndOwned() }.getOrDefault(false)) {
+            if (runCatchingCancellable { store.dndOwned() }.getOrDefault(false)) {
                 if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
-                runCatching { store.setDndOwned(false) }
+                runCatchingCancellable { store.setDndOwned(false) }
             }
         }
         AutomationScheduler.reschedule(context)
     }
 
     private suspend fun fireMute(context: Context, intent: Intent) {
-        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        val prefs = runCatchingCancellable { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
         val controller = AppGraph.muteController
         val store = AppGraph.uiPrefsStore
         if (!prefs.muteAutoEnabled || !controller.hasAccess()) {
-            if (runCatching { store.muteOwned() }.getOrDefault(false)) {
+            if (runCatchingCancellable { store.muteOwned() }.getOrDefault(false)) {
                 if (controller.isMuted()) controller.restoreTo(store.mutePrevMode())
-                runCatching { store.setMuteOwned(false) }
+                runCatchingCancellable { store.setMuteOwned(false) }
             }
             AutomationScheduler.reschedule(context)
             return
@@ -173,16 +178,16 @@ class AutomationReceiver : BroadcastReceiver() {
             if (!controller.isMuted()) {
                 val prev = controller.currentMode()
                 if (controller.mute()) {
-                    runCatching {
+                    runCatchingCancellable {
                         store.setMutePrevMode(prev)
                         store.setMuteOwned(true)
                     }
                 }
             }
         } else {
-            if (runCatching { store.muteOwned() }.getOrDefault(false)) {
+            if (runCatchingCancellable { store.muteOwned() }.getOrDefault(false)) {
                 if (controller.isMuted()) controller.restoreTo(store.mutePrevMode())
-                runCatching { store.setMuteOwned(false) }
+                runCatchingCancellable { store.setMuteOwned(false) }
             }
         }
         AutomationScheduler.reschedule(context)

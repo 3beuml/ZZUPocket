@@ -2,6 +2,7 @@ package com.zzupocket.app.data.room
 
 import android.content.Context
 import com.zzupocket.app.domain.RoomCatalogData
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -40,7 +41,7 @@ class RoomCatalog(private val context: Context) {
      */
     suspend fun labelForRoom(roomId: String?): String? {
         if (roomId.isNullOrBlank()) return null
-        val data = runCatching { load() }.getOrNull() ?: return null
+        val data = runCatchingCancellable { load() }.getOrNull() ?: return null
         val hit = data.locate(roomId) ?: return null
         val label = hit.building.shortLabel(hit.room)
         // 楼栋简称跨校区会重名（北1 / 东1 / 南1 都是一号楼），非主校区带上校区名

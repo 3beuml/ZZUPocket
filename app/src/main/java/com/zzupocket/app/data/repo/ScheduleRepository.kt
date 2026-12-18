@@ -26,6 +26,7 @@ import com.zzupocket.app.domain.PlanSpec
 import com.zzupocket.app.domain.Semester
 import com.zzupocket.app.domain.Session
 import com.zzupocket.app.domain.WeekAlignment
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -60,7 +61,7 @@ class ScheduleRepository(
         val list = eas.fetchSemesters(token)
         if (list.isEmpty()) return
 
-        val currentId = runCatching { eas.fetchCurrentSemester(token)?.id }.getOrNull()
+        val currentId = runCatchingCancellable { eas.fetchCurrentSemester(token)?.id }.getOrNull()
             ?: inferCurrentSemesterId(list)
 
         val now = System.currentTimeMillis()
@@ -466,7 +467,7 @@ class ScheduleRepository(
     private suspend fun gradSessionsForConflictCheck(semesterId: Int): List<Session> {
         val gradId = GRAD_SEMESTER_ID
         if (semesterId == gradId) return emptyList()
-        return runCatching { sessionsOfSemester(gradId) }.getOrDefault(emptyList())
+        return runCatchingCancellable { sessionsOfSemester(gradId) }.getOrDefault(emptyList())
     }
 
     /** 已保存的学号 —— 用来推断入学年（学号前 4 位） */
@@ -723,7 +724,7 @@ class ScheduleRepository(
         db.displayOverrideDao().deleteByCourse(semesterId, courseCode)
 
     private suspend fun overridesOrNull(semesterId: Int): List<DisplayOverrideEntity>? =
-        runCatching { db.displayOverrideDao().bySemester(semesterId) }.getOrNull()
+        runCatchingCancellable { db.displayOverrideDao().bySemester(semesterId) }.getOrNull()
 
     private suspend fun List<Session>.withOverrides(semesterId: Int): List<Session> {
         val ovs = overridesOrNull(semesterId) ?: return this

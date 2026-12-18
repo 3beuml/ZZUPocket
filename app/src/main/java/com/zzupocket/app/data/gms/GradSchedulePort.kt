@@ -4,6 +4,7 @@ import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.domain.GRAD_SEMESTER_ID
 import com.zzupocket.app.domain.GradLesson
+import com.zzupocket.app.core.runCatchingCancellable
 import java.time.LocalDate
 
 /**
@@ -106,7 +107,7 @@ interface GradSchedulePort {
      * 消费方（`TodayTimetable`）不用动。
      */
     suspend fun weekAt(prefs: UiPrefsStore, date: LocalDate): Int? {
-        val settings = runCatching { prefs.weekSettings(GRAD_SEMESTER_ID) }.getOrNull() ?: return null
+        val settings = runCatchingCancellable { prefs.weekSettings(GRAD_SEMESTER_ID) }.getOrNull() ?: return null
         val start = settings.weekOneStart ?: return null
         val week = WeekMath.weekIndexAt(start, date)
         return week.takeIf { it >= 1 }

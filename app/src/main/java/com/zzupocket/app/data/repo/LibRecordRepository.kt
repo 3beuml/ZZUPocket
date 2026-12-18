@@ -6,6 +6,8 @@ import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.lib.LibClient
 import com.zzupocket.app.domain.LibRecord
 import com.zzupocket.app.domain.LibRecordsSnapshot
+import com.zzupocket.app.core.runCatchingCancellable
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -40,12 +42,12 @@ class LibRecordRepository(
             addAll(seminar())
         }
         val reneges = buildList {
-            runCatching {
+            runCatchingCancellable {
                 lib.seatReneges(LibClient.TYPE_SEAT_NORMAL).items.forEach {
                     add(LibRecord.ofSeat(it, "座位违约"))
                 }
             }
-            runCatching {
+            runCatchingCancellable {
                 lib.seminarReneges().items.forEach {
                     add(LibRecord.ofSpace(it, "空间违约"))
                 }
@@ -71,6 +73,9 @@ class LibRecordRepository(
     suspend fun fetchAllWithCache(): Triple<LibRecordsSnapshot, Boolean, Throwable?> =
         try {
             Triple(fetchAll(), false, null)
+        } catch (e: CancellationException) {
+            // 取消不是「现拉失败」：不能回退缓存 / 当成可展示的失败原因，原样上抛
+            throw e
         } catch (e: Throwable) {
             val cached = cachedSnapshot()
             if (cached != null) {
@@ -99,7 +104,7 @@ class LibRecordRepository(
     )
 
     private suspend fun saveCache(snap: LibRecordsSnapshot) {
-        runCatching {
+        runCatchingCancellable {
             val payload = CachePayload(
                 records = snap.records.map {
                     CachedEntry(
@@ -129,12 +134,12 @@ class LibRecordRepository(
         }.onFailure { AppLog.w(TAG, "记录缓存写入失败（不影响本次显示）", it) }
     }
 
-    suspend fun cachedSnapshot(): LibRecordsSnapshot? = runCatching {
-        val entity = db.kvCacheDao().get(CACHE_KEY) ?: return@runCatching null
+    suspend fun cachedSnapshot(): LibRecordsSnapshot? = runCatchingCancellable {
+        val entity = db.kvCacheDao().get(CACHE_KEY) ?: return@runCatchingCancellable null
         val payload = try {
             json.decodeFromString(CachePayload.serializer(), entity.payload)
         } catch (_: Exception) {
-            return@runCatching null   // 结构对不上（改版残留）当没有缓存处理
+            return@runCatchingCancellable null   // 结构对不上（改版残留）当没有缓存处理
         }
         LibRecordsSnapshot(
             records = payload.records.map { rebuild(it) },

@@ -40,6 +40,9 @@ class EnergySamplingWorker(
                 acRoomId = acRoom,
             )
             Result.success()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // WorkManager 取消本次任务（约束不再满足 / 被替换）不是「采样失败」，不能返回 retry()
+            throw e
         } catch (e: Throwable) {
             // 失败就让系统按退避策略重试；令牌过期这类问题重试也会失败，
             // 但不影响下次 App 打开时的补采

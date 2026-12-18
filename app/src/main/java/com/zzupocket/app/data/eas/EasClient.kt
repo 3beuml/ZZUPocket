@@ -13,6 +13,7 @@ import com.zzupocket.app.domain.ClassroomPage
 import com.zzupocket.app.domain.PageInfo
 import com.zzupocket.app.domain.RoomQueryBody
 import com.zzupocket.app.domain.RoomType
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -513,7 +514,7 @@ class EasClient(
         fallback: AppError,
     ): AppError {
         if (code != 401 && code != 403) return fallback
-        val probe = runCatching { UndergradIdentityProbe.probe(userToken, client) }.getOrNull() ?: return fallback
+        val probe = runCatchingCancellable { UndergradIdentityProbe.probe(userToken, client) }.getOrNull() ?: return fallback
         return when (probe.track) {
             com.zzupocket.app.domain.AcademicTrack.NOT_UNDERGRAD -> AppError.Server(
                 code,

@@ -12,6 +12,7 @@ import com.zzupocket.app.domain.CardStats
 import com.zzupocket.app.domain.CardSummary
 import com.zzupocket.app.domain.CardTotals
 import com.zzupocket.app.domain.CardTransaction
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -158,7 +159,7 @@ class CardViewModel(
         _state.update { it.copy(loading = true, error = null, failure = null) }
         var error: String? = null
         var firstFailure: Throwable? = null
-        runCatching {
+        runCatchingCancellable {
             if (repo.count() == 0) repo.syncAll() else repo.syncRecent()
         }.onFailure {
             error = it.toUserMessage()
@@ -167,12 +168,12 @@ class CardViewModel(
             // 落盘才能事后判断是哪一环断了。
             com.zzupocket.app.core.log.RollingLog.event("CardVM", "校园卡流水同步失败", it)
         }
-        runCatching { repo.balance() }
+        runCatchingCancellable { repo.balance() }
             .onSuccess { value ->
                 val at = System.currentTimeMillis()
                 _state.update { it.copy(balance = value, balanceAt = at) }
                 // 存一份给桌面组件用：组件不能联网，余额又只能联网查，只能读这份缓存
-                runCatching { balanceStore.save(value, at) }
+                runCatchingCancellable { balanceStore.save(value, at) }
             }
             .onFailure {
                 if (error == null) error = it.toUserMessage()

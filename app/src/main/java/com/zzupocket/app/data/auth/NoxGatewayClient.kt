@@ -165,6 +165,10 @@ class NoxGatewayClient(private val store: TokenStore) {
                     cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS
                 }
                 ok
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 等待认证期间被取消：不能记成「网关自动认证异常」并写冷却时间 / 返回 false，
+                // 否则调用方会把取消当成认证失败抛出 AppError，取消语义就丢了。
+                throw e
             } catch (e: Exception) {
                 AppLog.w(TAG, "网关自动认证异常", e)
                 cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS

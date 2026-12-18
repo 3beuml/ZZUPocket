@@ -14,6 +14,7 @@ import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.WakeDayPart
 import com.zzupocket.app.domain.WakeTierSetting
 import com.zzupocket.app.domain.formatMinuteOfDay
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -86,18 +87,18 @@ object AutomationScheduler {
     /** 补偿性重排（生命周期 / 系统事件）：串行执行，不再做时间窗去重（去重会吞掉快速关→开）。 */
     fun rescheduleAsync(context: Context) {
         CoroutineScope(Dispatchers.Default + SupervisorJob()).launch {
-            runCatching {
+            runCatchingCancellable {
                 mutex.withLock { doReschedule(context.applicationContext, applyCurrent = false) }
             }.onFailure { AppLog.w(TAG, "重排自动化失败", it) }
         }
     }
 
     private suspend fun doReschedule(context: Context, applyCurrent: Boolean = false) {
-        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
-        val periods = runCatching { AppGraph.scheduleRepository.periods() }
+        val prefs = runCatchingCancellable { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        val periods = runCatchingCancellable { AppGraph.scheduleRepository.periods() }
             .getOrDefault(emptyList())
             .associateBy { it.indexNo }
-        val exams = runCatching { AppGraph.examRepository.cachedExams() }.getOrDefault(emptyList())
+        val exams = runCatchingCancellable { AppGraph.examRepository.cachedExams() }.getOrDefault(emptyList())
         val now = System.currentTimeMillis()
 
         scheduleWake(context, prefs, periods, exams, now)
@@ -128,7 +129,7 @@ object AutomationScheduler {
         for (offset in 0 until 14) {
             if (pending.size == WakeDayPart.entries.size) break
             val date = today.plusDays(offset.toLong())
-            val sessions = runCatching {
+            val sessions = runCatchingCancellable {
                 TodayTimetable.sessionsOn(AppGraph.scheduleRepository, AppGraph.uiPrefsStore, date)
             }.getOrDefault(emptyList())
             val plans = WakePlanner.plansFor(
@@ -243,21 +244,21 @@ object AutomationScheduler {
         val cache = HashMap<LocalDate, List<DndPlanner.Window>>()
         for (offset in 0 until 14) {
             val date = today.plusDays(offset.toLong())
-            val sessions = runCatching {
+            val sessions = runCatchingCancellable {
                 TodayTimetable.sessionsOn(AppGraph.scheduleRepository, AppGraph.uiPrefsStore, date)
             }.getOrDefault(emptyList())
             cache[date] = DndPlanner.windowsFor(sessions, periods)
         }
 
         val inside = DndPlanner.isInside(cache[today].orEmpty(), nowMin)
-        val owned = runCatching { store.dndOwned() }.getOrDefault(false)
+        val owned = runCatchingCancellable { store.dndOwned() }.getOrDefault(false)
         if (inside) {
             // 已在窗口内：owned 为真就保持（不因 ROM 异步生效或用户手动关掉而中途弃权，
             // 归属交到下课时由边界统一清理）；仅「刚打开开关」时立即生效并记下归属。
             if (!owned && applyCurrent && !controller.isDndOn()) {
                 val prev = controller.currentFilter()
                 if (controller.enable()) {
-                    runCatching {
+                    runCatchingCancellable {
                         store.setDndPrevFilter(prev)
                         store.setDndOwned(true)
                     }
@@ -310,9 +311,9 @@ object AutomationScheduler {
         controller: DndController,
         store: com.zzupocket.app.data.prefs.UiPrefsStore,
     ) {
-        if (!runCatching { store.dndOwned() }.getOrDefault(false)) return
+        if (!runCatchingCancellable { store.dndOwned() }.getOrDefault(false)) return
         if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
-        runCatching { store.setDndOwned(false) }
+        runCatchingCancellable { store.setDndOwned(false) }
     }
 
     // ── 静音（不振动）──────────────────────────────────────────────────
@@ -339,19 +340,19 @@ object AutomationScheduler {
         val cache = HashMap<LocalDate, List<DndPlanner.Window>>()
         for (offset in 0 until 14) {
             val date = today.plusDays(offset.toLong())
-            val sessions = runCatching {
+            val sessions = runCatchingCancellable {
                 TodayTimetable.sessionsOn(AppGraph.scheduleRepository, AppGraph.uiPrefsStore, date)
             }.getOrDefault(emptyList())
             cache[date] = DndPlanner.windowsFor(sessions, periods)
         }
 
         val inside = DndPlanner.isInside(cache[today].orEmpty(), nowMin)
-        val owned = runCatching { store.muteOwned() }.getOrDefault(false)
+        val owned = runCatchingCancellable { store.muteOwned() }.getOrDefault(false)
         if (inside) {
             if (!owned && applyCurrent && !controller.isMuted()) {
                 val prev = controller.currentMode()
                 if (controller.mute()) {
-                    runCatching {
+                    runCatchingCancellable {
                         store.setMutePrevMode(prev)
                         store.setMuteOwned(true)
                     }
@@ -402,9 +403,9 @@ object AutomationScheduler {
         controller: MuteController,
         store: com.zzupocket.app.data.prefs.UiPrefsStore,
     ) {
-        if (!runCatching { store.muteOwned() }.getOrDefault(false)) return
+        if (!runCatchingCancellable { store.muteOwned() }.getOrDefault(false)) return
         if (controller.isMuted()) controller.restoreTo(store.mutePrevMode())
-        runCatching { store.setMuteOwned(false) }
+        runCatchingCancellable { store.setMuteOwned(false) }
     }
 
     private fun canExact(context: Context): Boolean = runCatching {

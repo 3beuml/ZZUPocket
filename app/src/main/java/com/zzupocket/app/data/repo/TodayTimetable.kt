@@ -8,6 +8,7 @@ import com.zzupocket.app.domain.SOURCE_GMS
 import com.zzupocket.app.domain.ScheduleBlock
 import com.zzupocket.app.domain.Session
 import com.zzupocket.app.domain.scheduleBlocks
+import com.zzupocket.app.core.runCatchingCancellable
 import java.time.LocalDate
 
 /**
@@ -47,14 +48,14 @@ object TodayTimetable {
     ): List<Session> {
         val out = ArrayList<Session>()
 
-        runCatching {
-            val semester = repo.currentSemester() ?: return@runCatching
+        runCatchingCancellable {
+            val semester = repo.currentSemester() ?: return@runCatchingCancellable
             val week = repo.resolveCurrentWeek(semester, date)
             out += repo.sessionsOn(semester.id, date, week)
         }
 
-        runCatching {
-            val week = gradWeekAt(prefs, date, grad) ?: return@runCatching
+        runCatchingCancellable {
+            val week = gradWeekAt(prefs, date, grad) ?: return@runCatchingCancellable
             out += repo.sessionsOn(GRAD_SEMESTER_ID, date, week)
         }
 
@@ -105,9 +106,9 @@ object TodayTimetable {
         date: LocalDate,
         grad: GradSchedulePort = AppGraph.gradSchedulePort,
     ): Int? {
-        val semester = runCatching { repo.currentSemester() }.getOrNull()
+        val semester = runCatchingCancellable { repo.currentSemester() }.getOrNull()
         if (semester != null) {
-            val week = runCatching { repo.resolveCurrentWeek(semester, date) }.getOrNull()
+            val week = runCatchingCancellable { repo.resolveCurrentWeek(semester, date) }.getOrNull()
             if (week != null) return week
         }
         return gradWeekAt(prefs, date, grad)
@@ -123,7 +124,7 @@ object TodayTimetable {
         prefs: UiPrefsStore,
         grad: GradSchedulePort = AppGraph.gradSchedulePort,
     ): Boolean {
-        val undergrad = runCatching { repo.currentSemester()?.let { repo.hasCourseData(it.id) } }
+        val undergrad = runCatchingCancellable { repo.currentSemester()?.let { repo.hasCourseData(it.id) } }
             .getOrNull() == true
         if (undergrad) return true
         return gradWeekAt(prefs, LocalDate.now(), grad) != null

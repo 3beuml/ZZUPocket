@@ -12,6 +12,8 @@ import com.zzupocket.app.domain.RoomNames
 import com.zzupocket.app.domain.RoomOccupation
 import com.zzupocket.app.domain.RoomSnapshotPlan
 import com.zzupocket.app.domain.shouldContinuePrefetch
+import com.zzupocket.app.core.runCatchingCancellable
+import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -81,7 +83,7 @@ internal object RoomPrefetch {
                 var consecutiveFailures = 0
                 for (offset in 0..RoomSnapshotPlan.PREFETCH_DAYS) {
                     val day = LocalDate.now().plusDays(offset.toLong())
-                    val result = runCatching { fetchAndSaveDay(campusId, buildings, day) }
+                    val result = runCatchingCancellable { fetchAndSaveDay(campusId, buildings, day) }
                         .getOrElse { e ->
                             AppLog.w(TAG, "预取 $day 失败", e)
                             RoomDayResult(totalBatches = 0, savedBatches = 0, skippedBatches = 0)
@@ -115,7 +117,7 @@ internal object RoomPrefetch {
         val scheduleRepo = AppGraph.scheduleRepository
         // 每楼最后一次抓取时间：某批**所有楼栋**都"当天抓过"才整批跳过——
         // 残缺的批（部分楼缺行）会被重抓补齐，旧版 30 间残缺快照由此自愈
-        val fetchedByBuilding = runCatching {
+        val fetchedByBuilding = runCatchingCancellable {
             scheduleRepo.roomSnapshotFetchedAtByBuilding(date.toString(), campusId)
         }.getOrDefault(emptyMap())
         val todayStart = LocalDate.now()
@@ -132,6 +134,9 @@ internal object RoomPrefetch {
             }
             val rows = try {
                 fetchAllPages(batch, date, buildings)
+            } catch (e: CancellationException) {
+                // 取消不是「这一批抓取失败」：不能记日志后继续抓下一批（取消后仍发请求/落库）
+                throw e
             } catch (e: Throwable) {
                 AppLog.w(TAG, "快照批次 ${index + 1}/${batches.size} 抓取失败，跳过该批", e)
                 continue
@@ -141,7 +146,7 @@ internal object RoomPrefetch {
                 AppLog.w(TAG, "快照批次 ${index + 1}/${batches.size} 返回 0 间，留待重试")
                 continue
             }
-            runCatching {
+            runCatchingCancellable {
                 scheduleRepo.saveRoomSnapshotBatch(date.toString(), campusId, batch, rows)
             }.onFailure { e ->
                 AppLog.w(TAG, "快照批次 ${index + 1}/${batches.size} 落库失败", e)

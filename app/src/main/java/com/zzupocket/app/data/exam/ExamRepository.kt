@@ -5,6 +5,8 @@ import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.KvCacheEntity
 import com.zzupocket.app.data.eas.EasClient
 import com.zzupocket.app.domain.Exam
+import com.zzupocket.app.core.runCatchingCancellable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -37,7 +39,7 @@ class ExamRepository(
 
     /** 缓存写入时间（失败提示里的「数据截至」用）；没有缓存返回 null。 */
     suspend fun cachedFetchedAt(): Long? = withContext(Dispatchers.IO) {
-        runCatching { db.kvCacheDao().get(EXAM_CACHE_KEY)?.fetchedAt }.getOrNull()
+        runCatchingCancellable { db.kvCacheDao().get(EXAM_CACHE_KEY)?.fetchedAt }.getOrNull()
     }
 
     /**
@@ -61,6 +63,9 @@ class ExamRepository(
                 .distinctBy { it.key }
             writeCache(fetched)
             fetched
+        } catch (cause: CancellationException) {
+            // 取消不是「考试拉取失败」：不能回退缓存 / 写入缓存，原样上抛
+            throw cause
         } catch (cause: Exception) {
             // 网络/鉴权失败时退回缓存：考试信息旧一点也比「一片空白」有用。
             readCache()?.let { return@withContext it.map { rec -> rec.toDomain() } }
@@ -68,20 +73,20 @@ class ExamRepository(
         }
     }
 
-    private suspend fun readCache(): List<ExamRecord>? = runCatching {
+    private suspend fun readCache(): List<ExamRecord>? = runCatchingCancellable {
         db.kvCacheDao().get(EXAM_CACHE_KEY)?.let { row ->
             decodeExamRecords(json, row.payload).takeIf { it.isNotEmpty() || row.payload != "[]" }
         }
     }.getOrNull()
 
-    private suspend fun isFresh(): Boolean = runCatching {
-        val row = db.kvCacheDao().get(EXAM_CACHE_KEY) ?: return@runCatching false
+    private suspend fun isFresh(): Boolean = runCatchingCancellable {
+        val row = db.kvCacheDao().get(EXAM_CACHE_KEY) ?: return@runCatchingCancellable false
         val age = (System.currentTimeMillis() - row.fetchedAt) / 1000
         age in 0 until minOf(row.ttlSeconds, EXAM_CACHE_TTL_SECONDS)
     }.getOrDefault(false)
 
     private suspend fun writeCache(exams: List<Exam>) {
-        runCatching {
+        runCatchingCancellable {
             db.kvCacheDao().put(
                 KvCacheEntity(
                     key = EXAM_CACHE_KEY,

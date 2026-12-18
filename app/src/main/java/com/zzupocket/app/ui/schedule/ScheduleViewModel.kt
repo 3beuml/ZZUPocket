@@ -53,6 +53,8 @@ import kotlinx.coroutines.launch
 import com.zzupocket.app.ui.widget.Widgets
 import java.time.LocalDate
 import com.zzupocket.app.core.GMS_COOKIE_URL
+import com.zzupocket.app.core.runCatchingCancellable
+import com.zzupocket.app.core.runCatchingWithTimeout
 
 data class ScheduleUiState(
     val started: Boolean = false,
@@ -330,7 +332,7 @@ class ScheduleViewModel(
 
     init {
         // 0.31.6 及以前那枚"自动推断"的周次锚点会带着 +1 的错误，进 App 时先清理一次
-        viewModelScope.launch { runCatching { uiPrefs.migrateLegacyWeekAnchor() } }
+        viewModelScope.launch { runCatchingCancellable { uiPrefs.migrateLegacyWeekAnchor() } }
         viewModelScope.launch { bootstrap() }
         viewModelScope.launch { observeEnrollmentYear() }
         // 学籍判定：本科教务认不认这个账号。判为"非本科"就切到研究生视图。
@@ -356,7 +358,7 @@ class ScheduleViewModel(
     private suspend fun detectGradMode(): Boolean {
         if (gradProbed) return _state.value.gradMode
         gradProbed = true
-        val track = runCatching {
+        val track = runCatchingCancellable {
             // 探测本身是真网络调用：IO 线程的切换收在 AppGraph 的 SchedulePorts 实现里，
             // 这样单测传入的假端口可以完全跑在测试调度器上（不碰真实 IO 线程）。
             ports.detectAcademicTrack(ports.requireCasToken())
@@ -367,8 +369,8 @@ class ScheduleViewModel(
         val gradByEvidence = if (track == com.zzupocket.app.domain.AcademicTrack.NOT_UNDERGRAD) {
             true
         } else if (track == null || track == com.zzupocket.app.domain.AcademicTrack.UNKNOWN) {
-            val hasSession = runCatching { gms.hasSession() }.getOrDefault(false)
-            val hasCache = runCatching {
+            val hasSession = runCatchingCancellable { gms.hasSession() }.getOrDefault(false)
+            val hasCache = runCatchingCancellable {
                 repo.cachedSessionCount(
                     SOURCE_GMS,
                     GRAD_SEMESTER_ID,
@@ -475,10 +477,10 @@ class ScheduleViewModel(
      */
     private suspend fun publishGmsFromCache(sessions: List<Session>, fetchedAt: Long?) {
         val today = LocalDate.now()
-        val settings = runCatching { uiPrefs.weekSettings(GRAD_SEMESTER_ID) }
+        val settings = runCatchingCancellable { uiPrefs.weekSettings(GRAD_SEMESTER_ID) }
             .getOrDefault(com.zzupocket.app.core.WeekSettings())
         val weeks = sessions.map { it.weekIndex }.distinct().sorted()
-        val courses = runCatching { repo.courses(GRAD_SEMESTER_ID) }
+        val courses = runCatchingCancellable { repo.courses(GRAD_SEMESTER_ID) }
             .getOrDefault(emptyList())
         val choices = repo.conflictDisplayChoices(GRAD_SEMESTER_ID)
         val scope = repo.timetableScope(SOURCE_GMS, GRAD_SEMESTER_ID)
@@ -533,10 +535,10 @@ class ScheduleViewModel(
         gmsJob?.cancel()
         gmsJob = viewModelScope.launch {
             // ① 有缓存就先渲染（秒开、断网也能看），再决定要不要联网
-            val cached = runCatching {
+            val cached = runCatchingCancellable {
                 repo.cachedSessions(SOURCE_GMS, GRAD_SEMESTER_ID)
             }.getOrDefault(emptyList())
-            val fetchedAt = runCatching {
+            val fetchedAt = runCatchingCancellable {
                 repo.lastFetchedAt(SOURCE_GMS, GRAD_SEMESTER_ID)
             }.getOrNull()
             if (cached.isNotEmpty()) {
@@ -549,18 +551,21 @@ class ScheduleViewModel(
                 if (fresh && !force) return@launch
             }
             _state.update { it.copy(gmsBusy = cached.isEmpty(), gmsError = null, gmsFailure = null, refreshing = true) }
-            val result = runCatching {
-                // 兜底超时：网络卡住时给一句人话，而不是让界面永远转圈
-                kotlinx.coroutines.withTimeout(GMS_TIMEOUT_MS) {
-                    // IO 线程切换收在 gateway 的默认实现里（GmsClient 的请求本身也在 IO），
-                    // 这样单测的假 gateway 可以完全跑在测试调度器上。
-                    val terms = gms.terms()
-                    val term = terms.firstOrNull { it.selected } ?: terms.firstOrNull()
-                        ?: throw AppError.Parse("研究生系统没有返回学期")
-                    val entries = gms.weekEntries(term.value)
-                    val current = runCatching { gms.currentWeek() }.getOrDefault(emptyList())
-                    Triple(term, entries, current)
-                }
+            // 兜底超时：网络卡住时给一句人话，而不是让界面永远转圈。
+            // runCatchingWithTimeout 只把自己的 TimeoutCancellationException 收进 Result
+            // （下面按超时文案呈现）；切换页面 / 被新一次刷新顶掉等外部取消原样上抛，
+            // 不再被当成失败写状态（旧写法 runCatching { withTimeout ... } 会吞掉外部取消）。
+            val result = runCatchingWithTimeout(GMS_TIMEOUT_MS) {
+                // IO 线程切换收在 gateway 的默认实现里（GmsClient 的请求本身也在 IO），
+                // 这样单测的假 gateway 可以完全跑在测试调度器上。
+                val terms = gms.terms()
+                val term = terms.firstOrNull { it.selected } ?: terms.firstOrNull()
+                    ?: throw AppError.Parse("研究生系统没有返回学期")
+                val entries = gms.weekEntries(term.value)
+                // 本周课表失败不阻塞整学期展示；但必须用可取消捕获，
+                // 否则外部取消 / 超时会在这里被吞成空列表继续走成功分支。
+                val current = runCatchingCancellable { gms.currentWeek() }.getOrDefault(emptyList())
+                Triple(term, entries, current)
             }
             result.onSuccess { (term, entries, current) ->
                 val choices = repo.conflictDisplayChoices(GRAD_SEMESTER_ID)
@@ -589,7 +594,7 @@ class ScheduleViewModel(
                 val dataWeeks = entries.map { it.weekIndex }.distinct().sorted()
 
                 // 周次参数：已设置就用；没有就把"唯一解"的推断结果填进去（标记待确认，绝不当成事实）
-                var settings = runCatching {
+                var settings = runCatchingCancellable {
                     uiPrefs.weekSettings(GRAD_SEMESTER_ID)
                 }.getOrDefault(com.zzupocket.app.core.WeekSettings())
                 if (settings.weekOneStart == null) {
@@ -600,7 +605,7 @@ class ScheduleViewModel(
                             confirmed = false,
                             source = com.zzupocket.app.core.WeekSource.INFERRED,
                         )
-                        runCatching {
+                        runCatchingCancellable {
                             uiPrefs.saveWeekSettings(GRAD_SEMESTER_ID, settings)
                         }
                     }
@@ -657,7 +662,7 @@ class ScheduleViewModel(
                     )
                 }
                 // 顺手落库（0.31.8 只写不读：读路径等周次验证通过后再接，所以对界面零影响）
-                runCatching {
+                runCatchingCancellable {
                     repo.saveTimetable(
                         source = SOURCE_GMS,
                         semesterId = GRAD_SEMESTER_ID,
@@ -667,7 +672,9 @@ class ScheduleViewModel(
                     )
                 }
             }.onFailure { e ->
-                // 被新一次刷新取消：静默，不要报错（新任务已经在跑）
+                // 被新一次刷新取消：静默，不要报错（新任务已经在跑）。
+                // runCatchingWithTimeout 已把外部取消原样上抛、不会走到这里；
+                // 保留这道判断作为兜底，避免将来换捕获方式又把取消当成业务失败。
                 if (e is kotlinx.coroutines.CancellationException &&
                     e !is kotlinx.coroutines.TimeoutCancellationException
                 ) {
@@ -718,7 +725,7 @@ class ScheduleViewModel(
                     }
                 }
                 // 记一次失败原因：将来要能说清是会话过期还是教务不可用
-                runCatching {
+                runCatchingCancellable {
                     repo.markSyncError(
                         SOURCE_GMS,
                         GRAD_SEMESTER_ID,
@@ -784,7 +791,7 @@ class ScheduleViewModel(
                 // 学期列表拉不到不再炸整页（#15 复发：蜂窝下 refreshSemesters 抛
                 // "网络不可达"，外层 catch 把整页打成红错+空白 —— 本地明明有整学期缓存）。
                 // 失败就空着继续走：loadSemester 自己有"缓存优先 + 灰字"兜底。
-                val refreshed = runCatching { repo.refreshSemesters() }
+                val refreshed = runCatchingCancellable { repo.refreshSemesters() }
                 all = repo.semesters()
                 // ⚠️ 但**本地也是空的**（新装/清数据）时不能再吞：selected 会是 null
                 // → loading 永远 true → "正在获取课表…"无限转圈（2026-11-12 网关拦截
@@ -822,6 +829,9 @@ class ScheduleViewModel(
                 )
             }
             if (selected != null) loadSemester(selected, loggedIn, forceSync = false)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 取消不是「本地库读取失败」：原样上抛，让协程正常结束，不写失败卡
+            throw e
         } catch (e: Throwable) {
             // 走到这里说明本地库读取都失败了（不是网络）：真异常才红条
             _state.update {
@@ -903,7 +913,7 @@ class ScheduleViewModel(
      * 所以这里全程 runCatching，失败就保留缓存里的旧值。
      */
     private suspend fun loadExams(force: Boolean = false) {
-        val loaded = runCatching {
+        val loaded = runCatchingCancellable {
             if (force) examRepository.refresh(force = true) else examRepository.cachedExams()
         }.getOrElse { cause ->
             AppLog.w("ScheduleVM", "读取考试安排失败（不影响课表）", cause)
@@ -924,7 +934,7 @@ class ScheduleViewModel(
         // 考试与课表解耦：先拉一次缓存值（不发网络），命中就立刻上屏；
         // 真正的刷新放在后面的同步分支里，避免多一次阻塞式网络请求拖慢课表首屏。
         loadExams(force = false)
-        val fetchedAt = runCatching {
+        val fetchedAt = runCatchingCancellable {
             repo.lastFetchedAt(SOURCE_EAS, semester.id)
         }.getOrNull()
         val stale = com.zzupocket.app.core.SyncPolicy.shouldRefresh(
@@ -973,7 +983,7 @@ class ScheduleViewModel(
                 return
             }
             // 节次是渲染网格表头必需的，但 refreshCourseTable 不带它——同步成功后补一次
-            if (repo.periods().isEmpty()) runCatching { repo.refreshPeriods() }
+            if (repo.periods().isEmpty()) runCatchingCancellable { repo.refreshPeriods() }
             renderLocal(semester, null)
             // 课表数据变了：课程提醒的"下一节"要跟着重算（关着开关时只会撤旧闹钟）
             AppGraph.appContextOrNull()?.let {
@@ -991,7 +1001,7 @@ class ScheduleViewModel(
                     repo.refreshCourseTable(semester.id)
                 }
                 // 同上：节次缺失时顺手补齐
-                if (repo.periods().isEmpty()) runCatching { repo.refreshPeriods() }
+                if (repo.periods().isEmpty()) runCatchingCancellable { repo.refreshPeriods() }
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException &&
                     e !is kotlinx.coroutines.TimeoutCancellationException
@@ -1006,7 +1016,7 @@ class ScheduleViewModel(
             val baseline = refreshBaseline?.takeIf { it.first == semester.id }?.second
             refreshBaseline = null
             val change = if (baseline != null && failure == null) {
-                runCatching { repo.sessionsOfSemester(semester.id) }.getOrNull()
+                runCatchingCancellable { repo.sessionsOfSemester(semester.id) }.getOrNull()
                     ?.let { courseChangeBetween(baseline, it) }
             } else {
                 null
@@ -1025,7 +1035,7 @@ class ScheduleViewModel(
                 // 变化已经落库：提醒与桌面小组件都读这份数据，这里顺手推一次
                 // （小组件失败无声，开屏兜底仍在）
                 AppGraph.appContextOrNull()?.let { ctx ->
-                    runCatching { Widgets.refreshAll(ctx) }
+                    runCatchingCancellable { Widgets.refreshAll(ctx) }
                         .onFailure { AppLog.w("ScheduleViewModel", "课表变化后刷新小组件失败", it) }
                 }
             }
@@ -1092,7 +1102,7 @@ class ScheduleViewModel(
                 weekTotal = settings.totalWeeks,
                 weekConfirmed = settings.confirmed,
                 weekSource = settings.source,
-                dataFetchedAt = runCatching {
+                dataFetchedAt = runCatchingCancellable {
                     repo.lastFetchedAt(SOURCE_EAS, semester.id)
                 }.getOrNull(),
                 // 传入 null = 保留现有提示（后台刷新成功清掉过期提示正是靠它）
@@ -1114,7 +1124,7 @@ class ScheduleViewModel(
         dataWeeks: List<Int>,
         today: LocalDate,
     ): com.zzupocket.app.core.WeekSettings {
-        val saved = runCatching { uiPrefs.weekSettings(semesterId) }
+        val saved = runCatchingCancellable { uiPrefs.weekSettings(semesterId) }
             .getOrDefault(com.zzupocket.app.core.WeekSettings())
         if (saved.weekOneStart != null) return saved
         if (calendarStart == null) return saved
@@ -1125,7 +1135,7 @@ class ScheduleViewModel(
             confirmed = true,
             source = com.zzupocket.app.core.WeekSource.CALENDAR,
         )
-        runCatching { uiPrefs.saveWeekSettings(semesterId, filled) }
+        runCatchingCancellable { uiPrefs.saveWeekSettings(semesterId, filled) }
         return filled
     }
 
@@ -1209,7 +1219,7 @@ class ScheduleViewModel(
     fun savePlan(spec: PlanSpec) {
         val semesterId = _state.value.selectedSemester?.id ?: return
         viewModelScope.launch {
-            val conflicts = runCatching { repo.planConflicts(semesterId, spec) }.getOrDefault(emptyList())
+            val conflicts = runCatchingCancellable { repo.planConflicts(semesterId, spec) }.getOrDefault(emptyList())
             if (conflicts.isNotEmpty()) {
                 _state.update {
                     it.copy(
@@ -1236,7 +1246,7 @@ class ScheduleViewModel(
     private suspend fun writePlan(spec: PlanSpec) {
         val semester = _state.value.selectedSemester ?: return
         var saved = false
-        runCatching { repo.savePlan(spec) }
+        runCatchingCancellable { repo.savePlan(spec) }
             .onSuccess { saved = true }
             .onFailure { e ->
                 _state.update {
@@ -1252,7 +1262,7 @@ class ScheduleViewModel(
             // 但它的重画只在「打开 App / 课程边界」发生——补录后立刻去看桌面会停在旧画面，
             // 所以在保存点主动推一遍（无感，失败无声，开屏兜底仍在）。
             AppGraph.appContextOrNull()?.let { ctx ->
-                runCatching { Widgets.refreshAll(ctx) }
+                runCatchingCancellable { Widgets.refreshAll(ctx) }
                     .onFailure { AppLog.w("ScheduleViewModel", "补录后刷新小组件失败", it) }
             }
             _state.update {
@@ -1266,7 +1276,7 @@ class ScheduleViewModel(
         val semester = _state.value.selectedSemester ?: return
         viewModelScope.launch {
             var removed = false
-            runCatching { repo.deletePlan(semester.id, code) }
+            runCatchingCancellable { repo.deletePlan(semester.id, code) }
                 .onSuccess { removed = true }
                 .onFailure { e ->
                     _state.update {
@@ -1279,7 +1289,7 @@ class ScheduleViewModel(
             closePlanEditor()
             if (removed) {
                 AppGraph.appContextOrNull()?.let { ctx ->
-                    runCatching { Widgets.refreshAll(ctx) }
+                    runCatchingCancellable { Widgets.refreshAll(ctx) }
                         .onFailure { AppLog.w("ScheduleViewModel", "删除补录后刷新小组件失败", it) }
                 }
                 _state.update {
@@ -1538,7 +1548,7 @@ class ScheduleViewModel(
             )
         }
         viewModelScope.launch {
-            runCatching { uiPrefs.clearWeekSettings(id) }
+            runCatchingCancellable { uiPrefs.clearWeekSettings(id) }
             val s = _state.value
             if (s.gradMode) {
                 loadGmsWeek(force = true)
@@ -1592,7 +1602,7 @@ class ScheduleViewModel(
             )
         }
         val id = weekSemesterId() ?: return
-        viewModelScope.launch { runCatching { uiPrefs.saveWeekSettings(id, settings) } }
+        viewModelScope.launch { runCatchingCancellable { uiPrefs.saveWeekSettings(id, settings) } }
     }
 
     /**
@@ -1603,7 +1613,7 @@ class ScheduleViewModel(
      */
     private suspend fun reloadWeekSettings() {
         val id = weekSemesterId() ?: return
-        val st = runCatching { uiPrefs.weekSettings(id) }.getOrNull() ?: return
+        val st = runCatchingCancellable { uiPrefs.weekSettings(id) }.getOrNull() ?: return
         val start = st.weekOneStart ?: return
         val today = LocalDate.now()
         val week = WeekMath.weekIndexAt(start, today).coerceIn(1, st.totalWeeks ?: Int.MAX_VALUE)
@@ -1654,7 +1664,7 @@ class ScheduleViewModel(
                     // 快照必须在同步前取：loadSemester 的后台分支拿它比对"变没变"。
                     // 本来就没数据（新装）不算变化，不设快照，也就不会弹窗。
                     refreshBaseline = if (repo.hasCourseData(cachedSel.id)) {
-                        cachedSel.id to runCatching { repo.sessionsOfSemester(cachedSel.id) }.getOrDefault(emptyList())
+                        cachedSel.id to runCatchingCancellable { repo.sessionsOfSemester(cachedSel.id) }.getOrDefault(emptyList())
                     } else {
                         null
                     }
@@ -1662,7 +1672,7 @@ class ScheduleViewModel(
                 }
 
             // ② 学期列表刷新：结果只影响学期清单，不影响首屏课表
-            runCatching { repo.refreshSemesters() }
+            runCatchingCancellable { repo.refreshSemesters() }
             val all = repo.semesters()
             val (visible, notice) = applyYearFilter(all)
             val cur = _state.value.selectedSemester
@@ -1702,12 +1712,12 @@ class ScheduleViewModel(
 
     private fun showDetail(course: Course, conflict: ConflictDetails?) {
         viewModelScope.launch {
-            val ovs = runCatching {
+            val ovs = runCatchingCancellable {
                 repo.displayOverrides(course.semesterId).filter { it.courseCode == course.code }
             }.getOrDefault(emptyList())
             // 这门课里已经排了哪些课内安排（issue #26）：只算真正嵌套进去的，
             // 越界的那些仍按冲突/独立显示，不在详情里重复列一遍
-            val nested = runCatching {
+            val nested = runCatchingCancellable {
                 repo.sessionsOfSemester(course.semesterId)
                     .filter { it.isNestablePlan() }
                     .filter { plan -> course.sessions.any { it.weekIndex == plan.weekIndex && plan.startUnit >= it.startUnit && plan.endUnit <= it.endUnit } }
@@ -1747,7 +1757,7 @@ class ScheduleViewModel(
      */
     fun applyDisplayEdits(course: Course, name: String, roomEdits: Map<String, String>) {
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 repo.saveDisplayNameOverride(course.semesterId, course.code, name)
                 roomEdits.forEach { (key, value) ->
                     val parts = key.split("|")
@@ -1767,7 +1777,7 @@ class ScheduleViewModel(
     /** 恢复一门课的教务原始显示 */
     fun resetDisplayOverrides(course: Course) {
         viewModelScope.launch {
-            runCatching { repo.clearDisplayOverrides(course.semesterId, course.code) }
+            runCatchingCancellable { repo.clearDisplayOverrides(course.semesterId, course.code) }
             reloadAfterDisplayEdit(course)
         }
     }
@@ -1779,13 +1789,13 @@ class ScheduleViewModel(
             loadSemester(semester, ports.isLoggedIn(), forceSync = false)
         } else if (_state.value.gradMode) {
             // 研究生：缓存路径也要重新读一遍覆盖
-            val cached = runCatching {
+            val cached = runCatchingCancellable {
                 repo.cachedSessions(SOURCE_GMS, GRAD_SEMESTER_ID)
             }.getOrDefault(emptyList())
             if (cached.isNotEmpty()) {
                 publishGmsFromCache(
                     cached,
-                    runCatching {
+                    runCatchingCancellable {
                         repo.lastFetchedAt(SOURCE_GMS, GRAD_SEMESTER_ID)
                     }.getOrNull(),
                 )
@@ -1800,7 +1810,7 @@ class ScheduleViewModel(
         // 定时发生，而用户刚编辑完就去桌面是最常见的路径 —— 必须在保存点主动推一遍。
         // 读的数据链路本身经 sessionsOn → withOverrides 是通的，缺的只是这一步刷新。
         AppGraph.appContextOrNull()?.let { ctx ->
-            runCatching { Widgets.refreshAll(ctx) }
+            runCatchingCancellable { Widgets.refreshAll(ctx) }
                 .onFailure { AppLog.w("ScheduleViewModel", "编辑显示后刷新小组件失败", it) }
         }
     }

@@ -7,6 +7,7 @@ import com.zzupocket.app.data.ecard.EcardClient
 import com.zzupocket.app.domain.LoginStep
 import com.zzupocket.app.domain.MfaChallenge
 import com.zzupocket.app.domain.TokenStatus
+import com.zzupocket.app.core.runCatchingCancellable
 
 /**
  * 认证中枢：统一管理 CAS 与一卡通两套令牌的生命周期。
@@ -87,7 +88,7 @@ class AuthRepository(
      * @return 带 ticket 的地址；未登录或换票失败时返回 null —— 调用方应退回裸地址，
      *   行为与优化前一致，不会更差。
      */
-    suspend fun libraryReservationTicketUrl(): String? = runCatching {
+    suspend fun libraryReservationTicketUrl(): String? = runCatchingCancellable {
         cas.serviceTicketUrl(requireCasToken(), CasClient.SERVICE_LIBRARY_RESERVATION)
     }.getOrElse { cause ->
         AppLog.w("CasTicket", "图书馆换票失败", cause)

@@ -54,6 +54,7 @@ import com.zzupocket.app.reminder.ClassReminderScheduler
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.components.HintText
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.launch
 
 /**
@@ -80,10 +81,10 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
 
     fun refresh() {
         hasNotif = ClassReminderScheduler.hasNotificationPermission(context)
-        wakeHealth = runCatching { AppGraph.automationNotifications.wakeHealth() }.getOrNull()
+        wakeHealth = runCatchingCancellable { AppGraph.automationNotifications.wakeHealth() }.getOrNull()
         scope.launch {
-            nextWakeText = runCatching { WakePreview.describe() }.getOrNull()
-            effectiveMinutes = runCatching { WakePreview.effectiveMinutes() }.getOrDefault(emptyMap())
+            nextWakeText = runCatchingCancellable { WakePreview.describe() }.getOrNull()
+            effectiveMinutes = runCatchingCancellable { WakePreview.effectiveMinutes() }.getOrDefault(emptyMap())
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }

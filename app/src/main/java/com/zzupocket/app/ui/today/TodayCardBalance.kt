@@ -28,6 +28,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.domain.CardStats
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -78,7 +79,7 @@ class TodayCardViewModel : ViewModel() {
         val loggedIn = auth.isLoggedIn()
         val today = CardStats.dayKey(now)
 
-        val transactions = runCatching { repo.all() }.getOrDefault(emptyList())
+        val transactions = runCatchingCancellable { repo.all() }.getOrDefault(emptyList())
         val todayTx = transactions.filter { CardStats.dayKey(it.ts) == today }
         val spend = todayTx.filter { it.isSpend }.sumOf { -it.amount }
         val income = todayTx.filter { it.isIncome }.sumOf { it.amount }
@@ -87,7 +88,7 @@ class TodayCardViewModel : ViewModel() {
         var loading = false
         var note: String? = null
         // 冷启动时先把上次存下来的余额显示出来（离线也看得见），再去查新的
-        val stored = runCatching { AppGraph.cardBalanceStore.latest() }.getOrNull()
+        val stored = runCatchingCancellable { AppGraph.cardBalanceStore.latest() }.getOrNull()
         if (cachedBalance == null && stored != null) {
             cachedBalance = stored.yuan
             lastBalanceAt = stored.at
@@ -95,13 +96,13 @@ class TodayCardViewModel : ViewModel() {
         if (loggedIn && now - lastBalanceAt > BALANCE_TTL_MS) {
             loading = true
             _state.value = _state.value.copy(loading = true)
-            runCatching { repo.balance() }
+            runCatchingCancellable { repo.balance() }
                 .onSuccess {
                     val at = System.currentTimeMillis()
                     cachedBalance = it
                     lastBalanceAt = at
                     // 存一份给桌面组件用（组件不能联网，只能读这份缓存）
-                    runCatching { AppGraph.cardBalanceStore.save(it, at) }
+                    runCatchingCancellable { AppGraph.cardBalanceStore.save(it, at) }
                 }
                 .onFailure { note = "余额暂时读不到，稍后自动重试" }
         } else if (!loggedIn) {

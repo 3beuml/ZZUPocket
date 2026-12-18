@@ -16,6 +16,7 @@ import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.TodayTimetable
 import com.zzupocket.app.ui.today.TodayTimeline
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,7 +79,7 @@ object ClassReminderScheduler {
      */
     fun rescheduleAsync(context: Context) {
         CoroutineScope(Dispatchers.Default + SupervisorJob()).launch {
-            runCatching {
+            runCatchingCancellable {
                 rescheduleMutex.withLock {
                     val uptime = SystemClock.elapsedRealtime()
                     if (uptime - lastRescheduleUptime < DEDUP_MS) {
@@ -94,7 +95,7 @@ object ClassReminderScheduler {
 
     private suspend fun doReschedule(context: Context) {
         val store = AppGraph.uiPrefsStore
-        val prefs = runCatching { store.flow.first() }.getOrNull()
+        val prefs = runCatchingCancellable { store.flow.first() }.getOrNull()
         if (prefs == null) {
             cancel(context)
             return
@@ -108,7 +109,7 @@ object ClassReminderScheduler {
         }
 
         val now = System.currentTimeMillis()
-        val lastKey = runCatching { store.classReminderLastKey() }.getOrNull()
+        val lastKey = runCatchingCancellable { store.classReminderLastKey() }.getOrNull()
         val plan = peekNext(
             now = now,
             leadMinutes = prefs.classReminderLeadMinutes,
@@ -144,11 +145,11 @@ object ClassReminderScheduler {
         // 课表计算是 suspend，先同步取好未来 N 天的数据，再交给纯函数 planner 挑下一节
         val zone = ZoneId.systemDefault()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val periods = runCatching { repo.periods() }.getOrDefault(emptyList())
+        val periods = runCatchingCancellable { repo.periods() }.getOrDefault(emptyList())
         val days = if (courseEnabled) {
             (0 until ClassReminderPlanner.DEFAULT_SCAN_DAYS).associate { offset ->
                 val date = today.plusDays(offset.toLong())
-                val entries = runCatching {
+                val entries = runCatchingCancellable {
                     val sessions = TodayTimetable.sessionsOn(repo, prefs, date)
                     TodayTimeline.courseEntries(TodayTimetable.displayBlocks(repo, sessions), periods)
                 }.getOrDefault(emptyList())
@@ -159,7 +160,7 @@ object ClassReminderScheduler {
         }
         // 考试只读本地缓存（不发网络）：闹钟重排可能在开机/后台发生，不该在这里等网络。
         val exams = if (examEnabled) {
-            runCatching { AppGraph.examRepository.cachedExams() }.getOrDefault(emptyList())
+            runCatchingCancellable { AppGraph.examRepository.cachedExams() }.getOrDefault(emptyList())
         } else {
             emptyList()
         }

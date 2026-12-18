@@ -7,6 +7,7 @@ import com.zzupocket.app.data.ai.AiEndpoint
 import com.zzupocket.app.data.ai.AiProvider
 import com.zzupocket.app.data.ai.AiProviderConfig
 import com.zzupocket.app.data.ai.AiSummaryClient
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -110,7 +111,7 @@ class AiProviderViewModel : ViewModel() {
 
         viewModelScope.launch {
             _ui.update { it.copy(testing = true, message = null) }
-            val result = runCatching { client.test(config) }
+            val result = runCatchingCancellable { client.test(config) }
             _ui.update {
                 it.copy(
                     testing = false,

@@ -8,6 +8,8 @@ import com.zzupocket.app.domain.LoginStep
 import com.zzupocket.app.domain.MfaChallenge
 import com.zzupocket.app.core.LoginInput
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.core.runCatchingCancellable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,7 +67,7 @@ class LoginViewModel(
         // 如果倒计时只活在内存里，用户退出去重进一次就能再点「重新发送」，
         // 点下去只会再失败一次 —— 看起来就像按钮坏了。
         viewModelScope.launch {
-            val sentAt = runCatching { loginPrefs.lastSmsSentAt() }.getOrNull() ?: return@launch
+            val sentAt = runCatchingCancellable { loginPrefs.lastSmsSentAt() }.getOrNull() ?: return@launch
             startResendCooldown(LoginInput.cooldownLeftSec(sentAt, System.currentTimeMillis(), RESEND_COOLDOWN_SEC))
         }
     }
@@ -128,6 +130,9 @@ class LoginViewModel(
                         finishLogin()
                     }
                 }
+            } catch (e: CancellationException) {
+                // 取消不是登录失败：不能写 busy=false + 错误文案，原样上抛
+                throw e
             } catch (e: Throwable) {
                 _state.update { it.copy(busy = false, error = e.msg()) }
             }
@@ -153,6 +158,8 @@ class LoginViewModel(
                             "${RESEND_COOLDOWN_SEC} 秒内不能重新发送",
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 // 服务端拒绝（多半是频率限制）时**也要进冷却**：否则用户会继续连点。
                 // 而且要在提示里把"还得等多久"说清楚，不能只说一句"失败了"——
@@ -180,6 +187,8 @@ class LoginViewModel(
             try {
                 ports.submitSmsCode(pendingAccount, pendingPassword, c, code)
                 finishLogin()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 // 验证码错了就把输入清掉，避免用户对着旧码反复点提交
                 _state.update { it.copy(busy = false, error = e.msg(), smsCode = "") }
@@ -216,7 +225,7 @@ class LoginViewModel(
      * 内存里的倒计时负责每秒刷新按钮，盘上的时刻负责跨页面接着算。
      */
     private suspend fun markSmsSent() {
-        runCatching { loginPrefs.setSmsSentAt(System.currentTimeMillis()) }
+        runCatchingCancellable { loginPrefs.setSmsSentAt(System.currentTimeMillis()) }
         startResendCooldown(RESEND_COOLDOWN_SEC)
     }
 

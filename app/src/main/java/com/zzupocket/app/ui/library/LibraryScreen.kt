@@ -63,6 +63,7 @@ import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.LIB_COOKIE_URL
 import com.zzupocket.app.core.LIB_TOKEN_JS
 import com.zzupocket.app.ui.components.FailureCard
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -224,7 +225,7 @@ internal fun prewarmLibrary(context: Context) {
     cachedWebView = view
     AppLog.i(TAG, "prewarm start ${w}x$h viewport")
     CoroutineScope(Dispatchers.Main).launch {
-        val ticketResult = runCatching {
+        val ticketResult = runCatchingCancellable {
             com.zzupocket.app.AppGraph.authRepository.libraryReservationTicketUrl()
         }
         val ticketUrl = ticketResult.getOrNull()
@@ -617,7 +618,7 @@ fun LibraryScreen(
                             // 用户不必在网页里再登一次（TeishuCan 点开即进就是这么做）。
                             // 换票失败/未登录则退回裸地址，行为与优化前一致。
                             ticketScope.launch {
-                                val ticketUrl = runCatching {
+                                val ticketUrl = runCatchingCancellable {
                                     com.zzupocket.app.AppGraph.authRepository
                                         .libraryReservationTicketUrl()
                                 }.getOrNull()

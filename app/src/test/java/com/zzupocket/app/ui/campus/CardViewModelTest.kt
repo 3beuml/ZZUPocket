@@ -12,6 +12,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -276,5 +277,29 @@ class CardViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
         vm.closeDetail()
         assertNull(vm.state.value.detail)
+    }
+
+    @Test
+    fun `同步中被取消时不能把取消写成失败状态`() = runTest(dispatcher) {
+        // 回归：旧实现 runCatching 吞掉取消异常后继续走「余额查询 → 写失败状态」，
+        // 取消会被写成一条错误提示与统一失败呈现（还把 loading 收成 false）。
+        val repo = mockk<CardRepository>(relaxed = true)
+        coEvery { repo.count() } returns 0
+        coEvery { repo.syncAll() } coAnswers { awaitCancellation() }
+        coEvery { repo.balance() } coAnswers { awaitCancellation() }
+        coEvery { repo.all() } returns emptyList()
+        val store = mockk<CardBalanceStore>(relaxed = true)
+        val vm = CardViewModel(repo = repo, balanceStore = store).also { created += it }
+        advanceUntilIdle()
+        assertTrue("同步应已开始并处于 loading", vm.state.value.loading)
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        val s = vm.state.value
+        assertNull("取消不是失败，不能写统一失败呈现", s.failure)
+        assertNull("取消不是失败，不能写错误文案", s.error)
+        assertFalse("取消后不应被当成一轮同步完成（synced）", s.synced)
+        assertNull("取消后不应把取消异常冒出来的余额写进状态", s.balance)
     }
 }

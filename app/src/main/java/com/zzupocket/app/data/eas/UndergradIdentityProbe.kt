@@ -42,6 +42,9 @@ object UndergradIdentityProbe {
             .build()
         val (status, body) = try {
             client.newCall(request).execute().use { r -> r.code to r.body?.string().orEmpty() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 探针被取消不能伪装成「status=0（探测失败）」让调用方继续走 fallback
+            throw e
         } catch (e: Throwable) {
             0 to ""
         }

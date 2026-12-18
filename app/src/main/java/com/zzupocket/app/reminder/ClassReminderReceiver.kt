@@ -6,7 +6,9 @@ import android.content.Intent
 
 import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
@@ -33,6 +35,9 @@ class ClassReminderReceiver : BroadcastReceiver() {
                     ClassReminderScheduler.ACTION_FIRE -> fire(appContext, intent)
                     else -> ClassReminderScheduler.reschedule(appContext)
                 }
+            } catch (e: CancellationException) {
+                // 取消不是提醒处理失败：不写失败日志，原样抛出（finally 仍会 finish goAsync）
+                throw e
             } catch (t: Throwable) {
                 AppLog.w(TAG, "处理课程提醒广播失败: $action", t)
             } finally {
@@ -43,7 +48,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
 
     private suspend fun fire(context: Context, intent: Intent) {
         val store = AppGraph.uiPrefsStore
-        val prefs = runCatching { store.flow.first() }.getOrNull()
+        val prefs = runCatchingCancellable { store.flow.first() }.getOrNull()
         // 关掉开关后可能还有一枚已排的闹钟没撤销：到点也不许打扰
         if (prefs == null || !prefs.classReminderEnabled) {
             ClassReminderScheduler.cancel(context)
@@ -79,7 +84,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
         )
 
         // 去重：只有"没提醒过这一节"才弹。换课表/改设置重排后可能同一节排两次闹钟。
-        val lastKey = runCatching { store.classReminderLastKey() }.getOrNull()
+        val lastKey = runCatchingCancellable { store.classReminderLastKey() }.getOrNull()
         if (lastKey != key) {
             val sent = AppGraph.classReminderNotifications.notify(plan, now)
             if (sent) {

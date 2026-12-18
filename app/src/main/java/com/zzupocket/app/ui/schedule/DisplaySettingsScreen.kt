@@ -88,6 +88,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.zzupocket.app.domain.GRAD_SEMESTER_ID
+import com.zzupocket.app.core.runCatchingCancellable
 
 /**
  * 「教学周」卡片要显示的值。
@@ -221,7 +222,7 @@ class DisplaySettingsViewModel : ViewModel() {
 
     /** 当前该编辑哪个学期：有本科学期就用它，否则当成研究生（合成学期 id） */
     private suspend fun targetSemester(): Pair<Int, java.time.LocalDate?> {
-        val s = runCatching { scheduleRepo.currentSemester() }.getOrNull()
+        val s = runCatchingCancellable { scheduleRepo.currentSemester() }.getOrNull()
         return if (s != null) {
             s.id to s.startDate
         } else {
@@ -239,7 +240,7 @@ class DisplaySettingsViewModel : ViewModel() {
                 confirmed = true,
                 source = com.zzupocket.app.core.WeekSource.CALENDAR,
             )
-            runCatching { store.saveWeekSettings(id, st) }
+            runCatchingCancellable { store.saveWeekSettings(id, st) }
         }
         val today = java.time.LocalDate.now()
         _week.value = WeekUi(

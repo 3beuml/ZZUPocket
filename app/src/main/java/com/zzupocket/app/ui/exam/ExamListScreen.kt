@@ -39,6 +39,7 @@ import com.zzupocket.app.domain.Exam
 import com.zzupocket.app.domain.grouped
 import com.zzupocket.app.ui.components.FailureCard
 import com.zzupocket.app.ui.components.toPageFailure
+import com.zzupocket.app.core.runCatchingCancellable
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -66,7 +67,7 @@ fun ExamListScreen(
         loading = true
         failure = null
         var cachedAt: Long? = null
-        runCatching {
+        runCatchingCancellable {
             // 首次进来读缓存立即上屏；随后（或用户点刷新时）再联网更新。
             cachedAt = AppGraph.examRepository.cachedFetchedAt()
             val cached = AppGraph.examRepository.cachedExams()

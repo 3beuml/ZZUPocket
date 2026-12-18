@@ -24,6 +24,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import com.zzupocket.app.domain.ACCOUNT_TYPE_LIGHT
 import com.zzupocket.app.domain.ACCOUNT_TYPE_AC
+import com.zzupocket.app.core.runCatchingCancellable
 
 /** 单个表计的界面状态 */
 data class MeterUi(
@@ -95,7 +96,7 @@ class TodayViewModel(
         viewModelScope.launch {
             // 首页是打开 App 第一眼看到的东西：任何一步失败都只能降级显示，
             // 不能让异常把协程打断（否则 loading 永远收不回、整页卡在转圈）。
-            runCatching {
+            runCatchingCancellable {
                 // 先从库里读 —— 断网也有东西显示
                 loadFromDb()
             }.onFailure {
@@ -103,7 +104,7 @@ class TodayViewModel(
                     s.copy(loading = false, failure = it.toPageFailure(dataAsOf = s.cachedAt()))
                 }
             }
-            runCatching { autoRefreshIfStale() }
+            runCatchingCancellable { autoRefreshIfStale() }
                 .onFailure { e ->
                     _state.update { s ->
                         s.copy(loading = false, failure = e.toPageFailure(dataAsOf = s.cachedAt()))
@@ -181,7 +182,7 @@ class TodayViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            runCatching { doRefresh() }.onFailure {
+            runCatchingCancellable { doRefresh() }.onFailure {
                 _state.update { s ->
                     s.copy(
                         loading = false,
@@ -197,7 +198,7 @@ class TodayViewModel(
     fun onResume() {
         viewModelScope.launch {
             _state.update { it.copy(loggedIn = ports.isLoggedIn()) }
-            runCatching { autoRefreshIfStale() }.onFailure {
+            runCatchingCancellable { autoRefreshIfStale() }.onFailure {
                 _state.update { s ->
                     s.copy(loading = false, failure = it.toPageFailure(dataAsOf = s.cachedAt()))
                 }
@@ -209,7 +210,7 @@ class TodayViewModel(
         _state.update { it.copy(loading = true) }
         // 整个刷新包在 runCatching 里：任何一步抛异常都要把 loading 收回来，
         // 否则刷新按钮会被 `if (loading) return` 永久拦下（0.36.x 同类事故）。
-        runCatching {
+        runCatchingCancellable {
             val (lightRoom, acRoom) = rooms()
             val snap = repo.refreshAll(lightRoom, acRoom)
 

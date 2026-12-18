@@ -52,6 +52,7 @@ import com.zzupocket.app.ui.components.FailureCard
 import com.zzupocket.app.ui.components.toPageFailure
 import com.zzupocket.app.ui.focus.FocusHeatmap
 import com.zzupocket.app.ui.focus.HeatmapLegend
+import com.zzupocket.app.core.runCatchingCancellable
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,10 +99,10 @@ class LibRecordsViewModel : ViewModel() {
         viewModelScope.launch {
             // 先把本地缓存摆出来（有就先显示，网络回来再被新数据顶掉）——
             // 这就是"不登录也能看历史记录"：记录是历史数据，拉过一次就一直可看。
-            runCatching { repo.cachedSnapshot() }.getOrNull()?.let { cached ->
+            runCatchingCancellable { repo.cachedSnapshot() }.getOrNull()?.let { cached ->
                 _state.update { if (it.snapshot == null) it.copy(snapshot = cached) else it }
             }
-            runCatching { repo.fetchAllWithCache() }
+            runCatchingCancellable { repo.fetchAllWithCache() }
                 .onSuccess { (snap, fromCache, cause) ->
                     _state.update {
                         it.copy(

@@ -87,6 +87,7 @@ import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.LocalShowDescriptions
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
+import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.launch
 
 /**
@@ -139,7 +140,7 @@ fun CampusScreen(
     // 这一页没有 ViewModel，按 loggedIn 同款方式在 ON_RESUME 时刷新。
     var examSummary by remember { mutableStateOf("暂无考试安排") }
     LaunchedEffect(loggedIn) {
-        examSummary = runCatching {
+        examSummary = runCatchingCancellable {
             val exams = AppGraph.examRepository.cachedExams()
             exams.summaryLine(java.time.LocalDateTime.now())
         }.getOrDefault("暂无考试安排")
@@ -152,7 +153,7 @@ fun CampusScreen(
         accountLabel = if (!loggedIn) {
             null
         } else {
-            runCatching { AppGraph.scheduleRepository.settingsAccount() }
+            runCatchingCancellable { AppGraph.scheduleRepository.settingsAccount() }
                 .getOrNull()
                 ?.takeIf { it.isNotBlank() }
                 ?.let { maskAccount(it) }

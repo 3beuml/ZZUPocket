@@ -17,6 +17,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -250,5 +251,23 @@ class TodayViewModelTest : com.zzupocket.app.ViewModelTestBase() {
 
         vm.viewModelScope.cancel()
         advanceUntilIdle()
+    }
+
+    @Test
+    fun `刷新进行中被取消时不能把取消写成失败状态`() = runTest(dispatcher) {
+        // 回归：旧实现用 runCatching 包住整个 doRefresh，取消异常被吞成 onFailure，
+        // 于是页面退出/作用域取消后会写出「失败卡 + stale」，把取消误报成网络失败。
+        val r = repo(rooms = "302" to "3021")
+        coEvery { r.refreshAll(any(), any()) } coAnswers { awaitCancellation() }
+        val vm = bootVm(r, ports(loggedIn = true))
+        assertTrue("刷新应已开始并停在 loading", vm.state.value.loading)
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        val s = vm.state.value
+        assertNull("取消不是失败，不能写统一失败呈现", s.failure)
+        assertNull("取消不是失败，不能写逐表计错误", s.light.error)
+        assertFalse("取消不是失败，不能把数据标成 stale", s.stale)
     }
 }
