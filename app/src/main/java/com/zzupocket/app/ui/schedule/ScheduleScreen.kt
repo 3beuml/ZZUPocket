@@ -32,13 +32,13 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ListAlt
-import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableStateMapOf
@@ -192,7 +192,7 @@ fun ScheduleScreen(
                                     Badge { Text("${state.exams.size}") }
                                 },
                             ) {
-                                Icon(Icons.Filled.EventNote, contentDescription = "考试安排")
+                                Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = "考试安排")
                             }
                         }
                     }
@@ -944,7 +944,7 @@ internal fun NoSemesterBlock(ui: NoSemesterUi, actions: NoSemesterActions) {
                 Text("登录后查看课表", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = actions.onLogin) {
-                    Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
                     Text("登录")
                 }

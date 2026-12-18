@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -570,7 +570,7 @@ fun LibraryScreen(
                 actions = {
                     if (onOpenRecords != null) {
                         IconButton(onClick = onOpenRecords) {
-                            Icon(Icons.Filled.EventNote, contentDescription = "我的预约记录")
+                            Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = "我的预约记录")
                         }
                     }
                     IconButton(onClick = { restart() }) {

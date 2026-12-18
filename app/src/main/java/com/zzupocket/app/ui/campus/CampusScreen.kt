@@ -28,10 +28,10 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChargingStation
 import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
@@ -329,7 +329,7 @@ fun CampusScreen(
                 // 考试安排：考试是季节性需求（期末周才密集），所以这里做成**永久入口**
                 // ——低流量页面上的一个入口成本极低，保证「想查什么时候考试」时永远找得到；
                 // 课表页那边则只让它在临考时浮现，不占日常的顶栏。
-                Entry(Icons.Filled.EventNote, "考试安排", examSummary, onOpenExams)
+                Entry(Icons.AutoMirrored.Filled.EventNote, "考试安排", examSummary, onOpenExams)
                 // 学习记录与资讯雷达：底栏可能显示它们（第三格三选一），
                 // 但用户可能选「不显示」，所以这里必须保住这两个固定门。
                 Entry(Icons.Filled.Timer, "学习记录", "学习时长与统计", onOpenFocus)
@@ -804,7 +804,7 @@ private fun AccountStatusBar(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                if (loggedIn) Icons.Filled.Person else Icons.Filled.Login,
+                if (loggedIn) Icons.Filled.Person else Icons.AutoMirrored.Filled.Login,
                 contentDescription = null,
                 tint = if (loggedIn) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -343,7 +343,7 @@ class NoxGatewayClient(private val store: TokenStore) {
         toRequestBodyJson()
 
     private fun String.toRequestBodyJson() =
-        okhttp3.RequestBody.create("application/json; charset=utf-8".toMediaType(), this)
+        toRequestBody("application/json; charset=utf-8".toMediaType())
 
     /** 内存 cookie jar：只服务一次登录链的生命周期 */
     private class MemoryCookieJar : CookieJar {
