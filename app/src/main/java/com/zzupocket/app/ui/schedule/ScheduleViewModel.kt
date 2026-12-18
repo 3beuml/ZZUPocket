@@ -411,6 +411,10 @@ class ScheduleViewModel(
     fun adoptGmsSession() {
         _state.update { it.copy(gmsDialogOpen = false, gmsBusy = true, gmsError = null, gmsFailure = null) }
         viewModelScope.launch {
+            // 若之前已经渲染过研究生课表缓存，失败卡要如实带「数据截至」。
+            val gmsCachedAt = runCatching {
+                repo.lastFetchedAt(SOURCE_GMS, GRAD_SEMESTER_ID)
+            }.getOrNull()
             val cookie = runCatching {
                 android.webkit.CookieManager.getInstance()
                     .getCookie(GMS_COOKIE_URL)
@@ -423,7 +427,7 @@ class ScheduleViewModel(
                         gmsError = "没拿到研究生系统的登录会话 —— 可能还没登录成功",
                         gmsFailure = AppError
                             .ReLoginRequired("没拿到研究生系统的登录会话，可能还没登录成功，请重新登录一次。")
-                            .toPageFailure()
+                            .toPageFailure(dataAsOf = gmsCachedAt)
                             .copy(title = "还没拿到研究生系统的登录会话", actionLabel = "重新登录研究生系统"),
                     )
                 }
@@ -566,7 +570,7 @@ class ScheduleViewModel(
                             gmsBusy = false,
                             gmsError = "研究生系统没有返回本学期课表数据",
                             gmsFailure = AppError.Parse("研究生系统没有返回本学期课表数据")
-                                .toPageFailure()
+                                .toPageFailure(dataAsOf = fetchedAt)
                                 .copy(
                                     title = "研究生系统没有返回课表数据",
                                     reason = "研究生系统这次没有返回本学期的排课数据，可能学校还没发布，或接口有调整。",
@@ -791,6 +795,7 @@ class ScheduleViewModel(
                             it.copy(
                                 loading = false,
                                 error = e.toUserMessage(),
+                                // 走到这里说明本地连一个学期都没有 ⇒ 确实没有可展示缓存，dataAsOf 传 null 是有意的。
                                 failure = e.toPageFailure(),
                                 loggedIn = loggedIn,
                             )
@@ -819,7 +824,13 @@ class ScheduleViewModel(
             if (selected != null) loadSemester(selected, loggedIn, forceSync = false)
         } catch (e: Throwable) {
             // 走到这里说明本地库读取都失败了（不是网络）：真异常才红条
-            _state.update { it.copy(loading = false, error = e.toUserMessage(), failure = e.toPageFailure()) }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    error = e.toUserMessage(),
+                    failure = e.toPageFailure(dataAsOf = _state.value.dataFetchedAt),
+                )
+            }
         }
     }
 
@@ -951,7 +962,14 @@ class ScheduleViewModel(
                 ) {
                     throw e
                 }
-                _state.update { it.copy(loading = false, error = e.toUserMessage(), failure = e.toPageFailure()) }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = e.toUserMessage(),
+                        // 本地完全没数据（hasData=false）才走这里 ⇒ 没有缓存可展示，dataAsOf 传 null 是有意的。
+                        failure = e.toPageFailure(),
+                    )
+                }
                 return
             }
             // 节次是渲染网格表头必需的，但 refreshCourseTable 不带它——同步成功后补一次
@@ -1220,7 +1238,14 @@ class ScheduleViewModel(
         var saved = false
         runCatching { repo.savePlan(spec) }
             .onSuccess { saved = true }
-            .onFailure { e -> _state.update { it.copy(error = e.toUserMessage(), failure = e.toPageFailure()) } }
+            .onFailure { e ->
+                _state.update {
+                    it.copy(
+                        error = e.toUserMessage(),
+                        failure = e.toPageFailure(dataAsOf = _state.value.dataFetchedAt),
+                    )
+                }
+            }
         closePlanEditor()
         if (saved) {
             // 桌面小组件读的就是这套 Session 数据（custom 源一并提供），
@@ -1243,7 +1268,14 @@ class ScheduleViewModel(
             var removed = false
             runCatching { repo.deletePlan(semester.id, code) }
                 .onSuccess { removed = true }
-                .onFailure { e -> _state.update { it.copy(error = e.toUserMessage(), failure = e.toPageFailure()) } }
+                .onFailure { e ->
+                    _state.update {
+                        it.copy(
+                            error = e.toUserMessage(),
+                            failure = e.toPageFailure(dataAsOf = _state.value.dataFetchedAt),
+                        )
+                    }
+                }
             closePlanEditor()
             if (removed) {
                 AppGraph.appContextOrNull()?.let { ctx ->
@@ -1605,7 +1637,7 @@ class ScheduleViewModel(
                         it.copy(
                             loading = false,
                             error = "未登录，无法刷新课表",
-                            failure = notLoggedInRefreshFailure(),
+                            failure = notLoggedInRefreshFailure(_state.value.dataFetchedAt),
                         )
                     }
                     return@launch
@@ -1652,7 +1684,7 @@ class ScheduleViewModel(
                         it.copy(
                             loading = false,
                             error = "暂时获取不到学期列表，请稍后重试",
-                            failure = semesterListFailure(),
+                            failure = semesterListFailure(_state.value.dataFetchedAt),
                         )
                     }
                 sel != null && sel.id != cachedSel?.id ->
@@ -1796,15 +1828,15 @@ internal fun noticeForSyncFailure(e: Throwable, staleNotice: String?): String = 
 }
 
 /** 未登录时点刷新：动作是重新登录（不是"登录已过期"，标题按实际情况写）。 */
-private fun notLoggedInRefreshFailure(): FailurePresentation =
+private fun notLoggedInRefreshFailure(dataAsOf: Long?): FailurePresentation =
     AppError.ReLoginRequired("还没登录，所以暂时没法刷新课表，请先登录。", notLoggedIn = true)
-        .toPageFailure()
+        .toPageFailure(dataAsOf = dataAsOf)
         .copy(title = "还没登录，无法刷新课表")
 
 /** 刷新后仍拿不到学期列表：按网络/服务波动处理，动作是稍后重试。 */
-private fun semesterListFailure(): FailurePresentation =
+private fun semesterListFailure(dataAsOf: Long?): FailurePresentation =
     AppError.Network("暂时获取不到学期列表，请稍后重试")
-        .toPageFailure()
+        .toPageFailure(dataAsOf = dataAsOf)
         .copy(
             title = "暂时获取不到学期列表",
             reason = "学校服务暂时没有返回学期列表，可能是网络或学校服务波动。",

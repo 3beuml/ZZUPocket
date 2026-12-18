@@ -4,14 +4,18 @@ import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.FailureAction
 import com.zzupocket.app.core.FailureKind
+import com.zzupocket.app.data.db.EnergyReadingEntity
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ElectricityRepository
+import com.zzupocket.app.domain.ACCOUNT_TYPE_AC
+import com.zzupocket.app.domain.ACCOUNT_TYPE_LIGHT
 import com.zzupocket.app.domain.RoomCatalogData
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.campus.ElectricityPorts
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
@@ -207,6 +211,42 @@ class TodayViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         assertEquals(FailureAction.OPEN_GATEWAY_AUTH, f.action)
         assertEquals("用浏览器完成校园网认证", f.actionLabel)
         assertNull("没有缓存时数据截至为空", f.dataAsOf)
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `兜底失败时有缓存读数就必须带数据截至，不能谎称没有缓存`() = runTest(dispatcher) {
+        val ts = System.currentTimeMillis() - 6 * 60_000L
+        val r = repo(rooms = "302" to "3021")
+        coEvery { r.latest(ACCOUNT_TYPE_LIGHT, "302") } returns EnergyReadingEntity(
+            accountType = ACCOUNT_TYPE_LIGHT,
+            roomId = "302",
+            ts = ts,
+            kwh = 12.5,
+            updatedAt = ts,
+        )
+        coEvery { r.latest(ACCOUNT_TYPE_AC, "3021") } returns null
+        // 刷新本身抛异常（不是仓库内逐表计处理掉的业务失败），走兜底 onFailure 路径。
+        coEvery { r.refreshAll(any(), any()) } throws IOException("refresh boom")
+        val vm = bootVm(r, ports(loggedIn = true))
+
+        // init 的 autoRefreshIfStale 因缓存超过 5 分钟触发刷新 → 抛异常 → 兜底失败卡。
+        val bootFailure = vm.state.value.failure
+        assertNotNull("刷新异常也要有失败呈现", bootFailure)
+        assertEquals("有缓存时数据截至取缓存读数时间", ts, bootFailure!!.dataAsOf)
+        assertTrue("有缓存时仍显示数据截至行", bootFailure.showDataAsOf)
+
+        // 用户手动刷新再次抛异常：仍带缓存时间。
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(ts, vm.state.value.failure!!.dataAsOf)
+
+        // 回到前台自动刷新失败：仍带缓存时间。
+        vm.onResume()
+        advanceUntilIdle()
+        assertEquals(ts, vm.state.value.failure!!.dataAsOf)
 
         vm.viewModelScope.cancel()
         advanceUntilIdle()

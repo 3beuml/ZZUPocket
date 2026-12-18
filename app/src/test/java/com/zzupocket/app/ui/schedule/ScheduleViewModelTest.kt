@@ -15,6 +15,8 @@ import com.zzupocket.app.domain.AcademicTrack
 import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.GradLesson
 import com.zzupocket.app.domain.Period
+import com.zzupocket.app.domain.PlanKind
+import com.zzupocket.app.domain.PlanSpec
 import com.zzupocket.app.domain.Semester
 import com.zzupocket.app.domain.Session
 import com.zzupocket.app.domain.UiPrefs
@@ -37,6 +39,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.LocalDate
 
 /**
@@ -199,10 +202,11 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         gms: FakeGms = FakeGms(),
         hasCourseData: Boolean = true,
         cachedGmsCount: Int = 0,
+        lastFetchedAt: Long? = null,
     ): Fixture {
         val repo = mockk<ScheduleRepository>(relaxed = true)
         coEvery { repo.semesters() } returns semesters
-        coEvery { repo.lastFetchedAt(any(), any()) } returns System.currentTimeMillis()
+        coEvery { repo.lastFetchedAt(any(), any()) } returns (lastFetchedAt ?: System.currentTimeMillis())
         coEvery { repo.hasCourseData(any()) } returns hasCourseData
         coEvery { repo.periods() } returns listOf(period(1), period(2))
         coEvery { repo.sessionsOfSemester(any()) } returns emptyList()
@@ -461,5 +465,69 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         assertEquals(FailureKind.RELOGIN_REQUIRED, failure!!.kind)
         assertEquals(FailureAction.RELOGIN, failure.action)
         assertEquals("重新登录研究生系统", failure.actionLabel)
+    }
+
+    // ── 5. P1-1：失败卡不能在有缓存时谎称「没有缓存」 ───────────────
+
+    @Test
+    fun `保存补录失败且已有课表缓存时失败卡带数据截至`() = runTest(dispatcher) {
+        val ts = 1_766_000_000_000L
+        val f = buildVm(semesters = listOf(semester(id = 1)), lastFetchedAt = ts)
+        advanceUntilIdle()
+        assertEquals("先有课表缓存时间", ts, f.vm.state.value.dataFetchedAt)
+
+        coEvery { f.repo.planConflicts(any(), any()) } returns emptyList()
+        coEvery { f.repo.savePlan(any()) } throws IOException("save boom")
+        val spec = PlanSpec(
+            semesterId = 1,
+            name = "示例补录",
+            weekday = 1,
+            startUnit = 1,
+            endUnit = 2,
+            weeks = listOf(1, 2),
+            kind = PlanKind.EVENT,
+        )
+        f.vm.savePlan(spec)
+        advanceUntilIdle()
+
+        val failure = f.vm.state.value.failure
+        assertNotNull("保存补录失败要有失败卡", failure)
+        assertEquals("有缓存时兜底失败必须带数据截至", ts, failure!!.dataAsOf)
+        assertTrue("数据页仍显示数据截至行", failure.showDataAsOf)
+        assertEquals(FailureKind.CAMPUS_NETWORK_REQUIRED, failure.kind)
+    }
+
+    @Test
+    fun `删除补录失败且已有课表缓存时失败卡带数据截至`() = runTest(dispatcher) {
+        val ts = 1_766_000_000_000L
+        val f = buildVm(semesters = listOf(semester(id = 1)), lastFetchedAt = ts)
+        advanceUntilIdle()
+        coEvery { f.repo.deletePlan(any(), any()) } throws IOException("delete boom")
+
+        f.vm.deletePlan("PLAN-1")
+        advanceUntilIdle()
+
+        val failure = f.vm.state.value.failure
+        assertNotNull("删除补录失败要有失败卡", failure)
+        assertEquals("有缓存时兜底失败必须带数据截至", ts, failure!!.dataAsOf)
+        assertTrue(failure.showDataAsOf)
+    }
+
+    @Test
+    fun `未登录点刷新且已有课表缓存时失败卡带数据截至`() = runTest(dispatcher) {
+        val ts = 1_766_000_000_000L
+        val f = buildVm(loggedIn = false, semesters = listOf(semester(id = 1)), lastFetchedAt = ts)
+        advanceUntilIdle()
+        assertEquals("未登录也应先渲染本地课表缓存", ts, f.vm.state.value.dataFetchedAt)
+
+        f.vm.refresh()
+        advanceUntilIdle()
+
+        val failure = f.vm.state.value.failure
+        assertNotNull("未登录点刷新要给出失败卡", failure)
+        assertEquals(FailureKind.RELOGIN_REQUIRED, failure!!.kind)
+        assertEquals(FailureAction.RELOGIN, failure.action)
+        assertEquals("已有课表缓存时不能显示「当前没有缓存数据」", ts, failure.dataAsOf)
+        assertTrue("数据页仍显示数据截至行", failure.showDataAsOf)
     }
 }

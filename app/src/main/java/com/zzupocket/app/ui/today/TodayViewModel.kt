@@ -68,6 +68,10 @@ data class UsageTrendBar(
 private const val TREND_DAYS = 7
 private val TREND_DAY_FMT = DateTimeFormatter.ofPattern("d", Locale.getDefault())
 
+/** 当前页面可展示缓存的最新时间：兜底失败卡据此显示「数据截至」，不能谎称没有缓存。 */
+private fun TodayUiState.cachedAt(): Long? =
+    listOfNotNull(light.fetchedAt, ac.fetchedAt).maxOrNull()
+
 /**
  * 今天页。构造参数带默认值，`viewModel()` 照常可用；单测可传假实现。
  *
@@ -95,10 +99,16 @@ class TodayViewModel(
                 // 先从库里读 —— 断网也有东西显示
                 loadFromDb()
             }.onFailure {
-                _state.update { s -> s.copy(loading = false, failure = it.toPageFailure()) }
+                _state.update { s ->
+                    s.copy(loading = false, failure = it.toPageFailure(dataAsOf = s.cachedAt()))
+                }
             }
             runCatching { autoRefreshIfStale() }
-                .onFailure { _state.update { s -> s.copy(loading = false, failure = it.toPageFailure()) } }
+                .onFailure { e ->
+                    _state.update { s ->
+                        s.copy(loading = false, failure = e.toPageFailure(dataAsOf = s.cachedAt()))
+                    }
+                }
         }
     }
 
@@ -172,7 +182,13 @@ class TodayViewModel(
     fun refresh() {
         viewModelScope.launch {
             runCatching { doRefresh() }.onFailure {
-                _state.update { s -> s.copy(loading = false, stale = true, failure = it.toPageFailure()) }
+                _state.update { s ->
+                    s.copy(
+                        loading = false,
+                        stale = true,
+                        failure = it.toPageFailure(dataAsOf = s.cachedAt()),
+                    )
+                }
             }
         }
     }
@@ -182,7 +198,9 @@ class TodayViewModel(
         viewModelScope.launch {
             _state.update { it.copy(loggedIn = ports.isLoggedIn()) }
             runCatching { autoRefreshIfStale() }.onFailure {
-                _state.update { s -> s.copy(loading = false, failure = it.toPageFailure()) }
+                _state.update { s ->
+                    s.copy(loading = false, failure = it.toPageFailure(dataAsOf = s.cachedAt()))
+                }
             }
         }
     }
@@ -227,7 +245,13 @@ class TodayViewModel(
             // 新读数落库了，趋势跟着重算
             loadTrend(lightRoom, acRoom)
         }.onFailure {
-            _state.update { s -> s.copy(loading = false, stale = true, failure = it.toPageFailure()) }
+            _state.update { s ->
+                s.copy(
+                    loading = false,
+                    stale = true,
+                    failure = it.toPageFailure(dataAsOf = s.cachedAt()),
+                )
+            }
         }
     }
 
