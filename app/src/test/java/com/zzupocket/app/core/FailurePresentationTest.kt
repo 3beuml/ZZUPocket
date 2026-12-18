@@ -75,6 +75,10 @@ class FailurePresentationTest {
         assertTrue("下一步要说清浏览器完成后回来刷新", p.whatToDo.contains("浏览器"))
         assertTrue("下一步要说明打开的是统一身份验证页面", p.whatToDo.contains("统一身份验证"))
         assertFalse("不能再让用户去打开会 404 的教务根地址", p.whatToDo.contains("打开教务系统"))
+        assertTrue(
+            "门户打不开时要给 App 内认证网页的兜底路径",
+            p.whatToDo.contains("网关认证") && p.whatToDo.contains("在 app 内打开认证网页"),
+        )
     }
 
     @Test
@@ -166,6 +170,7 @@ class FailurePresentationTest {
         assertTrue(noCreds.actionLabel.contains("重新登录"))
         assertTrue(noCreds.whatToDo.contains("登录"))
         assertTrue("仍要告诉用户浏览器认证也可用", noCreds.whatToDo.contains("浏览器"))
+        assertTrue("没存过凭据时同样给 App 内认证网页兜底", noCreds.whatToDo.contains("在 app 内打开认证网页"))
         assertNotEquals(withCreds.reason, noCreds.reason)
     }
 

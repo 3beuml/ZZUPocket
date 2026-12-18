@@ -56,6 +56,9 @@ internal fun reLoginPresentation(e: AppError.ReLoginRequired, dataAsOf: Long?): 
 internal fun gatewayPresentation(e: AppError.ZeroTrustAuthRequired, dataAsOf: Long?): FailurePresentation {
     val why = "学校在教务系统前加了一层统一身份验证网关，按设备记录信任状态。信任过期后所有教务请求都会被拦到认证门户；" +
         "手机流量或换网络后都可能触发。"
+    // 真机实测：网关门户 nox 在移动数据下可能超时/打不开（“时通时断”）。浏览器打不开时，
+    // 给用户一条 App 内兜底路径（同一门户地址，WebView 内打开），避免点了按钮卡在错误页。
+    val fallback = "若浏览器打不开认证页，可到「更多 → 网关认证 → 在 app 内打开认证网页」再试一次。"
     // 没存过自动认证凭据（升级后还没重新登录过）：先引导在 App 里重新登录一次，
     // App 记住凭据后下次网关过期会自动续期；浏览器认证仍可用，但不是首选。
     if (e.needsAppLogin) {
@@ -67,7 +70,7 @@ internal fun gatewayPresentation(e: AppError.ZeroTrustAuthRequired, dataAsOf: Lo
             actionLabel = "重新登录（记住密码后可自动认证）",
             why = "$why App 只有在保存过登录凭据时才能自动续期，新版会在登录时记住凭据。",
             whatToDo = "点上方按钮，用学号和密码登录一次（必要时完成短信验证），App 会保存凭据；" +
-                "登录完成后回到本页点重试。也可以暂时用浏览器打开学校统一身份验证页面完成认证。",
+                "登录完成后回到本页点重试。也可以暂时用浏览器打开学校统一身份验证页面完成认证。" + fallback,
             dataAsOf = dataAsOf,
             detail = e.message.takeIf { !it.isNullOrBlank() },
         )
@@ -80,7 +83,8 @@ internal fun gatewayPresentation(e: AppError.ZeroTrustAuthRequired, dataAsOf: Lo
         action = FailureAction.OPEN_GATEWAY_AUTH,
         actionLabel = "用浏览器完成校园网认证",
         why = why,
-        whatToDo = "点上方按钮，系统浏览器会打开学校统一身份验证页面；按页面提示完成认证后，回到 App 点刷新或重新进入本页。",
+        whatToDo = "点上方按钮，系统浏览器会打开学校统一身份验证页面；按页面提示完成认证后，回到 App 点刷新或重新进入本页。" +
+            fallback,
         dataAsOf = dataAsOf,
         detail = e.message.takeIf { !it.isNullOrBlank() },
     )
