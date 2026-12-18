@@ -75,13 +75,12 @@ class WidgetRefreshGate(
                 null
             }
         } ?: return
-        try {
-            onFlush()
-            batch.forEach { it.complete(Unit) }
-        } catch (t: Throwable) {
-            // 不 rethrow：计时器跑在进程级作用域上，抛出会变成未捕获异常；交给本轮的等待者处理。
-            batch.forEach { it.completeExceptionally(t) }
-        }
+        // 用 runCatching 而不是 catch (Throwable)：不 rethrow（计时器跑在进程级作用域上，
+        // 抛出会变成未捕获异常），只把失败交给本轮的等待者处理。行为与原 catch 等价。
+        runCatching { onFlush() }.fold(
+            onSuccess = { batch.forEach { it.complete(Unit) } },
+            onFailure = { t -> batch.forEach { it.completeExceptionally(t) } },
+        )
     }
 }
 
