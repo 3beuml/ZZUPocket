@@ -90,7 +90,7 @@ internal fun gatewayPresentation(e: AppError.ZeroTrustAuthRequired, dataAsOf: Lo
             actionLabel = "重新登录（记住密码后可自动认证）",
             why = "$why App 只有在保存过登录凭据时才能自动续期，新版会在登录时记住凭据。",
             whatToDo = "点上方按钮，用学号和密码登录一次（必要时完成短信验证），App 会保存凭据；" +
-                "登录完成后回到本页点重试。也可以暂时用浏览器打开学校统一身份验证页面完成认证。" + fallback,
+                "登录完成后回到本页点重试。",
             dataAsOf = dataAsOf,
             detail = e.message.takeIf { !it.isNullOrBlank() },
         )
@@ -125,20 +125,31 @@ internal fun serverPresentation(e: AppError.Server, dataAsOf: Long?): FailurePre
             dataAsOf = dataAsOf,
             detail = e.message?.takeIf { it.isNotBlank() },
         )
-        code in 400..499 -> FailurePresentation(
-            kind = FailureKind.SERVER_ERROR,
-            title = "学校服务拒绝了这次请求（HTTP $code）",
-            reason = e.message.orEmpty().ifBlank { "学校服务没有接受这次请求。" },
-            action = FailureAction.RETRY,
-            actionLabel = "重试",
-            why = "请求到了学校服务，但对方按规则拒绝了；可能是账号权限与当前系统不匹配，或接口有调整。",
-            whatToDo = if (e.message.orEmpty().contains("没有课表权限")) {
-                "按上面说明的路径处理（例如研究生改去研究生系统登录）；重新登录本科教务通常没用。"
-            } else {
-                "先点重试；如果反复出现，可能是账号权限或学校接口有调整，请到「更多 → 诊断」导出日志反馈。"
-            },
-            dataAsOf = dataAsOf,
-        )
+        code in 400..499 -> {
+            val raw = e.message.orEmpty().trim()
+            // 4xx 的原始 message 常带内部路径/技术句式（如「HTTP 400，路径 /server/auth/getToken」）。
+            // 给用户的一句话原因必须是人话；原始信息只放展开区的「技术细节」。
+            // 例外：「没有课表权限」那条本身就是给用户的处置指引，保留原文。
+            val technical = raw.isEmpty() || (
+                !raw.contains("没有课表权限") &&
+                    (raw.contains("HTTP") || raw.contains("路径") || raw.contains("响应") || raw.contains("/server/"))
+                )
+            FailurePresentation(
+                kind = FailureKind.SERVER_ERROR,
+                title = "学校服务拒绝了这次请求（HTTP $code）",
+                reason = if (technical) "学校服务没有接受这次请求（可能是账号权限或接口调整）。" else raw,
+                action = FailureAction.RETRY,
+                actionLabel = "重试",
+                why = "请求到了学校服务，但对方按规则拒绝了；可能是账号权限与当前系统不匹配，或接口有调整。",
+                whatToDo = if (raw.contains("没有课表权限")) {
+                    "按上面说明的路径处理（例如研究生改去研究生系统登录）；重新登录本科教务通常没用。"
+                } else {
+                    "先点重试；如果反复出现，可能是账号权限或学校接口有调整，请到「更多 → 诊断」导出日志反馈。"
+                },
+                dataAsOf = dataAsOf,
+                detail = raw.takeIf { it.isNotBlank() },
+            )
+        }
         else -> FailurePresentation(
             kind = FailureKind.SERVER_ERROR,
             title = "学校服务返回了错误（代码 $code）",

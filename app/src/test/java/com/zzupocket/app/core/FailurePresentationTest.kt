@@ -204,8 +204,10 @@ class FailurePresentationTest {
         assertEquals(FailureAction.RELOGIN, noCreds.action)
         assertTrue(noCreds.actionLabel.contains("重新登录"))
         assertTrue(noCreds.whatToDo.contains("登录"))
-        assertTrue("仍要告诉用户浏览器认证也可用", noCreds.whatToDo.contains("浏览器"))
-        assertTrue("没存过凭据时同样给 App 内认证网页兜底", noCreds.whatToDo.contains("在 app 内打开认证网页"))
+        assertFalse(
+            "该分支只有「重新登录」按钮，文案不能引导用户去找不存在的浏览器入口",
+            noCreds.whatToDo.contains("浏览器") || noCreds.whatToDo.contains("在 app 内打开认证网页"),
+        )
         assertNotEquals(withCreds.reason, noCreds.reason)
     }
 
@@ -217,6 +219,18 @@ class FailurePresentationTest {
         assertEquals("学校服务拒绝了这次请求（HTTP 403）", p.title)
         assertEquals(msg, p.reason)
         assertTrue("权限类拒绝要说明重登教务通常没用", p.whatToDo.contains("重新登录本科教务通常没用"))
+    }
+
+    @Test
+    fun `4xx 的技术性原始信息不直接当一句话原因，只放技术细节`() {
+        val raw = "一卡通换取令牌失败（HTTP 400，路径 /server/auth/getToken）"
+        val p = AppError.Server(400, raw).toFailurePresentation(dataAsOf = cachedAt)
+        assertEquals(FailureKind.SERVER_ERROR, p.kind)
+        assertEquals("学校服务拒绝了这次请求（HTTP 400）", p.title)
+        assertFalse("原因不能带内部路径/技术句式", p.reason.contains("路径") || p.reason.contains("/server/"))
+        assertTrue("原因要是人话", p.reason.contains("账号权限或接口调整"))
+        assertEquals("原始信息保留在技术细节供反馈", raw, p.detail)
+        assertEquals(FailureAction.RETRY, p.action)
     }
 
     @Test
