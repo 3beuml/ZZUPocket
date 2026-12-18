@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.zzupocket.app.domain.ROOM_PAGE_SIZE
 import com.zzupocket.app.domain.RoomSnapshotSummary
@@ -141,14 +144,61 @@ class RoomViewModel(
     /** 一次动作里最多自动续几页（防止"筛出来的太少"时无限拉） */
     private var autoFills = 0
 
+    // ── 请求代次 / 取消（防竞态：旧请求的结果或失败不能覆盖/清空新画面）──────────
+    //
+    // 代次规则（谁 +1、谁不 +1）：
+    //  - 会改变屏幕查询目标的用户操作各自**开启新一代**并取消上一轮页面任务：
+    //    setDate/shiftDate（换日期）、setCampus（换校区）、setBuildings（换楼栋筛选）、
+    //    refresh（显式重拉当前日期/校区）；bootstrap 的缓存/抓取固定在初始代次 0。
+    //  - loadMore 属于**当前代次**：不 +1、不取消任何请求，只捕获当前代次；期间用户换
+    //    日期/校区/楼栋或刷新时由对方 +1 并取消它，它的过期结果/失败直接丢弃。
+    //  - 节次筛选（toggleUnit/selectAllUnits/clearUnits/applyUnits）**不 +1、不取消请求**：
+    //    它只在本地 allRooms 上重算分组，不改变查询条件；fetch/快照写回时用"当前"的
+    //    selectedUnits 重建分组，避免请求期间点节次后画面与选中态不一致。
+    //  - saveDay（手动保存）、openFilter 的本地快照清单、prefetch（RoomPrefetch，app 级）
+    //    是独立副作用，不参与代次、也不会被切换操作取消；它们只写各自的 state 字段。
+    //  - 任何协程在**写 allRooms/allRawRows/_state 或走降级分支之前**都要校验自己的代次
+    //    仍是当前代次（isCurrent）；过期就静默丢弃，既不改数据也不动 loading/notice/failure。
+    //  - 取消旧 job 只是尽快停掉旧请求（省流量/省时）；**正确性不依赖取消生效**——仓库
+    //    若不配合取消仍把旧结果送回来，代次校验也会把它挡掉。
+    //  - loading/loadingMore 只由"当前代次"的流程收尾；开启新一代时立即重置 loadingMore，
+    //    新流程负责把 loading 置回 false（成功/降级/无快照提示都有出口），旧流程不能碰。
+    private var requestGeneration = 0L
+
+    /** 当前页面请求任务（setDate/setCampus/setBuildings/refresh/loadMore）；bootstrap 不在此列 */
+    private var requestJob: Job? = null
+
+    /** 用户明确选过校区（setCampus）后，bootstrap 迟到的字典结果不能把 campusId/buildings 改回默认校区 */
+    private var userPickedCampusId: Long? = null
+
+    /** 节次表/学期边界已从本地读出（bootstrap 最开始做）；切换操作等它，避免用空节次表算格子 */
+    private val periodsReady = CompletableDeferred<Unit>()
+
+    /** bootstrap 的字典加载已有结论（成功/失败都会 complete）；切换操作等它后再联网，避免"校区字典未加载"误报 */
+    private val dictionarySettled = CompletableDeferred<Unit>()
+
     init {
         viewModelScope.launch { bootstrap() }
     }
 
+    /** 开启新一轮查询：**先**代次 +1，再取消上一轮页面任务（顺序不能反：取消可能同步触发旧协程收尾） */
+    private fun beginRequest(): Long {
+        requestGeneration += 1
+        val gen = requestGeneration
+        requestJob?.cancel()
+        return gen
+    }
+
+    /** 自己的代次是否仍是当前代次（主线程读写；所有状态写回前都要过这一关） */
+    private fun isCurrent(gen: Long): Boolean = gen == requestGeneration
+
     private suspend fun bootstrap() {
-        _state.update { it.copy(loading = true, error = null, failure = null, failureSubtle = false) }
-        AppLog.i(TAG, "bootstrap：进页")
+        // bootstrap 的初始代次固定为 0（构造时无用户请求）；用户切换操作 >= 1。
+        // 所以 bootstrap 在字典加载期间被切日期/校区顶掉后，它后面的缓存/抓取/降级一律过期。
+        val gen = 0L
         try {
+            _state.update { it.copy(loading = true, error = null, failure = null, failureSubtle = false) }
+            AppLog.i(TAG, "bootstrap：进页")
             val periods = scheduleRepo.periods()
             val semester = scheduleRepo.currentSemester()
             val range = if (semester?.startDate != null && semester.endDate != null) {
@@ -159,66 +209,93 @@ class RoomViewModel(
             _state.update {
                 it.copy(periods = periods, semesterRange = range)
             }
+            // 节次表就绪：切日期/楼栋/校区的请求等它再渲染缓存，避免用空节次表算占用格子
+            periodsReady.complete(Unit)
             // ① 先用本地快照渲染（教务挂了/断网也能看今天早上抓到的状态）。
             // ⚠️ 快照渲染必须放在任何网络调用之前：断网时 campuses() 会抛，
             // 走不到快照渲染的话明明有数据也整页红条（2026-11-05 用户蜂窝实测，#15 复发）。
-            val shownFromCache = renderCachedSnapshot()
-            runCatching { refreshLocalSnapshots() } // 筛选面板"本地保存"区的数据源
+            // 只有仍是初始代次才渲染：用户已切走日期/校区的话，由用户自己的请求缓存先行。
+            val shownFromCache = if (isCurrent(gen)) renderCachedSnapshot(gen) else false
+            runCatchingCancellable { refreshLocalSnapshots() } // 筛选面板"本地保存"区的数据源
             AppLog.i(
                 TAG,
                 "bootstrap：快照渲染 shown=$shownFromCache rows=${_state.value.loadedRooms} " +
                     "fetchedAt=${_state.value.lastFetchedAt} campusId=${_state.value.campusId}",
             )
             // ② 校区/楼栋字典失败不再炸整页：有快照就停在快照 + 灰字，没快照才红条
-            val dictResult = runCatching {
+            val dictResult = runCatchingCancellable {
                 val campuses = repo.campuses()
                 val campus = campuses.firstOrNull { it.nameZh.contains("主校区") } ?: campuses.firstOrNull()
                 if (campus != null) {
-                    val buildings = orderedBuildings(repo.buildings(campus.id))
+                    val buildings = RoomViewModelSupport.orderedBuildings(repo.buildings(campus.id))
                     _state.update {
-                        it.copy(
-                            campuses = campuses,
-                            campusId = campus.id,
-                            buildings = buildings,
-                            // 字典回来了：汇总行别再用快照里的校区名
-                            snapshotCampusName = null,
+                        RoomViewModelSupport.applyBootstrapDictionary(
+                            it, campuses, campus, buildings, userPickedCampusId,
                         )
                     }
                 }
                 campus != null
             }
+            // 字典已有结论（成功/失败都放行）：等它的切换请求继续走各自的联网/降级文案
+            dictionarySettled.complete(Unit)
             if (!dictResult.getOrDefault(false)) {
                 AppLog.w(TAG, "bootstrap：字典加载失败", dictResult.exceptionOrNull())
                 // 字典彻底拿不到（网络 + 盘里都没有）：从快照行反推楼栋列表，
                 // 保住筛选弹窗可用——断网也该能按楼栋看快照（2026-11-12 用户实测：
                 // 字典失败后弹窗 0 栋、刷新卡死，一整天只能瞪着快照）。
-                deriveBuildingsFromSnapshot()
+                // 用户已经切走（代次变了）就别再写降级/楼栋：新请求会自己处理。
+                if (!isCurrent(gen)) return
+                deriveBuildingsFromSnapshot(gen)
                 degradeToCache(
                     dictResult.exceptionOrNull() ?: IllegalStateException("校区字典不可用"),
+                    gen,
                 )
                 return
             }
             AppLog.i(TAG, "bootstrap：字典 OK buildings=${_state.value.buildings.size}")
-            // ③ 距上次成功抓取不足 30 分钟就不联网了（空教室是分钟级数据，但也不该每秒重拉）
-            if (shownFromCache && !com.zzupocket.app.core.SyncPolicy.shouldRefresh(
-                    now = System.currentTimeMillis(),
-                    lastFetchedAt = _state.value.lastFetchedAt,
-                    ttlMs = ROOM_TTL_MS,
-                )
-            ) {
-                AppLog.i(TAG, "bootstrap：快照够新（${_state.value.lastFetchedAt}），跳过联网")
-                _state.update { it.copy(loading = false) }
-                startPrefetchIfOnline()
+            // 字典加载期间用户已切日期/校区/楼栋或刷新：新请求会接管（代次已是别人的），
+            // bootstrap 不再抢着抓取/写降级；预取仍按当前画面（今天/校区/楼栋）判断是否启动。
+            if (!isCurrent(gen)) {
+                startPrefetchIfOnline(_state.value)
                 return
             }
-            AppLog.i(TAG, "bootstrap：开始联网抓取")
-            fetch(reset = true)
-            AppLog.i(TAG, "bootstrap：抓取完成 rooms=${_state.value.loadedRooms}")
-            startPrefetchIfOnline()
+            fetchOnBootstrap(shownFromCache)
+        } catch (e: CancellationException) {
+            // 取消不是「bootstrap 异常」：不能降级成失败卡 / 写状态，原样上抛让协程收尾
+            throw e
         } catch (e: Throwable) {
             AppLog.w(TAG, "bootstrap：异常降级", e)
-            degradeToCache(e)
+            // 初始代次已被用户切走：旧失败不能写进新画面
+            if (isCurrent(gen)) degradeToCache(e, gen)
+        } finally {
+            // 任何出口（含异常/取消）都放行等待者，避免切换请求永远卡在等初始化
+            periodsReady.complete(Unit)
+            dictionarySettled.complete(Unit)
         }
+    }
+
+    /**
+     * bootstrap 字典就绪后的收尾（只在初始代次仍有效时调用）：快照够新就跳过联网，
+     * 否则从第一页抓取；结束时按当前画面启动预取。
+     * 抽出来让 [bootstrap] 的控制流保持简单（复杂度阈值），也固定"只有初始代次才走到这里"。
+     */
+    private suspend fun fetchOnBootstrap(shownFromCache: Boolean) {
+        // ③ 距上次成功抓取不足 30 分钟就不联网了（空教室是分钟级数据，但也不该每秒重拉）
+        if (shownFromCache && !com.zzupocket.app.core.SyncPolicy.shouldRefresh(
+                now = System.currentTimeMillis(),
+                lastFetchedAt = _state.value.lastFetchedAt,
+                ttlMs = ROOM_TTL_MS,
+            )
+        ) {
+            AppLog.i(TAG, "bootstrap：快照够新（${_state.value.lastFetchedAt}），跳过联网")
+            _state.update { it.copy(loading = false) }
+            startPrefetchIfOnline(_state.value)
+            return
+        }
+        AppLog.i(TAG, "bootstrap：开始联网抓取")
+        fetch(reset = true)
+        AppLog.i(TAG, "bootstrap：抓取完成 rooms=${_state.value.loadedRooms}")
+        startPrefetchIfOnline(_state.value)
     }
 
     /**
@@ -235,9 +312,10 @@ class RoomViewModel(
      *
      * 返回 false = 新状态确实没有可用快照（调用方再走 [degradeToCache]）。
      */
-    private suspend fun renderSnapshotForCurrentState(): Boolean {
+    private suspend fun renderSnapshotForCurrentState(gen: Long): Boolean {
+        if (!isCurrent(gen)) return false
         val s = _state.value
-        val snap = runCatching {
+        val snap = runCatchingCancellable {
             // 先精确匹配当前校区；campusId 未知（boot 未完成）才退「该日期最近抓取的任意校区」
             // ——切校区离线时 campusId 已知，退到别的校区的快照会张冠李戴
             s.campusId?.let {
@@ -245,17 +323,18 @@ class RoomViewModel(
             } ?: scheduleRepo.cachedRoomSnapshotAnyCampus(s.date.toString())
         }.getOrNull() ?: return false
         if (snap.rows.isEmpty()) return false
-        val units = s.periods.map { it.startTime to it.endTime }
-        val rows = snap.rows.map { r ->
-            RoomRow(
-                id = r.roomId,
-                code = r.code,
-                buildingId = r.buildingId,
-                buildingName = r.buildingName,
-                campusName = r.campusName,
-                occupied = RoomOccupancyGrid.grid(r.occupations, units),
-            )
+        // 读盘期间用户可能又切了日期/校区/楼栋（代次已 +1）：这张旧快照不能写回屏幕
+        if (!isCurrent(gen)) return false
+        // campusId 初始未知才按任意校区读盘；读盘期间 bootstrap 字典可能已回来并确定了校区。
+        // 若快照属于别的校区，不能把它当成当前校区数据（宁可走联网/降级，别张冠李戴）。
+        if (s.campusId == null) {
+            val knownCampusId = _state.value.campusId
+            if (knownCampusId != null && snap.campusId != null && knownCampusId != snap.campusId) {
+                return false
+            }
         }
+        val units = s.periods.map { it.startTime to it.endTime }
+        val rows = RoomViewModelSupport.snapshotRows(snap.rows, units)
         // 楼栋筛选是服务端做的（快照按抓取时的筛选落盘）——离线在本地补一道
         val filtered = if (s.selectedBuildings.isEmpty()) {
             rows
@@ -263,8 +342,11 @@ class RoomViewModel(
             rows.filter { it.buildingId in s.selectedBuildings }
         }
         if (filtered.isEmpty()) return false
+        // 节次筛选不换代次（见字段区注释）：用"当前"选中节次/楼栋顺序重建分组，
+        // 避免读盘期间用户点了节次后，分组还是按旧选中态算的
+        val current = _state.value
+        val groups = rebuildGroupsOf(filtered, current.buildings.map { it.id }, current.selectedUnits, current.periods)
         allRooms = filtered
-        val groups = rebuildGroups(filtered, s.buildings.map { it.id }, s.selectedUnits)
         _state.update {
             it.copy(
                 loading = false,
@@ -289,18 +371,17 @@ class RoomViewModel(
      * 让筛选弹窗在断网时也有东西可选、离线筛选有 ids 可用。
      * 只在 buildings 为空时生效；字典恢复后会被正常字典覆盖。
      */
-    private fun deriveBuildingsFromSnapshot() {
+    private fun deriveBuildingsFromSnapshot(gen: Long) {
+        if (!isCurrent(gen)) return
         val s = _state.value
         if (s.buildings.isNotEmpty() || allRooms.isEmpty()) return
-        val derived = allRooms
-            .filter { it.buildingName.isNotBlank() }
-            .distinctBy { it.buildingId }
-            .map { Building(id = it.buildingId, nameZh = it.buildingName) }
+        val derived = RoomViewModelSupport.snapshotBuildings(allRooms)
         if (derived.isEmpty()) return
         _state.update { it.copy(buildings = derived) }
     }
 
-    private suspend fun degradeToCache(e: Throwable) {
+    private suspend fun degradeToCache(e: Throwable, gen: Long) {
+        if (!isCurrent(gen)) return
         AppLog.w(TAG, "空教室降级：快照兜底 rows=${allRooms.size} auth=${e is com.zzupocket.app.core.AppError.ReLoginRequired}", e)
         val failure = e.toFailurePresentation(
             dataAsOf = _state.value.lastFetchedAt,
@@ -309,11 +390,14 @@ class RoomViewModel(
         if (allRooms.isNotEmpty()) {
             // 鉴权失效必须亮出来（红条）：温和的灰字会把它吞掉——用户不知道要重新登录，
             // 只会觉得"点了刷新没反应"（2026-11-12 用户实测）。其余失败有快照时只给灰底说明。
+            if (!isCurrent(gen)) return
             _state.update { roomCacheDegraded(it, authMessageOf(e), failure, e is AppError.ZeroTrustAuthRequired) }
         } else {
             // 断网/被拦且**当前日期没有本地数据**：把"本地已有的快照日期"就地列出——
             // 直接回答"存没存、存了哪几天"（2026-11-15 用户反馈的黑盒问题）。
-            val localDays = runCatching { localSnapshotDays(scheduleRepo) }.getOrNull().orEmpty()
+            val localDays = runCatchingCancellable { localSnapshotDays(scheduleRepo) }.getOrNull().orEmpty()
+            // 查本地快照日期是挂起点：期间用户可能已切走，旧失败不能写进新画面
+            if (!isCurrent(gen)) return
             _state.update { noCacheRoomDegraded(it, e, failure, localDays) }
         }
     }
@@ -327,25 +411,21 @@ class RoomViewModel(
      * 快照里存的是**原始占用时间段**，所以这里用当前节次表重新算格子 ——
      * 作息变了也不会错位。不依赖校区字典（断网时字典拿不到，快照自带 campusId）。
      */
-    private suspend fun renderCachedSnapshot(): Boolean {
+    private suspend fun renderCachedSnapshot(gen: Long): Boolean {
+        if (!isCurrent(gen)) return false
         val s = _state.value
-        val snap = runCatching {
+        val snap = runCatchingCancellable {
             scheduleRepo.cachedRoomSnapshotAnyCampus(s.date.toString())
         }.getOrNull() ?: return false
         if (snap.rows.isEmpty()) return false
+        // 读盘期间用户可能已切走（代次变化）：旧快照不能覆盖新画面
+        if (!isCurrent(gen)) return false
         val units = s.periods.map { it.startTime to it.endTime }
-        val rows = snap.rows.map { r ->
-            RoomRow(
-                id = r.roomId,
-                code = r.code,
-                buildingId = r.buildingId,
-                buildingName = r.buildingName,
-                campusName = r.campusName,
-                occupied = RoomOccupancyGrid.grid(r.occupations, units),
-            )
-        }
+        val rows = RoomViewModelSupport.snapshotRows(snap.rows, units)
+        // 节次筛选不换代次：用"当前"选中节次/楼栋顺序重建分组
+        val current = _state.value
+        val groups = rebuildGroupsOf(rows, current.buildings.map { it.id }, current.selectedUnits, current.periods)
         allRooms = rows
-        val groups = rebuildGroups(rows, s.buildings.map { it.id }, s.selectedUnits)
         val snapCampusId = snap.campusId
         val snapCampusName = rows.firstOrNull()?.campusName.orEmpty()
         _state.update {
@@ -356,8 +436,8 @@ class RoomViewModel(
                 failureSubtle = false,
                 // 快照自带 campusId：字典没起来时用它顶上（校区名同取快照），
                 // 这样后续 refresh 的 fetch 有 campusId 可用，不会卡死
-                campusId = s.campusId ?: snapCampusId,
-                campuses = s.campuses.ifEmpty {
+                campusId = it.campusId ?: snapCampusId,
+                campuses = it.campuses.ifEmpty {
                     listOfNotNull(
                         snapCampusId?.let { id ->
                             Campus(id = id, nameZh = snapCampusName)
@@ -376,17 +456,16 @@ class RoomViewModel(
         return true
     }
 
-    private fun orderedBuildings(
-        list: List<Building>,
-    ): List<Building> = RoomBuildingOrder.sorted(list) { it.nameZh.ifBlank { it.code } }
-
     /** 拉教室（[reset] = 从第一页开始） */
     private suspend fun fetch(reset: Boolean) {
+        // fetch 只在"当前代次"的调用链里执行：调用方在进入前刚校验过代次（中间没有挂起点），
+        // 这里捕获当前代次，之后每个写入/降级点都比对它。签名保持不变（detekt baseline 按签名冻结）。
+        val gen = requestGeneration
         val s = _state.value
         AppLog.i(
             TAG,
             "fetch：reset=$reset date=${s.date} campusId=${s.campusId} " +
-                "buildings=${s.buildings.size} selected=${s.selectedBuildings.size} page=${s.page}",
+                "buildings=${s.buildings.size} selected=${s.selectedBuildings.size} page=${s.page} gen=$gen",
         )
         // ⚠️ campusId 没就绪必须**抛错**而不是静默 return：静默返回会让调用方
         // （refresh 的 loading=true）永远等不到 loading=false——之后 refresh 的
@@ -399,8 +478,9 @@ class RoomViewModel(
             s.buildings.map { it.id }.filter { it in s.selectedBuildings }
         }
         if (ids.isEmpty()) {
+            if (!isCurrent(gen)) return
             allRooms = emptyList()
-            _state.update { it.copy(loading = false, groups = emptyList(), loadedRooms = 0) }
+            _state.update { it.copy(loading = false, loadingMore = false, groups = emptyList(), loadedRooms = 0) }
             return
         }
         if (reset) {
@@ -422,6 +502,12 @@ class RoomViewModel(
             pageSize = pageSize,
         )
         AppLog.i(TAG, "fetch：拿到 ${result.data.size} 间（page=$page/${result.page?.totalPages}）")
+        // 请求期间用户切了日期/校区/楼栋或刷新（代次已 +1）：旧结果直接丢弃，
+        // 绝不写 allRooms/allRawRows，也不动新请求的 loading/notice/failure。
+        if (!isCurrent(gen)) {
+            AppLog.i(TAG, "fetch：丢弃过期结果（gen=$gen 当前=$requestGeneration）")
+            return
+        }
         val units = s.periods.map { it.startTime to it.endTime }
         val buildingNames = s.buildings.associate { it.id to it.nameZh }
         val newRows = result.data.filterNot { it.virtual }.map { room ->
@@ -442,10 +528,10 @@ class RoomViewModel(
                 rawCode = room.code,
             )
         }
-        allRooms = if (reset) newRows else (allRooms + newRows).distinctBy { it.id }
+        val nextRooms = if (reset) newRows else (allRooms + newRows).distinctBy { it.id }
         // 原始行同步累积（与 allRooms 同口径：剔除虚拟教室）——翻到最后一页时一次性落库
         val pageRawRows = roomRowsToCacheRows(result, s.buildings)
-        allRawRows = if (reset) pageRawRows else (allRawRows + pageRawRows).distinctBy { it.roomId }
+        val nextRawRows = if (reset) pageRawRows else (allRawRows + pageRawRows).distinctBy { it.roomId }
         val totalPages = result.page?.totalPages ?: 1
         val currentPage = result.page?.currentPage ?: page
         // ⚠️ **完整才落库**：旧实现在这里逐页落库——reset（第一页，30 间）就会把
@@ -454,16 +540,28 @@ class RoomViewModel(
         // "无筛选且真的翻到最后一页"才一次性落库；预取/手动保存走 RoomPrefetch
         // 的分批管线。筛选态永不落库（快照语义 = 该日期+校区的全量占用）。
         if (shouldSaveSnapshotOnBrowse(s.selectedBuildings.isEmpty(), currentPage, totalPages)) {
-            runCatching {
+            // 落库是挂起点：写库用本次结果自己的 nextRawRows（不依赖可能已被新代次改写的字段）；
+            // 落库期间用户可能又切走——写完后再校验一次代次，过期就不把结果写回屏幕。
+            runCatchingCancellable {
                 scheduleRepo.saveRoomSnapshot(
                     date = s.date.toString(),
                     campusId = campusId,
-                    rows = allRawRows,
+                    rows = nextRawRows,
                 )
             }
+            if (!isCurrent(gen)) {
+                AppLog.i(TAG, "fetch：落库后已过期（gen=$gen 当前=$requestGeneration），不写回屏幕")
+                return
+            }
         }
+        // 以下到 _state.update 之间没有挂起点（主线程）：写字段与更新 state 是原子的
+        allRooms = nextRooms
+        allRawRows = nextRawRows
         val order = s.buildings.map { it.id }
-        val groups = rebuildGroups(allRooms, order, s.selectedUnits)
+        // 节次筛选不换代次（见 applyUnits 注释）：用"当前"选中节次重建分组，
+        // 请求期间用户点了节次 chips 也能得到与选中态一致的分组
+        val current = _state.value
+        val groups = rebuildGroupsOf(nextRooms, order, current.selectedUnits, current.periods)
         _state.update {
             it.copy(
                 loading = false,
@@ -473,7 +571,7 @@ class RoomViewModel(
                 failureSubtle = false,
                 page = currentPage,
                 totalPages = totalPages,
-                loadedRooms = allRooms.size,
+                loadedRooms = nextRooms.size,
                 lastFetchedAt = System.currentTimeMillis(),
                 hiddenVirtual = it.hiddenVirtual + result.data.count { room -> room.virtual },
                 groups = groups,
@@ -487,23 +585,11 @@ class RoomViewModel(
         // 筛出来的太少就自动续页（最多 5 页），省得手动划
         val visible = groups.sumOf { it.second.size }
         if (visible < MIN_VISIBLE && currentPage < totalPages && autoFills < 5) {
+            if (!isCurrent(gen)) return
             autoFills++
             _state.update { it.copy(loadingMore = true) }
             fetch(reset = false)
         }
-    }
-
-    /**
-     * 一次进页只触发一轮预取（app 级跑完，管线见 [RoomPrefetch]）：
-     * 只有浏览"今天"才预取（切到别的日期不触发）；手动保存走 [saveDay]。
-     */
-    private fun startPrefetchIfOnline() {
-        if (RoomPrefetch.isRunning) return
-        val s = _state.value
-        if (s.date != LocalDate.now()) return
-        val campusId = s.campusId ?: return
-        if (s.buildings.isEmpty()) return
-        RoomPrefetch.start(campusId, s.buildings)
     }
 
     /** 手动保存某一天（筛选面板"本地保存"区）：与自动预取共用同一条分批管线 */
@@ -512,7 +598,9 @@ class RoomViewModel(
         viewModelScope.launch {
             _state.update { it.copy(savingDay = date, saveResult = null) }
             val s = _state.value
-            val result = runCatching {
+            // 手动保存是独立副作用（不参与请求代次，也不被切换日期/校区取消）：
+            // 只写 savingDay/saveResult/localSnapshots，不碰画面数据；仅 VM 销毁取消时按取消上抛。
+            val result = runCatchingCancellable {
                 val campusId = s.campusId ?: error("校区字典未就绪，无法保存")
                 if (s.buildings.isEmpty()) error("楼栋字典未就绪，无法保存")
                 RoomPrefetch.fetchAndSaveDay(campusId, s.buildings, date)
@@ -538,73 +626,65 @@ class RoomViewModel(
         }
     }
 
-    private fun rebuildGroups(
-        rooms: List<RoomRow>,
-        buildingOrder: List<Long>,
-        selectedUnits: Set<Int>,
-    ): List<Pair<String, List<RoomRow>>> {
-        val periods = _state.value.periods
-        val posOf = periods.withIndex().associate { (index, period) -> period.indexNo to index }
-        val filtered = if (selectedUnits.isEmpty()) {
-            rooms
-        } else {
-            // 选中的这几节**全都空着**才留下
-            rooms.filter { room ->
-                selectedUnits.all { no -> room.occupied.getOrNull(posOf[no] ?: -1) == false }
-            }
-        }
-        return RoomOccupancyGrid.groupByBuilding(filtered, buildingOrder)
-    }
-
     fun refresh() {
         if (_state.value.loading) {
             AppLog.w(TAG, "refresh：被 loading 守卫拦下（上一轮未结束）")
             return
         }
-        _state.update { it.copy(loading = true, error = null, failure = null, failureSubtle = false) }
-        viewModelScope.launch {
+        // 显式刷新开启新一代：取消上一轮（如仍在跑的 loadMore），旧结果/旧失败不再写回
+        val gen = beginRequest()
+        _state.update {
+            it.copy(loading = true, loadingMore = false, error = null, failure = null, failureSubtle = false)
+        }
+        requestJob = viewModelScope.launch {
             // 字典强刷一次（成功则落盘也更新）。失败**不能吞**：
             // campusId 还没就绪时 fetch 无从谈起，把真实原因（典型：登录已失效）
             // 交给 degradeToCache 亮出来——否则用户看到的就是"刷新没反应"。
-            val dictError = runCatching {
+            val dictError = runCatchingCancellable {
                 repo.campuses(force = true)
                 _state.value.campusId?.let { repo.buildings(it, force = true) }
             }.exceptionOrNull()
+            // 强刷字典期间用户可能已切日期/校区/楼栋：这轮 refresh 已过期，整段不再写状态
+            if (!isCurrent(gen)) return@launch
             if (dictError != null) AppLog.w(TAG, "refresh：字典强刷失败", dictError)
             if (_state.value.campusId == null) {
                 val dictErr = dictError ?: IllegalStateException("校区字典未加载")
                 // 字典强刷失败 + 本地无数据：也要重读快照（同 fetch 失败分支的缺口）
-                if (allRooms.isNotEmpty()) {
-                    degradeToCache(dictErr)
-                } else {
-                    val rendered = runCatching { renderCachedSnapshot() }.getOrDefault(false)
-                    if (!rendered) {
-                        degradeToCache(dictErr)
-                    } else {
-                        // 快照渲染成功后从快照行反推楼栋，筛选弹窗才不会是空的
-                        deriveBuildingsFromSnapshot()
-                    }
-                }
+                degradeOrRenderSnapshot(dictErr, gen)
                 return@launch
             }
-            runCatching { fetch(reset = true) }
+            runCatchingCancellable { fetch(reset = true) }
                 .onFailure { e ->
+                    // 已被新一轮取代：旧失败不能降级/清空/写旧提示到新画面
+                    if (!isCurrent(gen)) return@onFailure
                     // ⚠️ 断网重试时**必须重读本地快照**：进页时若当天快照缺失/抓取失败，
                     // allRooms 是空的，只降级不重读快照的话，"点此重试"永远只会报错——
                     // 明明库里存着快照却捞不出来（2026-11-16 用户实测：校外换流量后
                     // 保存过的数据也显示不出来）。
-                    if (allRooms.isNotEmpty()) {
-                        degradeToCache(e)
-                    } else {
-                        val rendered = runCatching { renderCachedSnapshot() }.getOrDefault(false)
-                        if (!rendered) {
-                            degradeToCache(e)
-                        } else {
-                            deriveBuildingsFromSnapshot()
-                        }
-                    }
+                    degradeOrRenderSnapshot(e, gen)
                 }
-            startPrefetchIfOnline()
+            if (isCurrent(gen)) startPrefetchIfOnline(_state.value)
+        }
+    }
+
+    /**
+     * 刷新失败/字典不可用时的统一兜底：有内存数据就降级；没有就重读本地快照，
+     * 重读不到才降级。每一步写状态前都校验代次（被新一轮取代就静默退出）。
+     * 抽出来是为了让 [refresh] 的控制流保持简单、两条失败路径共用一份逻辑。
+     */
+    private suspend fun degradeOrRenderSnapshot(e: Throwable, gen: Long) {
+        if (!isCurrent(gen)) return
+        if (allRooms.isNotEmpty()) {
+            degradeToCache(e, gen)
+            return
+        }
+        val rendered = runCatchingCancellable { renderCachedSnapshot(gen) }.getOrDefault(false)
+        if (!isCurrent(gen)) return
+        if (!rendered) {
+            degradeToCache(e, gen)
+        } else {
+            // 快照渲染成功后从快照行反推楼栋，筛选弹窗才不会是空的
+            deriveBuildingsFromSnapshot(gen)
         }
     }
 
@@ -612,15 +692,25 @@ class RoomViewModel(
     fun loadMore() {
         val s = _state.value
         if (s.loading || s.loadingMore || s.page >= s.totalPages) return
+        // loadMore 属于当前代次：不 +1、不取消别人；只捕获当前代次。
+        // 期间用户换日期/校区/楼栋或刷新 → 对方 +1 并取消本轮，本轮过期结果/失败一律丢弃。
+        val gen = requestGeneration
         _state.update { it.copy(loadingMore = true) }
-        viewModelScope.launch {
-            runCatching { fetch(reset = false) }
-                .onFailure { e -> degradeToCache(e) }
+        requestJob = viewModelScope.launch {
+            if (!isCurrent(gen)) return@launch
+            runCatchingCancellable { fetch(reset = false) }
+                .onFailure { e ->
+                    if (!isCurrent(gen)) return@onFailure
+                    degradeToCache(e, gen)
+                }
         }
     }
 
     fun setCampus(id: Long) {
         if (_state.value.campusId == id) return
+        // 换校区：开启新一代、取消上一轮页面任务
+        val gen = beginRequest()
+        userPickedCampusId = id
         _state.update {
             it.copy(
                 campusId = id,
@@ -628,35 +718,35 @@ class RoomViewModel(
                 buildings = emptyList(),
                 snapshotCampusName = null,
                 loading = true,
+                loadingMore = false,
             )
         }
-        viewModelScope.launch {
+        requestJob = viewModelScope.launch {
+            // 等节次表读出（bootstrap 最开始做）：避免用空节次表算占用格子；被取代会取消等待
+            periodsReady.await()
+            if (!isCurrent(gen)) return@launch
             // ① **缓存先行**：新校区的本地快照先渲染（毫秒级），联网放后台
-            val cachedRendered = runCatching { renderSnapshotForCurrentState() }.getOrDefault(false)
-            if (cachedRendered) deriveBuildingsFromSnapshot()
+            val cachedRendered = runCatchingCancellable { renderSnapshotForCurrentState(gen) }.getOrDefault(false)
+            if (!isCurrent(gen)) return@launch
+            if (cachedRendered) deriveBuildingsFromSnapshot(gen)
             // ② 联网刷新：成功覆盖缓存；失败保留缓存 + 按真实原因提示
-            runCatching {
-                val buildings = orderedBuildings(repo.buildings(id))
+            runCatchingCancellable {
+                val buildings = RoomViewModelSupport.orderedBuildings(repo.buildings(id))
+                // 等新校区楼栋字典期间用户又切走：旧校区字典不能写进新画面，更不能接着发请求
+                if (!isCurrent(gen)) return@launch
                 _state.update { it.copy(buildings = buildings) }
                 fetch(reset = true)
             }.onFailure { e ->
+                if (!isCurrent(gen)) return@onFailure
                 if (!cachedRendered) {
                     // 切校区离线：内存里的行属于旧校区，不能套用；没有快照就明确空态
                     // （别把旧校区的数据留在屏上冒充新校区）。
-                    showNoSnapshotNotice("这个校区还没有本地快照 · 联网后自动重试")
+                    showNoSnapshotNotice("这个校区还没有本地快照 · 联网后自动重试", gen)
                 } else {
-                    _state.update { it.copy(loading = false, notice = noticeForSwitchFailure(e)) }
+                    _state.update { it.copy(loading = false, loadingMore = false, notice = noticeForSwitchFailure(e)) }
                 }
             }
         }
-    }
-
-    /** 切换失败的提示行文案：按真实原因，别都写成"连不上教务系统" */
-    private fun noticeForSwitchFailure(e: Throwable): String = when (e) {
-        is com.zzupocket.app.core.AppError.ZeroTrustAuthRequired -> "学校验证网关要求认证 · 点此重试"
-        is com.zzupocket.app.core.AppError.ReLoginRequired -> "登录已失效 · 重新登录"
-        is com.zzupocket.app.core.AppError.Network -> "暂时连不上教务系统 · 点此重试"
-        else -> "教务系统暂时异常 · 点此重试"
     }
 
     /**
@@ -664,7 +754,8 @@ class RoomViewModel(
      * 与屏幕内容一致。返回 true = 已处理（含"所选楼栋在本地快照里没有数据"的空态，
      * 此时给明确说明，而不是把旧的全量数据留在屏上）；false = 内存里也没有数据。
      */
-    private fun filterInMemoryBySelection(): Boolean {
+    private fun filterInMemoryBySelection(gen: Long): Boolean {
+        if (!isCurrent(gen)) return false
         if (allRooms.isEmpty()) return false
         val s = _state.value
         val filtered = if (s.selectedBuildings.isEmpty()) {
@@ -672,7 +763,7 @@ class RoomViewModel(
         } else {
             allRooms.filter { it.buildingId in s.selectedBuildings }
         }
-        val groups = rebuildGroups(filtered, s.buildings.map { it.id }, s.selectedUnits)
+        val groups = rebuildGroupsOf(filtered, s.buildings.map { it.id }, s.selectedUnits, s.periods)
         _state.update {
             it.copy(
                 loading = false,
@@ -702,7 +793,9 @@ class RoomViewModel(
      * 离线切到没有快照的日期/校区：清空表格并给出明确说明。
      * 比"保留旧数据 + 新筛选/新日期标签"诚实得多——那会造成"显示的还是默认界面"的错觉。
      */
-    private fun showNoSnapshotNotice(text: String) {
+    private fun showNoSnapshotNotice(text: String, gen: Long) {
+        // 只有仍是当前代次的失败才允许清空画面/写提示：旧请求的失败不能抹掉新请求已成功的画面
+        if (!isCurrent(gen)) return
         allRooms = emptyList()
         allRawRows = emptyList()
         _state.update {
@@ -721,43 +814,70 @@ class RoomViewModel(
     }
 
     fun setBuildings(ids: Set<Long>) {
-        _state.update { it.copy(selectedBuildings = ids, loading = true) }
-        viewModelScope.launch {
+        // 换楼栋筛选：开启新一代、取消上一轮页面任务
+        val gen = beginRequest()
+        _state.update { it.copy(selectedBuildings = ids, loading = true, loadingMore = false) }
+        requestJob = viewModelScope.launch {
+            // 等节次表读出（bootstrap 最开始做）：避免用空节次表算占用格子；被取代会取消等待
+            periodsReady.await()
+            if (!isCurrent(gen)) return@launch
             // ① **缓存先行**：先按新筛选渲染（内存快照优先，读盘兜底）——
             // "已选 N 栋"必须与屏幕内容一致（2026-11-16 用户实测的教训）。
-            val cachedRendered = filterInMemoryBySelection() ||
-                runCatching { renderSnapshotForCurrentState() }.getOrDefault(false)
+            val cachedRendered = filterInMemoryBySelection(gen) ||
+                runCatchingCancellable { renderSnapshotForCurrentState(gen) }.getOrDefault(false)
+            if (!isCurrent(gen)) return@launch
+            // 等 bootstrap 字典有结论（成功/失败都放行）再联网，避免字典未就绪时误报
+            dictionarySettled.await()
+            if (!isCurrent(gen)) return@launch
+            // 字典失败时可能只有快照行：从快照反推楼栋，筛选/请求才有 ids 可用
+            if (_state.value.buildings.isEmpty() && allRooms.isNotEmpty()) deriveBuildingsFromSnapshot(gen)
             // ② 联网刷新：成功覆盖；失败保留已渲染的筛选结果 + 按原因提示
-            runCatching { fetch(reset = true) }
+            runCatchingCancellable { fetch(reset = true) }
                 .onFailure { e ->
+                    // 已被新一轮取代：旧失败不能清空/写旧提示到新画面
+                    if (!isCurrent(gen)) return@onFailure
                     if (!cachedRendered) {
-                        if (!filterInMemoryBySelection() && !renderSnapshotForCurrentState()) {
-                            showNoSnapshotNotice("本地快照里没有所选楼栋的数据 · 联网后自动重试")
+                        if (!filterInMemoryBySelection(gen) && !renderSnapshotForCurrentState(gen)) {
+                            showNoSnapshotNotice("本地快照里没有所选楼栋的数据 · 联网后自动重试", gen)
                         }
                     } else {
-                        _state.update { it.copy(loading = false, notice = noticeForSwitchFailure(e)) }
+                        _state.update { it.copy(loading = false, loadingMore = false, notice = noticeForSwitchFailure(e)) }
                     }
                 }
         }
     }
 
     fun setDate(date: LocalDate) {
-        _state.update { it.copy(date = date, loading = true, showDatePicker = false) }
-        viewModelScope.launch {
+        // 换日期：开启新一代、取消上一轮页面任务
+        val gen = beginRequest()
+        _state.update { it.copy(date = date, loading = true, loadingMore = false, showDatePicker = false) }
+        requestJob = viewModelScope.launch {
+            // 等节次表读出（bootstrap 最开始做）：避免用空节次表算占用格子；被取代会取消等待
+            periodsReady.await()
+            if (!isCurrent(gen)) return@launch
             // ① **缓存先行**：新日期的本地快照先渲染（毫秒级），联网放后台
-            val cachedRendered = runCatching { renderSnapshotForCurrentState() }.getOrDefault(false)
+            val cachedRendered = runCatchingCancellable { renderSnapshotForCurrentState(gen) }.getOrDefault(false)
+            if (!isCurrent(gen)) return@launch
+            // 等 bootstrap 字典有结论（成功/失败都放行）：避免字典还在路上时把"未加载"误当离线失败
+            dictionarySettled.await()
+            if (!isCurrent(gen)) return@launch
+            // 字典失败时可能只有快照行：从快照反推楼栋，筛选/请求才有 ids 可用
+            if (_state.value.buildings.isEmpty() && allRooms.isNotEmpty()) deriveBuildingsFromSnapshot(gen)
             // ② 联网刷新：成功覆盖；失败保留缓存 + 按真实原因提示
-            runCatching { fetch(reset = true) }
+            runCatchingCancellable { fetch(reset = true) }
                 .onFailure { e ->
+                    // 已被新一轮取代：旧失败不能清空/写旧提示/旧 loading 到新画面
+                    if (!isCurrent(gen)) return@onFailure
                     if (!cachedRendered) {
                         // 切日期离线：内存里的行属于**旧日期**，不能套用；没有快照就明确空态
                         // （别把旧日期的数据留在屏上冒充新日期）。
                         showNoSnapshotNotice(
                             "这一天的空教室还没有本地快照 · 联网后自动重试" +
                                 "（联网时可在筛选面板「保存这一天」）",
+                            gen,
                         )
                     } else {
-                        _state.update { it.copy(loading = false, notice = noticeForSwitchFailure(e)) }
+                        _state.update { it.copy(loading = false, loadingMore = false, notice = noticeForSwitchFailure(e)) }
                     }
                 }
         }
@@ -778,11 +898,13 @@ class RoomViewModel(
     fun clearUnits() = applyUnits(emptySet())
 
     private fun applyUnits(units: Set<Int>) {
+        // 节次筛选只在本地重算分组：不换代次、不取消在跑请求（见字段区注释）。
+        // 在跑的 fetch/快照写回会用最新 selectedUnits 重建 groups，所以无需与网络同步。
         val s = _state.value
         _state.update {
             it.copy(
                 selectedUnits = units,
-                groups = rebuildGroups(allRooms, s.buildings.map { b -> b.id }, units),
+                groups = rebuildGroupsOf(allRooms, s.buildings.map { b -> b.id }, units, s.periods),
             )
         }
     }
@@ -796,7 +918,8 @@ class RoomViewModel(
     fun closeFilter() = _state.update { it.copy(showFilter = false) }
 
     private suspend fun refreshLocalSnapshots() {
-        val list = runCatching { scheduleRepo.roomSnapshotSummary() }
+        // 本地快照清单是独立数据（筛选面板"本地保存"区）：不参与请求代次，切日期/校区不会丢弃它
+        val list = runCatchingCancellable { scheduleRepo.roomSnapshotSummary() }
             .getOrDefault(emptyList())
         _state.update { it.copy(localSnapshots = list) }
     }
@@ -825,6 +948,115 @@ class RoomViewModel(
         /** 过滤后少于这个数就自动续页 */
         const val MIN_VISIBLE = 15
     }
+}
+
+/**
+ * 协程取消安全的 runCatching：CancellationException 原样上抛（取消不是业务失败，
+ * 不能落进 onFailure/降级分支写状态），其余异常照常进 Result.failure 走原有降级路径。
+ * 提到类外给 RoomViewModel 减负（LargeClass 阈值），行为与 core.runCatchingCancellable 等价。
+ */
+@Suppress("TooGenericExceptionCaught")
+private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Result.failure(e)
+    }
+
+/**
+ * RoomViewModel 的纯函数辅助（字典写回 / 楼栋排序 / 快照行转换）。
+ * 收进私有 object 既给 [RoomViewModel] 减负（LargeClass 阈值），
+ * 又不让文件顶层函数超过 TooManyFunctions 阈值；都无状态、不碰仓库。
+ */
+private object RoomViewModelSupport {
+
+    /**
+     * bootstrap 字典结果写回：校区列表总是更新；用户已经明确切过别的校区（setCampus）时，
+     * 绝不把 campusId/buildings 改回默认校区。没明确选过（含快照先渲染出的 campusId）：
+     * 沿用旧行为，用字典默认校区覆盖。
+     */
+    fun applyBootstrapDictionary(
+        cur: RoomUiState,
+        campuses: List<Campus>,
+        campus: Campus,
+        buildings: List<Building>,
+        pickedCampusId: Long?,
+    ): RoomUiState = if (pickedCampusId != null && pickedCampusId != campus.id) {
+        cur.copy(campuses = campuses)
+    } else {
+        cur.copy(
+            campuses = campuses,
+            campusId = campus.id,
+            buildings = buildings,
+            snapshotCampusName = null,
+        )
+    }
+
+    /** 楼栋展示顺序（北1–南5 置顶） */
+    fun orderedBuildings(list: List<Building>): List<Building> =
+        RoomBuildingOrder.sorted(list) { it.nameZh.ifBlank { it.code } }
+
+    /** 快照行 → 展示行（用当前节次表重算占用格子）；两条快照渲染路径共用 */
+    fun snapshotRows(
+        rows: List<com.zzupocket.app.domain.RoomCacheRow>,
+        units: List<Pair<Int, Int>>,
+    ): List<RoomRow> = rows.map { r ->
+        RoomRow(
+            id = r.roomId,
+            code = r.code,
+            buildingId = r.buildingId,
+            buildingName = r.buildingName,
+            campusName = r.campusName,
+            occupied = RoomOccupancyGrid.grid(r.occupations, units),
+        )
+    }
+
+    /** 从已渲染的快照行反推楼栋列表（字典拿不到时的兜底） */
+    fun snapshotBuildings(rooms: List<RoomRow>): List<Building> = rooms
+        .filter { it.buildingName.isNotBlank() }
+        .distinctBy { it.buildingId }
+        .map { Building(id = it.buildingId, nameZh = it.buildingName) }
+}
+
+/** 切换失败的提示行文案：按真实原因，别都写成"连不上教务系统" */
+private fun noticeForSwitchFailure(e: Throwable): String = when (e) {
+    is com.zzupocket.app.core.AppError.ZeroTrustAuthRequired -> "学校验证网关要求认证 · 点此重试"
+    is com.zzupocket.app.core.AppError.ReLoginRequired -> "登录已失效 · 重新登录"
+    is com.zzupocket.app.core.AppError.Network -> "暂时连不上教务系统 · 点此重试"
+    else -> "教务系统暂时异常 · 点此重试"
+}
+
+/** 按楼栋分组、按节次筛选（选中的节次全都空着才留下）；纯函数，提到类外给 RoomViewModel 减负 */
+private fun rebuildGroupsOf(
+    rooms: List<RoomRow>,
+    buildingOrder: List<Long>,
+    selectedUnits: Set<Int>,
+    periods: List<Period>,
+): List<Pair<String, List<RoomRow>>> {
+    val posOf = periods.withIndex().associate { (index, period) -> period.indexNo to index }
+    val filtered = if (selectedUnits.isEmpty()) {
+        rooms
+    } else {
+        rooms.filter { room ->
+            selectedUnits.all { no -> room.occupied.getOrNull(posOf[no] ?: -1) == false }
+        }
+    }
+    return RoomOccupancyGrid.groupByBuilding(filtered, buildingOrder)
+}
+
+/**
+ * 一次进页只触发一轮预取（app 级跑完，管线见 [RoomPrefetch]）：
+ * 只有浏览"今天"才预取（切到别的日期不触发）；手动保存走 [RoomViewModel.saveDay]。
+ * 只读当前 state、不写 state，也不参与请求代次（app 级 appScope 跑，不随切换取消）。
+ */
+private fun startPrefetchIfOnline(s: RoomUiState) {
+    if (RoomPrefetch.isRunning) return
+    if (s.date != LocalDate.now()) return
+    val campusId = s.campusId ?: return
+    if (s.buildings.isEmpty()) return
+    RoomPrefetch.start(campusId, s.buildings)
 }
 
 /**
@@ -897,6 +1129,8 @@ internal fun noCacheRoomDegraded(
         }
     return s.copy(
         loading = false,
+        // 与 roomCacheDegraded 对齐：失败收尾时 loadingMore 也必须有出口，不能卡着分页转圈
+        loadingMore = false,
         error = legacyError,
         errorNeedsRelogin = e is AppError.ZeroTrustAuthRequired,
         failure = failure.copy(
