@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import com.zzupocket.app.ui.components.GlassCard
+import com.zzupocket.app.ui.components.FailureCard
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -446,8 +447,15 @@ private fun ElectricityCard(
                 }
             }
 
-            listOfNotNull(state.light.error, state.ac.error).distinct().forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            // 统一失败提示：标题 / 原因 / 一个可执行动作 / 数据截至 / 可展开的「为什么会这样 · 我该怎么办」。
+            // 逐表计的「查询失败」仍由 MeterRow 标出；这里只给整张卡一份可操作的说明。
+            state.failure?.let { failure ->
+                FailureCard(
+                    failure = failure,
+                    modifier = Modifier.padding(top = 6.dp),
+                    onRetry = onRefresh,
+                    onRelogin = onOpenLogin,
+                )
             }
         }
     }

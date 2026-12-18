@@ -86,6 +86,21 @@ object AppGraph {
     /** 给需要在非 Composable 环境里拿 Context 的地方用（比如 ViewModel 清理背景图文件） */
     fun appContextOrNull(): Context? = if (::appContext.isInitialized) appContext else null
 
+    /**
+     * 设备当前有没有可用网络。给「失败可解释」区分「手机断网」与「有网但连不上校内服务」用。
+     *
+     * 只在真正发生失败时才查询（懒加载），不做全局网络监听：少一个常驻回调，也少一处状态源。
+     */
+    val networkAvailability: com.zzupocket.app.core.net.NetworkAvailability by lazy {
+        com.zzupocket.app.core.net.AndroidNetworkAvailability(appContext)
+    }
+
+    /**
+     * 当前是否在线。纯 JVM 单测里 [init] 没跑过 → 不碰 Android 系统服务，保守当作在线
+     * （这样单测默认走到「有网但访问不到校内」分支；要测断网可注入 `isOnline = { false }`）。
+     */
+    fun isOnline(): Boolean = appContextOrNull()?.let { networkAvailability.isOnline() } ?: true
+
     val json: Json by lazy {
         Json {
             ignoreUnknownKeys = true   // 学校改版加字段不应该让 App 崩

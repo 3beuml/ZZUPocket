@@ -55,6 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import com.zzupocket.app.ui.components.GlassCard
+import com.zzupocket.app.ui.components.FailureCard
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -104,6 +105,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
+import com.zzupocket.app.core.FailurePresentation
 import com.zzupocket.app.domain.BlockBorder
 import com.zzupocket.app.domain.CourseColorMode
 import com.zzupocket.app.domain.CourseTextMode
@@ -214,12 +216,13 @@ fun ScheduleScreen(
             // 研究生账号在本科教务里本来就没有角色：那条 401/403 说明对他是噪音，
             // 而且与下面的「研究生课表」区块自相矛盾（一边说没权限、一边请他登录研究生系统）。
             // 切到研究生视图后不再显示这条错误；研究生链路的错误由 grad 区块自己的 gmsError 负责。
-            state.error?.takeIf { !state.gradMode }?.let { err ->
-                Text(
-                    text = err,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            // 统一失败提示：标题 / 原因 / 一个可执行动作 / 数据截至 / 可展开解释。
+            state.failure?.takeIf { !state.gradMode }?.let { failure ->
+                FailureCard(
+                    failure = failure,
+                    onRetry = vm::refresh,
+                    onRelogin = onOpenLogin,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }
 
@@ -235,26 +238,39 @@ fun ScheduleScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
                 )
             }
-            state.cacheNotice?.let { msg ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            // 登录过期 → 点它去重新登录（重试是没用的，只会再失败一次）；
-                            // 其他失败（网络/教务挂了）→ 重试
-                            if (state.cacheNoticeNeedsLogin) {
-                                vm.openGmsLogin()
-                            } else if (state.gradMode) {
-                                vm.loadGmsWeek(force = true)
-                            } else {
-                                vm.refresh()
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
+            val cacheFailure = state.cacheFailure
+            if (cacheFailure != null) {
+                // 有缓存但本次没刷新成功：灰底不抢眼的 FailureCard（红色错误会让人以为账号坏了而反复重登）。
+                // 动作按真实原因给：登录过期 → 重新登录（研究生去学校页面登研究生系统）；网关拦截 → 浏览器认证；其余 → 重试。
+                FailureCard(
+                    failure = cacheFailure,
+                    subtle = true,
+                    onRetry = { if (state.gradMode) vm.loadGmsWeek(force = true) else vm.refresh() },
+                    onRelogin = { if (state.gradMode) vm.openGmsLogin() else onOpenLogin() },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
+            } else {
+                state.cacheNotice?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                // 登录过期 → 点它去重新登录（重试是没用的，只会再失败一次）；
+                                // 其他失败（网络/教务挂了）→ 重试
+                                if (state.cacheNoticeNeedsLogin) {
+                                    vm.openGmsLogin()
+                                } else if (state.gradMode) {
+                                    vm.loadGmsWeek(force = true)
+                                } else {
+                                    vm.refresh()
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                    )
+                }
             }
 
             state.notice?.let { msg ->
@@ -329,20 +345,24 @@ fun ScheduleScreen(
                 // gradMode 优先：从 0.31.0 覆盖升级的账号可能已有学期缓存，weeks 非空；
                 // 只看 weeks 会让研究生区块和底部兜底入口都被本科周表格挡住。
                 state.gradMode || state.weeks.isEmpty() -> NoSemesterBlock(
-                    loggedIn = state.loggedIn,
-                    loading = state.loading,
-                    gradMode = state.gradMode,
-                    gmsLessons = state.gmsLessons,
-                    gmsBusy = state.gmsBusy,
-                    gmsError = state.gmsError,
-                    gmsDialogOpen = state.gmsDialogOpen,
-                    onLogin = onOpenLogin,
-                    onRefresh = vm::refresh,
-                    onGmsLogin = vm::openGmsLogin,
-                    onGmsRefresh = { vm.loadGmsWeek(force = true) },
-                    onGmsDialogDismiss = vm::closeGmsLogin,
-                    onGmsAdopt = vm::adoptGmsSession,
-                    onGradFallback = vm::useGradSchedule,
+                    ui = NoSemesterUi(
+                        loggedIn = state.loggedIn,
+                        loading = state.loading,
+                        gradMode = state.gradMode,
+                        gmsLessons = state.gmsLessons,
+                        gmsBusy = state.gmsBusy,
+                        gmsFailure = state.gmsFailure,
+                        gmsDialogOpen = state.gmsDialogOpen,
+                    ),
+                    actions = NoSemesterActions(
+                        onLogin = onOpenLogin,
+                        onRefresh = vm::refresh,
+                        onGmsLogin = vm::openGmsLogin,
+                        onGmsRefresh = { vm.loadGmsWeek(force = true) },
+                        onGmsDialogDismiss = vm::closeGmsLogin,
+                        onGmsAdopt = vm::adoptGmsSession,
+                        onGradFallback = vm::useGradSchedule,
+                    ),
                 )
 
                 else -> {
@@ -880,23 +900,30 @@ internal fun EditDisplayDialog(
     )
 }
 
+/** 「暂时没课表可画」区块的状态输入（打包成对象，避免 14 个参数的 composable）。 */
+internal data class NoSemesterUi(
+    val loggedIn: Boolean,
+    val loading: Boolean,
+    val gradMode: Boolean,
+    val gmsLessons: List<com.zzupocket.app.domain.GradLesson>,
+    val gmsBusy: Boolean,
+    val gmsFailure: FailurePresentation?,
+    val gmsDialogOpen: Boolean,
+)
+
+/** 「暂时没课表可画」区块的用户动作。 */
+internal data class NoSemesterActions(
+    val onLogin: () -> Unit,
+    val onRefresh: () -> Unit,
+    val onGmsLogin: () -> Unit,
+    val onGmsRefresh: () -> Unit,
+    val onGmsDialogDismiss: () -> Unit,
+    val onGmsAdopt: () -> Unit,
+    val onGradFallback: () -> Unit,
+)
+
 @Composable
-internal fun NoSemesterBlock(
-    loggedIn: Boolean,
-    loading: Boolean,
-    gradMode: Boolean,
-    gmsLessons: List<com.zzupocket.app.domain.GradLesson>,
-    gmsBusy: Boolean,
-    gmsError: String?,
-    gmsDialogOpen: Boolean,
-    onLogin: () -> Unit,
-    onRefresh: () -> Unit,
-    onGmsLogin: () -> Unit,
-    onGmsRefresh: () -> Unit,
-    onGmsDialogDismiss: () -> Unit,
-    onGmsAdopt: () -> Unit,
-    onGradFallback: () -> Unit,
-) {
+internal fun NoSemesterBlock(ui: NoSemesterUi, actions: NoSemesterActions) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -905,59 +932,18 @@ internal fun NoSemesterBlock(
         when {
             // 研究生：本科教务对这个账号没有角色，课表在研究生院那套系统里。
             // 这里显示的是「本周课表」—— 那个接口由服务端按当前周返回，所以不需要日期。
-            gradMode -> {
-                Text("研究生课表", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "你的账号在本科教务里没有课表权限 —— 研究生课表在研究生院系统里。" +
-                        "登录用的是学校统一身份认证，密码输在学校自己的页面上。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-                when {
-                    gmsBusy -> CircularProgressIndicator(modifier = Modifier.size(26.dp))
-                    gmsLessons.isEmpty() -> Button(onClick = onGmsLogin) { Text("登录研究生系统") }
-                    else -> {
-                        gmsLessons
-                            .sortedWith(compareBy({ it.weekday }, { it.period }))
-                            .forEach { l ->
-                                Text(
-                                    "周${weekdayZh(l.weekday)} · 第${l.period}节 · ${l.courseName}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(onClick = onGmsRefresh) { Text("刷新本周课表") }
-                    }
-                }
-                if (gmsError != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        gmsError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                if (gmsDialogOpen) {
-                    com.zzupocket.app.ui.diag.GmsProbeDialog(
-                        onDismiss = onGmsDialogDismiss,
-                        onReport = { onGmsAdopt() },
-                        loginMode = true,
-                    )
-                }
-            }
+            ui.gradMode -> GradNoSemesterContent(ui, actions)
 
-            loading -> {
+            ui.loading -> {
                 CircularProgressIndicator(modifier = Modifier.size(28.dp))
                 Spacer(Modifier.height(12.dp))
                 Text("正在获取课表…", style = MaterialTheme.typography.bodyMedium)
             }
 
-            !loggedIn -> {
+            !ui.loggedIn -> {
                 Text("登录后查看课表", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = onLogin) {
+                Button(onClick = actions.onLogin) {
                     Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
                     Text("登录")
@@ -967,18 +953,63 @@ internal fun NoSemesterBlock(
             else -> {
                 Text("暂时没有课表数据", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = onRefresh) { Text("重新获取") }
+                Button(onClick = actions.onRefresh) { Text("重新获取") }
             }
         }
 
         // 兜底入口：学籍探测判不出来（校外网络、接口异常等）时，这里是他唯一的出路。
         // 做成次要的文字按钮放在最下面：本科生课表正常时压根到不了这个页面，不会被打扰。
-        if (!gradMode) {
+        if (!ui.gradMode) {
             Spacer(Modifier.height(22.dp))
-            TextButton(onClick = onGradFallback) {
+            TextButton(onClick = actions.onGradFallback) {
                 Text("我是研究生，课表在研究生院系统")
             }
         }
+    }
+}
+
+@Composable
+private fun GradNoSemesterContent(ui: NoSemesterUi, actions: NoSemesterActions) {
+    Text("研究生课表", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(8.dp))
+    Text(
+        "你的账号在本科教务里没有课表权限 —— 研究生课表在研究生院系统里。" +
+            "登录用的是学校统一身份认证，密码输在学校自己的页面上。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(14.dp))
+    when {
+        ui.gmsBusy -> CircularProgressIndicator(modifier = Modifier.size(26.dp))
+        ui.gmsLessons.isEmpty() -> Button(onClick = actions.onGmsLogin) { Text("登录研究生系统") }
+        else -> {
+            ui.gmsLessons
+                .sortedWith(compareBy({ it.weekday }, { it.period }))
+                .forEach { l ->
+                    Text(
+                        "周${weekdayZh(l.weekday)} · 第${l.period}节 · ${l.courseName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = actions.onGmsRefresh) { Text("刷新本周课表") }
+        }
+    }
+    ui.gmsFailure?.let { failure ->
+        Spacer(Modifier.height(10.dp))
+        FailureCard(
+            failure = failure,
+            onRetry = actions.onGmsRefresh,
+            onRelogin = actions.onGmsLogin,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    if (ui.gmsDialogOpen) {
+        com.zzupocket.app.ui.diag.GmsProbeDialog(
+            onDismiss = actions.onGmsDialogDismiss,
+            onReport = { actions.onGmsAdopt() },
+            loginMode = true,
+        )
     }
 }
 
@@ -992,4 +1023,3 @@ internal fun weekdayZh(d: Int): String = when (d) {
     6 -> "六"
     else -> "日"
 }
-

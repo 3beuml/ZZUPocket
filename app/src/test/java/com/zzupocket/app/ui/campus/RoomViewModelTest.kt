@@ -1,5 +1,8 @@
 package com.zzupocket.app.ui.campus
 
+import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.FailureAction
+import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.data.repo.RoomRepository
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.Campus
@@ -16,6 +19,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -97,5 +101,29 @@ class RoomViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         assertFalse("字典失败后不应仍处于 loading", vm.state.value.loading)
         // 没有快照时应当有明确错误文案，而不是白屏。
         assertTrue("字典失败且无快照时应给出错误提示", !vm.state.value.error.isNullOrBlank())
+    }
+
+    @Test
+    fun bootstrap_gatewayBlocked_showsBrowserAuthFailureCard() = runTest(dispatcher) {
+        val scheduleRepo = mockk<ScheduleRepository>(relaxed = true)
+        coEvery { scheduleRepo.periods() } returns emptyList()
+        coEvery { scheduleRepo.currentSemester() } returns null
+        coEvery { scheduleRepo.roomSnapshotSummary() } returns emptyList()
+        coEvery { scheduleRepo.cachedRoomSnapshotAnyCampus(any()) } returns null
+
+        val roomRepo = mockk<RoomRepository>(relaxed = true)
+        coEvery { roomRepo.campuses(any()) } throws
+            AppError.ZeroTrustAuthRequired("校园网安全网关要求认证", needsAppLogin = false)
+
+        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo }).also { created += it }
+        advanceUntilIdle()
+
+        val f = vm.state.value.failure
+        assertNotNull("无快照失败时应给出统一失败呈现", f)
+        assertEquals(FailureKind.GATEWAY_AUTH_REQUIRED, f!!.kind)
+        assertEquals(FailureAction.OPEN_GATEWAY_AUTH, f.action)
+        assertEquals("用浏览器完成校园网认证", f.actionLabel)
+        assertFalse("无缓存时用醒目样式而不是灰底", vm.state.value.failureSubtle)
+        assertTrue("下一步要说清用浏览器打开教务系统完成认证", f.whatToDo.contains("浏览器"))
     }
 }

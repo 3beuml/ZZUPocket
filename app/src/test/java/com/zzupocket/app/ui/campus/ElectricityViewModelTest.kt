@@ -1,5 +1,8 @@
 package com.zzupocket.app.ui.campus
 
+import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.FailureAction
+import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import kotlinx.coroutines.cancel
 import androidx.lifecycle.viewModelScope
@@ -18,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -134,5 +138,34 @@ class ElectricityViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         // 没房间号时两路表计都不该有数据（不是"0 度"，而是没有）
         assertNull(vm.state.value.light?.kwh)
         assertNull(vm.state.value.ac?.kwh)
+    }
+
+    @Test
+    fun `刷新失败时给出统一失败呈现与数据截至时间`() = runTest(dispatcher) {
+        val repo = repo(rooms = "302" to "3021")
+        val ts = 1_766_000_000_000L
+        coEvery { repo.refreshAll(any(), any()) } returns ElectricityRepository.Snapshot(
+            light = ElectricityRepository.MeterState(
+                accountType = "light", roomId = "302", kwh = 12.0, fetchedAt = ts, error = null,
+            ),
+            ac = ElectricityRepository.MeterState(
+                accountType = "ac", roomId = "3021", kwh = null, fetchedAt = null,
+                error = AppError.ZeroTrustAuthRequired("网关拦截"),
+            ),
+        )
+        val vm = ElectricityViewModel(
+            repo = repo,
+            prefsStore = prefsStore(),
+            ports = ports(loggedIn = true),
+        ).also { created += it }
+        advanceUntilIdle()
+
+        val f = vm.state.value.failure
+        assertNotNull("失败后应有统一失败呈现", f)
+        assertEquals(FailureKind.GATEWAY_AUTH_REQUIRED, f!!.kind)
+        assertEquals(FailureAction.OPEN_GATEWAY_AUTH, f.action)
+        assertEquals("用浏览器完成校园网认证", f.actionLabel)
+        assertEquals("数据截至应取缓存读数的获取时间", ts, f.dataAsOf)
+        assertNotNull("既有 error 文案字段保留给兼容调用", vm.state.value.error)
     }
 }

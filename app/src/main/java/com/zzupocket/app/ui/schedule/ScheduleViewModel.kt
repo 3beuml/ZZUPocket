@@ -6,9 +6,12 @@ import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.Enrollment
+import com.zzupocket.app.core.FailureAction
+import com.zzupocket.app.core.FailurePresentation
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.core.WeekMath
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.ui.components.toPageFailure
 import com.zzupocket.app.data.exam.ExamRepository
 import com.zzupocket.app.data.gms.GmsScheduleGateway
 import com.zzupocket.app.data.prefs.UiPrefsStore
@@ -113,15 +116,21 @@ data class ScheduleUiState(
     val cacheNotice: String? = null,
     /** true = 这条提示是"登录过期"，点它应该去重新登录而不是重试 */
     val cacheNoticeNeedsLogin: Boolean = false,
+    /** [cacheNotice] 对应的统一失败呈现（有缓存但本次没刷新成功）→ 灰底 FailureCard */
+    val cacheFailure: FailurePresentation? = null,
     /** 研究生视图的节次时刻（本科 periods 为空时用官方作息表兜底） */
     val gmsPeriods: List<Period> = emptyList(),
     /** gmsWeekIndex 是按哪一天对齐的；跨天后重新拉一次 */
     val gmsWeekResolvedOn: LocalDate? = null,
     val gmsBusy: Boolean = false,
     val gmsError: String? = null,
+    /** [gmsError] 对应的统一失败呈现（研究生视图无缓存时的硬失败） */
+    val gmsFailure: FailurePresentation? = null,
     /** WebView 登录器是否打开（状态放这儿，转屏/重组都不丢） */
     val gmsDialogOpen: Boolean = false,
     val error: String? = null,
+    /** [error] 对应的统一失败呈现（标题/原因/动作/数据截至/可展开解释） */
+    val failure: FailurePresentation? = null,
     /** 提示（不是错误），比如过滤后没有学期而回退到全部 */
     val notice: String? = null,
     /** 数据库里的全部学期，未经过滤；改入学年时用它重新过滤 */
@@ -382,7 +391,7 @@ class ScheduleViewModel(
      */
     fun useGradSchedule() {
         gradProbed = true
-        _state.update { it.copy(gradMode = true, error = null, gmsError = null) }
+        _state.update { it.copy(gradMode = true, error = null, failure = null, gmsError = null, gmsFailure = null) }
         if (gms.hasSession()) {
             loadGmsWeek(force = true)
         } else {
@@ -398,7 +407,7 @@ class ScheduleViewModel(
      * 密码全程输在**学校自己的页面**上，我们只取它落下的会话 Cookie（不接触、不保存密码）。
      */
     fun adoptGmsSession() {
-        _state.update { it.copy(gmsDialogOpen = false, gmsBusy = true, gmsError = null) }
+        _state.update { it.copy(gmsDialogOpen = false, gmsBusy = true, gmsError = null, gmsFailure = null) }
         viewModelScope.launch {
             val cookie = runCatching {
                 android.webkit.CookieManager.getInstance()
@@ -407,7 +416,14 @@ class ScheduleViewModel(
             val adopted = gms.onWebViewLogin(cookie)
             if (!adopted) {
                 _state.update {
-                    it.copy(gmsBusy = false, gmsError = "没拿到研究生系统的登录会话 —— 可能还没登录成功")
+                    it.copy(
+                        gmsBusy = false,
+                        gmsError = "没拿到研究生系统的登录会话 —— 可能还没登录成功",
+                        gmsFailure = AppError
+                            .ReLoginRequired("没拿到研究生系统的登录会话，可能还没登录成功，请重新登录一次。")
+                            .toPageFailure()
+                            .copy(title = "还没拿到研究生系统的登录会话", actionLabel = "重新登录研究生系统"),
+                    )
                 }
                 return@launch
             }
@@ -469,6 +485,7 @@ class ScheduleViewModel(
             it.copy(
                 gmsBusy = false,
                 gmsError = null,
+                gmsFailure = null,
                 gmsSessions = sessions,
                 gmsTermValue = scope,
                 gmsCourses = courses,
@@ -525,7 +542,7 @@ class ScheduleViewModel(
                 )
                 if (fresh && !force) return@launch
             }
-            _state.update { it.copy(gmsBusy = cached.isEmpty(), gmsError = null, refreshing = true) }
+            _state.update { it.copy(gmsBusy = cached.isEmpty(), gmsError = null, gmsFailure = null, refreshing = true) }
             val result = runCatching {
                 // 兜底超时：网络卡住时给一句人话，而不是让界面永远转圈
                 kotlinx.coroutines.withTimeout(GMS_TIMEOUT_MS) {
@@ -543,7 +560,18 @@ class ScheduleViewModel(
                 val choices = repo.conflictDisplayChoices(GRAD_SEMESTER_ID)
                 if (entries.isEmpty()) {
                     _state.update {
-                        it.copy(gmsBusy = false, gmsError = "研究生系统没有返回本学期课表数据")
+                        it.copy(
+                            gmsBusy = false,
+                            gmsError = "研究生系统没有返回本学期课表数据",
+                            gmsFailure = AppError.Parse("研究生系统没有返回本学期课表数据")
+                                .toPageFailure()
+                                .copy(
+                                    title = "研究生系统没有返回课表数据",
+                                    reason = "研究生系统这次没有返回本学期的排课数据，可能学校还没发布，或接口有调整。",
+                                    actionLabel = "重新加载",
+                                    whatToDo = "点「重新加载」重试；如果一直为空，请到「更多 → 诊断」导出日志反馈。",
+                                ),
+                        )
                     }
                     return@onSuccess
                 }
@@ -591,6 +619,7 @@ class ScheduleViewModel(
                     it.copy(
                         gmsBusy = false,
                         gmsError = null,
+                        gmsFailure = null,
                         gmsTermValue = term.value,
                         gmsLessons = current,
                         gmsSemester = semester,
@@ -613,6 +642,7 @@ class ScheduleViewModel(
                         refreshing = false,
                         cacheNotice = null,
                         cacheNoticeNeedsLogin = false,
+                        cacheFailure = null,
                         notice = if (settings.weekOneStart == null) {
                             "还没定教学周基准，先按第 $week 周显示；去「课程表设置」设一下开学日期"
                         } else if (!settings.confirmed) {
@@ -642,17 +672,25 @@ class ScheduleViewModel(
                 } else {
                     e.toUserMessage()
                 }
+                // 统一失败呈现：数据截至 = 上次成功落库的时间（有缓存时才有值）
+                val dataAsOf = _state.value.dataFetchedAt
+                val rawFailure = e.toPageFailure(dataAsOf = dataAsOf)
+                val expired = e is AppError.ReLoginRequired
                 // 有缓存就不报红错：改成一行小灰字，说明"这是什么时候的数据"。
                 // 红色错误会让人以为账号出问题（历史 issue #2 反复重登就是这么来的）。
                 if (_state.value.gmsSessions.isNotEmpty()) {
-                    val expired = msg.contains("登录")
-                    val at = _state.value.dataFetchedAt?.let { hhmm(it) }
+                    val at = dataAsOf?.let { hhmm(it) }
                     _state.update {
                         it.copy(
                             gmsBusy = false,
                             refreshing = false,
                             gmsError = null,
-cacheNoticeNeedsLogin = expired,
+                            gmsFailure = null,
+                            cacheNoticeNeedsLogin = expired,
+                            // 研究生链路的重新登录是去学校页面登研究生系统，不是重登本科教务
+                            cacheFailure = rawFailure.copy(
+                                actionLabel = if (expired) "重新登录研究生系统" else rawFailure.actionLabel,
+                            ),
                             cacheNotice = when {
                                 at == null && expired -> "研究生登录已过期 · 重新登录"
                                 at == null -> "暂时连不上研究生系统 · 点此重试"
@@ -663,7 +701,14 @@ cacheNoticeNeedsLogin = expired,
                     }
                 } else {
                     _state.update {
-                        it.copy(gmsBusy = false, refreshing = false, gmsError = msg)
+                        it.copy(
+                            gmsBusy = false,
+                            refreshing = false,
+                            gmsError = msg,
+                            gmsFailure = rawFailure.copy(
+                                actionLabel = if (rawFailure.action == FailureAction.RETRY) "重新加载" else rawFailure.actionLabel,
+                            ),
+                        )
                     }
                 }
                 // 记一次失败原因：将来要能说清是会话过期还是教务不可用
@@ -726,7 +771,7 @@ cacheNoticeNeedsLogin = expired,
         // 用户重登一次、界面一模一样，形成死循环（2026-10-14 用户报告）。
         // 本地令牌有效就按"已登录"渲染；教务被拒是另一回事，交给 error 说明。
         val loggedIn = ports.isLoggedIn()
-        _state.update { it.copy(started = true, loading = true, error = null, loggedIn = loggedIn) }
+        _state.update { it.copy(started = true, loading = true, error = null, failure = null, loggedIn = loggedIn) }
         try {
             var all = repo.semesters()
             if (all.isEmpty() && loggedIn) {
@@ -741,7 +786,12 @@ cacheNoticeNeedsLogin = expired,
                 if (all.isEmpty()) {
                     refreshed.exceptionOrNull()?.let { e ->
                         _state.update {
-                            it.copy(loading = false, error = e.toUserMessage(), loggedIn = loggedIn)
+                            it.copy(
+                                loading = false,
+                                error = e.toUserMessage(),
+                                failure = e.toPageFailure(),
+                                loggedIn = loggedIn,
+                            )
                         }
                         return
                     }
@@ -754,6 +804,7 @@ cacheNoticeNeedsLogin = expired,
                     loading = selected == null,
                     loggedIn = loggedIn,
                     error = null,
+                    failure = null,
                     notice = notice
                         ?: if (selected == null && loggedIn) "还没同步过学期列表，联网后重进课表页会自动同步" else null,
                     allSemesters = all,
@@ -764,7 +815,7 @@ cacheNoticeNeedsLogin = expired,
             if (selected != null) loadSemester(selected, loggedIn, forceSync = false)
         } catch (e: Throwable) {
             // 走到这里说明本地库读取都失败了（不是网络）：真异常才红条
-            _state.update { it.copy(loading = false, error = e.toUserMessage()) }
+            _state.update { it.copy(loading = false, error = e.toUserMessage(), failure = e.toPageFailure()) }
         }
     }
 
@@ -896,7 +947,7 @@ cacheNoticeNeedsLogin = expired,
                 ) {
                     throw e
                 }
-                _state.update { it.copy(loading = false, error = e.toUserMessage()) }
+                _state.update { it.copy(loading = false, error = e.toUserMessage(), failure = e.toPageFailure()) }
                 return
             }
             // 节次是渲染网格表头必需的，但 refreshCourseTable 不带它——同步成功后补一次
@@ -945,6 +996,7 @@ cacheNoticeNeedsLogin = expired,
                 // 失败时按真实原因给提示：网关拦截/登录失效不能被写成"连不上教务系统"
                 // （2026-11-16 用户实测：网关可达、同步成功，旧提示却清不掉；反向也要避免误报）
                 cacheNotice = if (failure != null) noticeForSyncFailure(failure, staleNotice) else null,
+                cacheFailure = failure?.toPageFailure(dataAsOf = _state.value.dataFetchedAt),
             )
             if (change != null) {
                 _state.update { it.copy(courseChange = change) }
@@ -976,6 +1028,7 @@ cacheNoticeNeedsLogin = expired,
         semester: Semester,
         cacheNotice: String?,
         keepNotice: Boolean = false,
+        cacheFailure: FailurePresentation? = null,
     ) {
         val periods = repo.periods()
         val today = LocalDate.now()
@@ -1022,6 +1075,7 @@ cacheNoticeNeedsLogin = expired,
                 }.getOrNull(),
                 // 传入 null = 保留现有提示（后台刷新成功清掉过期提示正是靠它）
                 cacheNotice = if (keepNotice) it.cacheNotice else cacheNotice,
+                cacheFailure = if (keepNotice) it.cacheFailure else cacheFailure,
             )
         }
     }
@@ -1162,7 +1216,7 @@ cacheNoticeNeedsLogin = expired,
         var saved = false
         runCatching { repo.savePlan(spec) }
             .onSuccess { saved = true }
-            .onFailure { e -> _state.update { it.copy(error = e.toUserMessage()) } }
+            .onFailure { e -> _state.update { it.copy(error = e.toUserMessage(), failure = e.toPageFailure()) } }
         closePlanEditor()
         if (saved) {
             // 桌面小组件读的就是这套 Session 数据（custom 源一并提供），
@@ -1185,7 +1239,7 @@ cacheNoticeNeedsLogin = expired,
             var removed = false
             runCatching { repo.deletePlan(semester.id, code) }
                 .onSuccess { removed = true }
-                .onFailure { e -> _state.update { it.copy(error = e.toUserMessage()) } }
+                .onFailure { e -> _state.update { it.copy(error = e.toUserMessage(), failure = e.toPageFailure()) } }
             closePlanEditor()
             if (removed) {
                 AppGraph.appContextOrNull()?.let { ctx ->
@@ -1353,6 +1407,7 @@ cacheNoticeNeedsLogin = expired,
                 it.copy(
                     loading = true,
                     error = null,
+                    failure = null,
                     selectedSemester = semester,
                     weekResolvedOn = null,
                 )
@@ -1539,10 +1594,16 @@ cacheNoticeNeedsLogin = expired,
         val semester = _state.value.selectedSemester
         viewModelScope.launch {
             // 上一轮的变更弹窗没关掉就再点刷新：以这次为准，先清掉旧摘要
-            _state.update { it.copy(loading = true, error = null, syncing = true, courseChange = null) }
+            _state.update { it.copy(loading = true, error = null, failure = null, syncing = true, courseChange = null) }
             try {
                 if (!ports.isLoggedIn()) {
-                    _state.update { it.copy(loading = false, error = "未登录，无法刷新课表") }
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            error = "未登录，无法刷新课表",
+                            failure = notLoggedInRefreshFailure(),
+                        )
+                    }
                     return@launch
                 }
                 // ① 先把缓存画出来（loadSemester 渲染本地 + 同步放后台）：
@@ -1584,7 +1645,11 @@ cacheNoticeNeedsLogin = expired,
             when {
                 sel == null && visible.isEmpty() ->
                     _state.update {
-                        it.copy(loading = false, error = "暂时获取不到学期列表，请稍后重试")
+                        it.copy(
+                            loading = false,
+                            error = "暂时获取不到学期列表，请稍后重试",
+                            failure = semesterListFailure(),
+                        )
                     }
                 sel != null && sel.id != cachedSel?.id ->
                     loadSemester(sel, true, forceSync = false)
@@ -1725,3 +1790,20 @@ internal fun noticeForSyncFailure(e: Throwable, staleNotice: String?): String = 
         staleNotice ?: "暂时连不上教务系统 · 点此重试"
     else -> "教务系统暂时异常 · 点此重试"
 }
+
+/** 未登录时点刷新：动作是重新登录（不是"登录已过期"，标题按实际情况写）。 */
+private fun notLoggedInRefreshFailure(): FailurePresentation =
+    AppError.ReLoginRequired("还没登录，所以暂时没法刷新课表，请先登录。")
+        .toPageFailure()
+        .copy(title = "还没登录，无法刷新课表")
+
+/** 刷新后仍拿不到学期列表：按网络/服务波动处理，动作是稍后重试。 */
+private fun semesterListFailure(): FailurePresentation =
+    AppError.Network("暂时获取不到学期列表，请稍后重试")
+        .toPageFailure()
+        .copy(
+            title = "暂时获取不到学期列表",
+            reason = "学校服务暂时没有返回学期列表，可能是网络或学校服务波动。",
+            actionLabel = "稍后重试",
+            whatToDo = "稍等片刻后点右上角刷新重试；如果一直这样，请到「更多 → 诊断」导出日志反馈。",
+        )

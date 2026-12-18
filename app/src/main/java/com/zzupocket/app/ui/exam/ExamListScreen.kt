@@ -26,10 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
-import com.zzupocket.app.core.toUserMessage
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import com.zzupocket.app.core.toUserMessage
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,8 +34,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.FailurePresentation
 import com.zzupocket.app.domain.Exam
 import com.zzupocket.app.domain.grouped
+import com.zzupocket.app.ui.components.FailureCard
+import com.zzupocket.app.ui.components.toPageFailure
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -59,14 +59,16 @@ fun ExamListScreen(
 ) {
     var exams by remember { mutableStateOf<List<Exam>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<FailurePresentation?>(null) }
     val scope = rememberCoroutineScope()
 
     suspend fun load(force: Boolean) {
         loading = true
-        error = null
+        failure = null
+        var cachedAt: Long? = null
         runCatching {
             // 首次进来读缓存立即上屏；随后（或用户点刷新时）再联网更新。
+            cachedAt = AppGraph.examRepository.cachedFetchedAt()
             val cached = AppGraph.examRepository.cachedExams()
             if (cached.isNotEmpty()) {
                 exams = cached
@@ -75,10 +77,8 @@ fun ExamListScreen(
             val fresh = AppGraph.examRepository.refresh(force = force)
             exams = fresh
         }.onFailure { cause ->
-            // 缓存为空且网络失败时才是真的错误；有缓存的话上面的旧数据已经显示出来了。
-            if (exams.isEmpty()) {
-                error = cause.toUserMessage()
-            }
+            // 失败统一走可解释卡片：有缓存时是灰底提示（并告知数据截至何时），无缓存时是主失败卡。
+            failure = cause.toPageFailure(dataAsOf = cachedAt)
         }
         loading = false
     }
@@ -106,21 +106,20 @@ fun ExamListScreen(
     ) { padding ->
         when {
             loading && exams.isEmpty() -> ExamLoadingPane(padding)
-            error != null && exams.isEmpty() -> Column(
+            failure != null && exams.isEmpty() -> Column(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(
-                    error!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                FailureCard(
+                    failure = failure!!,
+                    onRetry = { if (!loading) scope.launch { load(force = true) } },
                 )
                 Text(
                     "考试安排由教务发布；没登录或教务未发布时这里是空的。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 12.dp),
                 )
             }
             exams.isEmpty() -> Column(
@@ -146,6 +145,15 @@ fun ExamListScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    failure?.let { f ->
+                        item {
+                            FailureCard(
+                                failure = f,
+                                subtle = true,
+                                onRetry = { if (!loading) scope.launch { load(force = true) } },
+                            )
+                        }
+                    }
                     items(groups.scheduled, key = { it.key }) { exam -> ExamCard(exam) }
                     if (groups.pending.isNotEmpty()) {
                         item {

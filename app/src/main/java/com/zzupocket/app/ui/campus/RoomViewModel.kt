@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.FailurePresentation
+import com.zzupocket.app.core.toFailurePresentation
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.repo.RoomRepository
 import com.zzupocket.app.data.repo.ScheduleRepository
@@ -31,6 +34,13 @@ data class RoomUiState(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
+    /**
+     * 本次加载/刷新失败时的**统一失败呈现**（标题/原因/动作/数据截至/可展开解释）。
+     * null = 无失败；有快照的非鉴权失败用 [failureSubtle] 渲染成灰底不抢眼的提示。
+     */
+    val failure: FailurePresentation? = null,
+    /** true = 有缓存、只是这次没刷新成功：用灰底变体（红色错误会让人以为账号坏了而反复重登） */
+    val failureSubtle: Boolean = false,
     val campuses: List<Campus> = emptyList(),
     val campusId: Long? = null,
     /** 当前校区的楼栋，**已按展示顺序排好**（北1–5、南1–5 置顶） */
@@ -136,7 +146,7 @@ class RoomViewModel(
     }
 
     private suspend fun bootstrap() {
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true, error = null, failure = null, failureSubtle = false) }
         AppLog.i(TAG, "bootstrap：进页")
         try {
             val periods = scheduleRepo.periods()
@@ -260,13 +270,15 @@ class RoomViewModel(
                 loading = false,
                 loadingMore = false,
                 error = null,
+                failure = null,
+                failureSubtle = false,
                 campusId = s.campusId ?: snap.campusId,
                 snapshotCampusName = filtered.first().campusName.ifBlank { null },
                 groups = groups,
                 loadedRooms = filtered.size,
                 lastFetchedAt = snap.fetchedAt,
                 fromCache = true,
-                notice = noticeOf(snap.fetchedAt),
+                notice = roomNoticeOf(snap.fetchedAt),
             )
         }
         return true
@@ -290,78 +302,24 @@ class RoomViewModel(
 
     private suspend fun degradeToCache(e: Throwable) {
         AppLog.w(TAG, "空教室降级：快照兜底 rows=${allRooms.size} auth=${e is com.zzupocket.app.core.AppError.ReLoginRequired}", e)
+        val failure = e.toFailurePresentation(
+            dataAsOf = _state.value.lastFetchedAt,
+            isOnline = AppGraph.isOnline(),
+        )
         if (allRooms.isNotEmpty()) {
-            // 鉴权失效必须亮出来（红条）：温和的"获取于 HH:mm · 点此刷新"会把它
-            // 吞掉——用户不知道要重新登录，只会觉得"点了刷新没反应"
-            // （2026-11-12 用户实测：令牌过期 + 字典无兜底 → 整页卡死在快照上）。
-            val authMessage = when (e) {
-                is com.zzupocket.app.core.AppError.ReLoginRequired -> e.toUserMessage()
-                // 统一身份验证网关要求认证：重登教务令牌解决不了，必须引导去浏览器认证
-                is com.zzupocket.app.core.AppError.ZeroTrustAuthRequired -> e.toUserMessage()
-                else -> null
-            }
-            _state.update {
-                it.copy(
-                    loading = false,
-                    loadingMore = false,
-                    error = authMessage,
-                    errorNeedsRelogin = e is com.zzupocket.app.core.AppError.ZeroTrustAuthRequired,
-                    fromCache = true,
-                    notice = if (authMessage != null) {
-                        null
-                    } else {
-                        noticeOf(it.lastFetchedAt) ?: "暂时连不上教务系统 · 点此重试"
-                    },
-                )
-            }
+            // 鉴权失效必须亮出来（红条）：温和的灰字会把它吞掉——用户不知道要重新登录，
+            // 只会觉得"点了刷新没反应"（2026-11-12 用户实测）。其余失败有快照时只给灰底说明。
+            _state.update { roomCacheDegraded(it, authMessageOf(e), failure, e is AppError.ZeroTrustAuthRequired) }
         } else {
             // 断网/被拦且**当前日期没有本地数据**：把"本地已有的快照日期"就地列出——
             // 直接回答"存没存、存了哪几天"（2026-11-15 用户反馈的黑盒问题）。
-            val localDays = runCatching {
-                val today = java.time.LocalDate.now()
-                scheduleRepo.roomSnapshotSummary()
-                    .sortedBy { it.date }
-                    .joinToString("、") { s ->
-                        val d = java.time.LocalDate.parse(s.date)
-                        val label = when (java.time.temporal.ChronoUnit.DAYS.between(today, d)) {
-                            0L -> "今天"
-                            1L -> "明天"
-                            2L -> "后天"
-                            -1L -> "昨天"
-                            else -> d.format(java.time.format.DateTimeFormatter.ofPattern("M月d日"))
-                        }
-                        "$label（${s.rooms} 间）"
-                    }
-            }.getOrNull().orEmpty()
-            _state.update {
-                it.copy(
-                    loading = false,
-                    error = e.toUserMessage() +
-                        if (localDays.isNotBlank()) {
-                            "\n本地已有快照：$localDays\n（详情见首页右上角的登录状态页 →「空教室本地快照」）"
-                        } else {
-                            ""
-                        },
-                    errorNeedsRelogin = e is com.zzupocket.app.core.AppError.ZeroTrustAuthRequired,
-                )
-            }
+            val localDays = runCatching { localSnapshotDays(scheduleRepo) }.getOrNull().orEmpty()
+            _state.update { noCacheRoomDegraded(it, e, failure, localDays) }
         }
     }
 
     /** 空教室缓存有效期：30 分钟（当天课表，变化少但毕竟是"现在是否有课"） */
     private val ROOM_TTL_MS = 30L * 60 * 1000
-
-    /** 一行灰字里的"获取于 HH:MM"；不是今天的快照要带日期——昨天的 09:34 看起来像今天会误导人 */
-    private fun noticeOf(fetchedAt: Long?): String? = fetchedAt?.let {
-        val zoned = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
-        val time = zoned.toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-        val day = when (zoned.toLocalDate()) {
-            java.time.LocalDate.now() -> ""
-            java.time.LocalDate.now().minusDays(1) -> "昨天 "
-            else -> zoned.toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("M月d日 ")) + " "
-        }
-        "获取于 " + day + time
-    }
 
     /**
      * 用本地快照渲染当前日期；返回 true 表示有可用快照。
@@ -394,6 +352,8 @@ class RoomViewModel(
             it.copy(
                 loading = false,
                 error = null,
+                failure = null,
+                failureSubtle = false,
                 // 快照自带 campusId：字典没起来时用它顶上（校区名同取快照），
                 // 这样后续 refresh 的 fetch 有 campusId 可用，不会卡死
                 campusId = s.campusId ?: snapCampusId,
@@ -410,7 +370,7 @@ class RoomViewModel(
                 lastFetchedAt = snap.fetchedAt,
                 fromCache = true,
                 // 只要来自快照就必须标时间，避免被当成"此刻的实时状态"
-                notice = noticeOf(snap.fetchedAt),
+                notice = roomNoticeOf(snap.fetchedAt),
             )
         }
         return true
@@ -509,6 +469,8 @@ class RoomViewModel(
                 loading = false,
                 loadingMore = false,
                 error = null,
+                failure = null,
+                failureSubtle = false,
                 page = currentPage,
                 totalPages = totalPages,
                 loadedRooms = allRooms.size,
@@ -599,7 +561,7 @@ class RoomViewModel(
             AppLog.w(TAG, "refresh：被 loading 守卫拦下（上一轮未结束）")
             return
         }
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true, error = null, failure = null, failureSubtle = false) }
         viewModelScope.launch {
             // 字典强刷一次（成功则落盘也更新）。失败**不能吞**：
             // campusId 还没就绪时 fetch 无从谈起，把真实原因（典型：登录已失效）
@@ -716,6 +678,8 @@ class RoomViewModel(
                 loading = false,
                 loadingMore = false,
                 error = null,
+                failure = null,
+                failureSubtle = false,
                 groups = groups,
                 loadedRooms = filtered.size,
                 fromCache = true,
@@ -727,7 +691,7 @@ class RoomViewModel(
                         "本地快照里没有所选楼栋的数据 · 联网后自动重试"
                     }
                 } else {
-                    noticeOf(it.lastFetchedAt)
+                    roomNoticeOf(it.lastFetchedAt)
                 },
             )
         }
@@ -746,6 +710,8 @@ class RoomViewModel(
                 loading = false,
                 loadingMore = false,
                 error = null,
+                failure = null,
+                failureSubtle = false,
                 groups = emptyList(),
                 loadedRooms = 0,
                 fromCache = true,
@@ -871,3 +837,95 @@ internal fun shouldSaveSnapshotOnBrowse(
     page: Int,
     totalPages: Int,
 ): Boolean = buildingFilterEmpty && totalPages > 0 && page >= totalPages
+
+/**
+ * 一行灰字里的"获取于 HH:MM"；不是今天的快照要带日期——昨天的 09:34 看起来像今天会误导人。
+ * 提到类外是给 RoomViewModel 减负（静态检查 LargeClass 阈值），也方便直接单测。
+ */
+internal fun roomNoticeOf(fetchedAt: Long?): String? = fetchedAt?.let {
+    val zoned = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+    val time = zoned.toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+    val day = when (zoned.toLocalDate()) {
+        java.time.LocalDate.now() -> ""
+        java.time.LocalDate.now().minusDays(1) -> "昨天 "
+        else -> zoned.toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("M月d日 ")) + " "
+    }
+    "获取于 " + day + time
+}
+
+/** 只有会改变处置方式的鉴权类失败才亮出红条；网络类的有快照时走灰底说明。 */
+private fun authMessageOf(e: Throwable): String? = when (e) {
+    is AppError.ReLoginRequired -> e.toUserMessage()
+    // 统一身份验证网关要求认证：重登教务令牌解决不了，必须引导去浏览器认证
+    is AppError.ZeroTrustAuthRequired -> e.toUserMessage()
+    else -> null
+}
+
+/**
+ * 有快照时的降级状态：鉴权失败（[authMessage] 非空）红条 + 正常色卡；
+ * 其余失败只给灰底 FailureCard（[RoomUiState.failureSubtle]），不吓人。
+ */
+internal fun roomCacheDegraded(
+    s: RoomUiState,
+    authMessage: String?,
+    failure: FailurePresentation,
+    gateway: Boolean,
+): RoomUiState = s.copy(
+    loading = false,
+    loadingMore = false,
+    error = authMessage,
+    errorNeedsRelogin = gateway,
+    failure = failure,
+    failureSubtle = authMessage == null,
+    fromCache = true,
+    notice = if (authMessage != null) null else roomNoticeOf(s.lastFetchedAt) ?: "暂时连不上教务系统 · 点此重试",
+)
+
+/** 无快照时的降级状态：统一失败卡 + 把本地已保存的快照日期如实列出来。 */
+internal fun noCacheRoomDegraded(
+    s: RoomUiState,
+    e: Throwable,
+    failure: FailurePresentation,
+    localDays: String,
+): RoomUiState {
+    val localNote = if (localDays.isNotBlank()) "本地已有快照：$localDays" else null
+    val legacyError = e.toUserMessage() +
+        if (localDays.isNotBlank()) {
+            "\n本地已有快照：$localDays\n（详情见首页右上角的登录状态页 →「空教室本地快照」）"
+        } else {
+            ""
+        }
+    return s.copy(
+        loading = false,
+        error = legacyError,
+        errorNeedsRelogin = e is AppError.ZeroTrustAuthRequired,
+        failure = failure.copy(
+            dataAsOf = null,
+            note = localNote,
+            whatToDo = if (localDays.isNotBlank()) {
+                failure.whatToDo + " 你本地已保存过这些日期的快照：$localDays，可以在筛选面板的「本地保存」里离线查看。"
+            } else {
+                failure.whatToDo
+            },
+        ),
+        failureSubtle = false,
+    )
+}
+
+/** 本地已保存的快照日期清单（"今天（36 间）、明天（12 间）"）。 */
+private suspend fun localSnapshotDays(repo: ScheduleRepository): String {
+    val today = java.time.LocalDate.now()
+    return repo.roomSnapshotSummary()
+        .sortedBy { it.date }
+        .joinToString("、") { s ->
+            val d = java.time.LocalDate.parse(s.date)
+            val label = when (java.time.temporal.ChronoUnit.DAYS.between(today, d)) {
+                0L -> "今天"
+                1L -> "明天"
+                2L -> "后天"
+                -1L -> "昨天"
+                else -> d.format(java.time.format.DateTimeFormatter.ofPattern("M月d日"))
+            }
+            "$label（${s.rooms} 间）"
+        }
+}

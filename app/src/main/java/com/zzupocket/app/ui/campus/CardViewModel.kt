@@ -3,6 +3,8 @@ package com.zzupocket.app.ui.campus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.FailurePresentation
+import com.zzupocket.app.core.toFailurePresentation
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.prefs.CardBalanceStore
 import com.zzupocket.app.data.repo.CardRepository
@@ -100,6 +102,8 @@ data class CardFilterState(
 data class CardUiState(
     val loading: Boolean = false,
     val error: String? = null,
+    /** 本次刷新失败时的统一失败呈现（标题/原因/动作/数据截至/可展开解释）；null = 无失败 */
+    val failure: FailurePresentation? = null,
     val balance: Double? = null,
     val balanceAt: Long? = null,
     val summary: CardSummary = CardSummary(),
@@ -151,12 +155,14 @@ class CardViewModel(
     }
 
     private suspend fun syncAndRefreshBalance() {
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true, error = null, failure = null) }
         var error: String? = null
+        var firstFailure: Throwable? = null
         runCatching {
             if (repo.count() == 0) repo.syncAll() else repo.syncRecent()
         }.onFailure {
             error = it.toUserMessage()
+            if (firstFailure == null) firstFailure = it
             // 流水拉取失败（网关要重新认证 / 一卡通接口变更）用户只看到一句错误文案，
             // 落盘才能事后判断是哪一环断了。
             com.zzupocket.app.core.log.RollingLog.event("CardVM", "校园卡流水同步失败", it)
@@ -170,10 +176,14 @@ class CardViewModel(
             }
             .onFailure {
                 if (error == null) error = it.toUserMessage()
+                if (firstFailure == null) firstFailure = it
                 com.zzupocket.app.core.log.RollingLog.event("CardVM", "校园卡余额查询失败", it)
             }
         reloadFromDb()
-        _state.update { it.copy(loading = false, error = error, synced = true) }
+        // 数据截至时间：优先余额的获取时间，其次最新一笔流水的时间
+        val dataAsOf = _state.value.balanceAt ?: _state.value.latest
+        val failure = firstFailure?.toFailurePresentation(dataAsOf = dataAsOf, isOnline = AppGraph.isOnline())
+        _state.update { it.copy(loading = false, error = error, failure = failure, synced = true) }
     }
 
     private suspend fun reloadFromDb() {

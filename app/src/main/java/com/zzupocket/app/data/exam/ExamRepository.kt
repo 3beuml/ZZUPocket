@@ -35,6 +35,11 @@ class ExamRepository(
         readCache()?.map { it.toDomain() } ?: emptyList()
     }
 
+    /** 缓存写入时间（失败提示里的「数据截至」用）；没有缓存返回 null。 */
+    suspend fun cachedFetchedAt(): Long? = withContext(Dispatchers.IO) {
+        runCatching { db.kvCacheDao().get(EXAM_CACHE_KEY)?.fetchedAt }.getOrNull()
+    }
+
     /**
      * 拉取最新待考安排并写缓存。
      *

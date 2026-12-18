@@ -393,15 +393,17 @@ class EasClient(
                 AppLog.i(TAG_AUTH, "网关自动认证成功，重试原请求：$path")
                 return
             }
+            val needsAppLogin = gateway?.hasStoredCredentials() == false
             throw AppError.ZeroTrustAuthRequired(
-                // 没存过密码（升级后还没重新登录过）→ 指路 app 内登录，一次到位。
-                // 注意：这句话出现时 RoomScreen 的红条下必有「去补录密码」按钮，别指错路。
-                if (gateway?.hasStoredCredentials() == false) {
+                // message 保留给日志/诊断；用户侧文案由 FailurePresentation 统一生成
+                // （needsAppLogin 会让「我该怎么办」补上"重新登录一次以便自动续期"）。
+                if (needsAppLogin) {
                     "校园网安全网关要求认证：请点下方「去补录密码」重新登录一次——" +
                         "新版会记住密码，之后网关过期会自动恢复，无需再管。"
                 } else {
                     "校园网安全网关要求认证：请用浏览器打开教务系统（jwxt.zzu.edu.cn）完成登录，回来再点刷新。"
                 },
+                needsAppLogin = needsAppLogin,
             )
         }
         val short = url?.let { u -> "${u.host}${u.encodedPath}" } ?: location?.take(120)

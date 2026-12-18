@@ -3,6 +3,9 @@ package com.zzupocket.app.ui.campus
 import com.zzupocket.app.data.prefs.CardBalanceStore
 import kotlinx.coroutines.cancel
 import androidx.lifecycle.viewModelScope
+import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.FailureAction
+import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.data.repo.CardRepository
 import com.zzupocket.app.domain.CardTransaction
 import io.mockk.coEvery
@@ -218,6 +221,30 @@ class CardViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         // 关键回归点：失败路径也必须把 loading 收回来，否则刷新按钮被守卫永久拦下
         assertFalse("失败后不应仍 loading", vm.state.value.loading)
         assertNotNull("失败应有错误文案", vm.state.value.error)
+        assertNotNull("失败应有统一失败呈现", vm.state.value.failure)
+        assertNull("未知异常没有可用的缓存时间", vm.state.value.failure!!.dataAsOf)
+    }
+
+    @Test
+    fun `一卡通令牌过期时失败呈现给重新登录动作并带数据截至时间`() = runTest(dispatcher) {
+        val repo = mockk<CardRepository>(relaxed = true)
+        coEvery { repo.count() } returns 1
+        coEvery { repo.syncRecent(any()) } throws AppError.ReLoginRequired("一卡通会话已过期，请重新登录")
+        coEvery { repo.balance() } returns 88.5
+        coEvery { repo.all() } returns listOf(tx("1", 0, -10.0))
+        val store = mockk<CardBalanceStore>(relaxed = true)
+
+        val vm = CardViewModel(repo = repo, balanceStore = store)
+        advanceUntilIdle()
+
+        val f = vm.state.value.failure
+        assertNotNull(f)
+        assertEquals(FailureKind.RELOGIN_REQUIRED, f!!.kind)
+        assertEquals(FailureAction.RELOGIN, f.action)
+        assertEquals("重新登录", f.actionLabel)
+        assertNotNull("余额查到了 → 数据截至时间应有值", f.dataAsOf)
+        assertEquals(vm.state.value.balanceAt, f.dataAsOf)
+        vm.viewModelScope.cancel()
     }
 
     @Test

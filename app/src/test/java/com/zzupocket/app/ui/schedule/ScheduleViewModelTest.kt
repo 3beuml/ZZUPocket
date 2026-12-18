@@ -2,6 +2,8 @@ package com.zzupocket.app.ui.schedule
 
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.FailureAction
+import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.core.WeekSettings
 import com.zzupocket.app.data.exam.ExamRepository
 import com.zzupocket.app.data.gms.GmsClient
@@ -429,6 +431,13 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         assertNotNull("无缓存时应把失败原因摆出来", s.gmsError)
         assertTrue("错误文案不能为空", s.gmsError!!.isNotBlank())
         assertFalse("失败后不能卡在 gmsBusy", s.gmsBusy)
+        val failure = s.gmsFailure
+        assertNotNull("研究生硬失败也要有统一失败呈现", failure)
+        assertEquals(FailureKind.CAMPUS_NETWORK_REQUIRED, failure!!.kind)
+        assertEquals(FailureAction.OPEN_WIFI_SETTINGS, failure.action)
+        assertEquals("打开 Wi-Fi 设置", failure.actionLabel)
+        assertTrue("下一步要能指导切到校园网后重试", failure.whatToDo.contains("重试"))
+        assertNull("无缓存时没有数据截至时间", failure.dataAsOf)
     }
 
     @Test
@@ -446,5 +455,10 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
             s.gmsError?.contains("没拿到研究生系统的登录会话") == true,
         )
         assertFalse("失败后不能卡在 gmsBusy", s.gmsBusy)
+        val failure = s.gmsFailure
+        assertNotNull("没拿到会话也应给出统一失败呈现", failure)
+        assertEquals(FailureKind.RELOGIN_REQUIRED, failure!!.kind)
+        assertEquals(FailureAction.RELOGIN, failure.action)
+        assertEquals("重新登录研究生系统", failure.actionLabel)
     }
 }

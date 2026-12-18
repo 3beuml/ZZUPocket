@@ -35,6 +35,12 @@ sealed class AppError(message: String, cause: Throwable? = null) : Exception(mes
      * "可信会话"掉了，教务所有接口都会被 302 到认证门户。app 无法代登，
      * 用户必须去浏览器完成一次认证。与 [ReLoginRequired]（教务令牌）是两回事，
      * 界面提示必须分开——用户重登教务令牌解决不了这个。
+     *
+     * [needsAppLogin]：本机还没存过自动认证凭据（升级后没重新登录过）。
+     * 用浏览器认证仍然有效，但完成后最好在 App 里再登录一次，之后网关过期才能自动续期。
      */
-    class ZeroTrustAuthRequired(message: String) : AppError(message)
+    class ZeroTrustAuthRequired(
+        message: String,
+        val needsAppLogin: Boolean = false,
+    ) : AppError(message)
 }

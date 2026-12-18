@@ -82,6 +82,7 @@ import com.zzupocket.app.domain.ROOM_SNAPSHOT_COMPLETE_MIN_ROOMS
 import com.zzupocket.app.domain.RoomRow
 import com.zzupocket.app.domain.RoomSnapshotSummary
 import com.zzupocket.app.ui.components.DescriptionText
+import com.zzupocket.app.ui.components.FailureCard
 import com.zzupocket.app.ui.components.HintText
 import com.zzupocket.app.ui.components.RelativeTime
 import java.time.Instant
@@ -233,21 +234,17 @@ fun RoomScreen(
                     .padding(horizontal = 12.dp),
             )
 
-            state.error?.let { message ->
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    // 网关认证类错误：给"去补录密码"直达按钮——已登录老用户没有登出功能，
-                    // 这是他们走到登录表单、让自动认证拿到密码的唯一路径
-                    if (state.errorNeedsRelogin) {
-                        TextButton(onClick = onOpenLogin, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                            Text("去补录密码（登录一次即可，之后自动恢复）")
-                        }
-                    }
-                }
+            // 统一失败提示：标题 / 原因 / 一个可执行动作 / 数据截至 / 可展开解释。
+            // 有快照的非鉴权失败用灰底变体（subtle），鉴权类失败保持醒目；
+            // 网关认证且 App 没存过凭据时，动作是「重新登录（记住密码后可自动认证）」→ onOpenLogin。
+            state.failure?.let { failure ->
+                FailureCard(
+                    failure = failure,
+                    subtle = state.failureSubtle,
+                    onRetry = vm::refresh,
+                    onRelogin = onOpenLogin,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
             }
 
             UnitHeaderRow(state.periods, unitMarks, currentUnit)
@@ -325,4 +322,3 @@ fun RoomScreen(
         RawRoomDialog(room = room, onDismiss = vm::closeRaw)
     }
 }
-

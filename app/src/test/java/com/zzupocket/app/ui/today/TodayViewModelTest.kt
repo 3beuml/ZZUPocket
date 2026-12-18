@@ -1,6 +1,9 @@
 package com.zzupocket.app.ui.today
 
 import androidx.lifecycle.viewModelScope
+import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.FailureAction
+import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.RoomCatalogData
@@ -20,6 +23,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -152,6 +157,56 @@ class TodayViewModelTest : com.zzupocket.app.ViewModelTestBase() {
             "房间提示应是可读名，实际：${vm.state.value.roomHint}",
             vm.state.value.roomHint.contains("松园 2 号楼"),
         )
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `刷新失败时给出统一失败呈现与数据截至时间`() = runTest(dispatcher) {
+        val ts = 1_766_000_000_000L
+        val r = repo(rooms = "302" to "3021")
+        coEvery { r.refreshAll(any(), any()) } returns ElectricityRepository.Snapshot(
+            light = ElectricityRepository.MeterState(
+                accountType = "light", roomId = "302", kwh = 12.5, fetchedAt = ts, error = null,
+            ),
+            ac = ElectricityRepository.MeterState(
+                accountType = "ac", roomId = "3021", kwh = null, fetchedAt = null,
+                error = AppError.ReLoginRequired("一卡通会话已过期，请重新登录"),
+            ),
+        )
+        val vm = bootVm(r, ports(loggedIn = true))
+
+        val f = vm.state.value.failure
+        assertNotNull("失败后应有统一失败呈现", f)
+        assertEquals(FailureKind.RELOGIN_REQUIRED, f!!.kind)
+        assertEquals("重新登录", f.actionLabel)
+        assertEquals("数据截至应取成功那一路的读数时间", ts, f.dataAsOf)
+        assertTrue("应保留可展开解释", f.why.isNotBlank() && f.whatToDo.isNotBlank())
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `网关拦截时失败呈现动作为一键浏览器认证`() = runTest(dispatcher) {
+        val r = repo(rooms = "302" to "3021")
+        coEvery { r.refreshAll(any(), any()) } returns ElectricityRepository.Snapshot(
+            light = ElectricityRepository.MeterState(
+                accountType = "light", roomId = "302", kwh = null, fetchedAt = null,
+                error = AppError.ZeroTrustAuthRequired("网关拦截"),
+            ),
+            ac = ElectricityRepository.MeterState(
+                accountType = "ac", roomId = "3021", kwh = null, fetchedAt = null, error = null,
+            ),
+        )
+        val vm = bootVm(r, ports(loggedIn = true))
+
+        val f = vm.state.value.failure!!
+        assertEquals(FailureKind.GATEWAY_AUTH_REQUIRED, f.kind)
+        assertEquals(FailureAction.OPEN_GATEWAY_AUTH, f.action)
+        assertEquals("用浏览器完成校园网认证", f.actionLabel)
+        assertNull("没有缓存时数据截至为空", f.dataAsOf)
 
         vm.viewModelScope.cancel()
         advanceUntilIdle()

@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.FailurePresentation
+import com.zzupocket.app.core.toFailurePresentation
 import com.zzupocket.app.core.toUserMessage
+import com.zzupocket.app.ui.components.toPageFailure
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ElectricityRepository
 import com.zzupocket.app.domain.DayUsage
@@ -38,6 +41,11 @@ data class TodayUiState(
     val loading: Boolean = false,
     /** 任一表计用的是旧数据（离线 / 令牌失效） */
     val stale: Boolean = false,
+    /**
+     * 本次刷新失败时的**统一失败呈现**（标题 / 原因 / 动作 / 数据截至 / 可展开解释）。
+     * null = 没有失败。旧字段 `error` 仍保留给逐表计的小字与既有测试。
+     */
+    val failure: FailurePresentation? = null,
     val roomHint: String = "",
     /** 近 7 天每天用了多少度（照明 + 空调分开，用来画堆叠小柱） */
     val trend: List<UsageTrendBar> = emptyList(),
@@ -87,10 +95,10 @@ class TodayViewModel(
                 // 先从库里读 —— 断网也有东西显示
                 loadFromDb()
             }.onFailure {
-                _state.update { s -> s.copy(loading = false) }
+                _state.update { s -> s.copy(loading = false, failure = it.toPageFailure()) }
             }
             runCatching { autoRefreshIfStale() }
-                .onFailure { _state.update { s -> s.copy(loading = false) } }
+                .onFailure { _state.update { s -> s.copy(loading = false, failure = it.toPageFailure()) } }
         }
     }
 
@@ -164,7 +172,7 @@ class TodayViewModel(
     fun refresh() {
         viewModelScope.launch {
             runCatching { doRefresh() }.onFailure {
-                _state.update { s -> s.copy(loading = false, stale = true) }
+                _state.update { s -> s.copy(loading = false, stale = true, failure = it.toPageFailure()) }
             }
         }
     }
@@ -174,7 +182,7 @@ class TodayViewModel(
         viewModelScope.launch {
             _state.update { it.copy(loggedIn = ports.isLoggedIn()) }
             runCatching { autoRefreshIfStale() }.onFailure {
-                _state.update { s -> s.copy(loading = false) }
+                _state.update { s -> s.copy(loading = false, failure = it.toPageFailure()) }
             }
         }
     }
@@ -189,6 +197,11 @@ class TodayViewModel(
 
             val needRelogin = listOfNotNull(snap.light.error, snap.ac.error)
                 .any { it is AppError.ReLoginRequired }
+
+            // 统一失败呈现：取两路里第一个失败；「数据截至」用成功（或缓存）的那一路的最新时间
+            val firstError = snap.light.error ?: snap.ac.error
+            val dataAsOf = listOfNotNull(snap.light.fetchedAt, snap.ac.fetchedAt).maxOrNull()
+            val failure = firstError?.toFailurePresentation(dataAsOf = dataAsOf, isOnline = AppGraph.isOnline())
 
             _state.update {
                 it.copy(
@@ -207,13 +220,14 @@ class TodayViewModel(
                         roomId = acRoom,
                     ),
                     stale = snap.light.error != null || snap.ac.error != null,
+                    failure = failure,
                     roomHint = roomLabel(lightRoom, acRoom),
                 )
             }
             // 新读数落库了，趋势跟着重算
             loadTrend(lightRoom, acRoom)
         }.onFailure {
-            _state.update { s -> s.copy(loading = false, stale = true) }
+            _state.update { s -> s.copy(loading = false, stale = true, failure = it.toPageFailure()) }
         }
     }
 

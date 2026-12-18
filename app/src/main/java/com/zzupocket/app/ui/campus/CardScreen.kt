@@ -58,6 +58,7 @@ import com.zzupocket.app.domain.CardStats
 import com.zzupocket.app.domain.CardTotals
 import com.zzupocket.app.domain.CardTransaction
 import com.zzupocket.app.ui.components.RelativeTime
+import com.zzupocket.app.ui.components.FailureCard
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -122,12 +123,12 @@ fun CardScreen(
                 }
             }
 
-            state.error?.let { message ->
+            // 统一失败提示（标题 / 原因 / 可执行动作 / 数据截至 / 可展开解释）。
+            state.failure?.let { failure ->
                 item {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                    FailureCard(
+                        failure = failure,
+                        onRetry = vm::refresh,
                     )
                 }
             }

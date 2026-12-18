@@ -3,6 +3,8 @@ package com.zzupocket.app.ui.campus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.FailurePresentation
+import com.zzupocket.app.core.toFailurePresentation
 import com.zzupocket.app.core.toUserMessage
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.repo.ElectricityRepository
@@ -116,6 +118,8 @@ data class OnlinePickerUi(
 data class ElectricityUiState(
     val loading: Boolean = false,
     val error: String? = null,
+    /** 本次刷新失败时的统一失败呈现（标题/原因/动作/数据截至/可展开解释）；null = 无失败 */
+    val failure: FailurePresentation? = null,
     val loggedIn: Boolean = false,
     val price: Double = EnergyStats.DEFAULT_PRICE_PER_KWH.toDouble(),
     val light: MeterUi? = null,
@@ -212,12 +216,14 @@ class ElectricityViewModel(
             load()
             return
         }
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true, error = null, failure = null) }
         viewModelScope.launch {
             val snapshot = repo.refreshAll(lightRoom, acRoom)
-            val error = snapshot.light.error?.toUserMessage()
-                ?: snapshot.ac.error?.toUserMessage()
-            _state.update { it.copy(loading = false, error = error) }
+            val firstError = snapshot.light.error ?: snapshot.ac.error
+            val error = firstError?.toUserMessage()
+            val dataAsOf = listOfNotNull(snapshot.light.fetchedAt, snapshot.ac.fetchedAt).maxOrNull()
+            val failure = firstError?.toFailurePresentation(dataAsOf = dataAsOf, isOnline = AppGraph.isOnline())
+            _state.update { it.copy(loading = false, error = error, failure = failure) }
             load()
         }
     }

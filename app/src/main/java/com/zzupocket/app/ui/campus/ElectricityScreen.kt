@@ -55,6 +55,7 @@ import com.zzupocket.app.domain.decodeRoomId
 import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergyStats
 import com.zzupocket.app.ui.components.RelativeTime
+import com.zzupocket.app.ui.components.FailureCard
 import java.time.format.DateTimeFormatter
 
 private val DAY_FMT = DateTimeFormatter.ofPattern("M月d日")
@@ -136,11 +137,11 @@ fun ElectricityScreen(
         ) {
             Spacer(Modifier.height(2.dp))
 
-            if (state.error != null) {
-                Text(
-                    text = state.error!!,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+            // 统一失败提示（标题 / 原因 / 可执行动作 / 数据截至 / 可展开解释）。
+            state.failure?.let { failure ->
+                FailureCard(
+                    failure = failure,
+                    onRetry = vm::refresh,
                 )
             }
 

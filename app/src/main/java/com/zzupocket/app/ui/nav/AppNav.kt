@@ -1,6 +1,5 @@
 package com.zzupocket.app.ui.nav
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -91,6 +90,7 @@ import com.zzupocket.app.ui.settings.ClassReminderSettingsScreen
 import com.zzupocket.app.ui.settings.WidgetSettingsScreen
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
 import com.zzupocket.app.ui.components.LocalShowDescriptions
+import com.zzupocket.app.ui.components.openInBrowser
 import com.zzupocket.app.ui.campus.CampusScreen
 import com.zzupocket.app.ui.campus.CardScreen
 import com.zzupocket.app.ui.campus.ElectricityScreen
@@ -312,6 +312,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) { innerPadding ->
             Box(Modifier.fillMaxSize().padding(innerPadding)) {
+                // 失败卡的「重新登录」动作统一从这里取导航回调（页面无需多传参数）
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.zzupocket.app.ui.components.LocalOpenLogin provides
+                        { navController.navigate(ROUTE_LOGIN) },
+                ) {
                 NavHost(
                     navController = navController,
                     startDestination = Destination.TODAY.route,
@@ -521,6 +526,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onLoggedOut = { navController.popBackStack() },
                     )
+                }
                 }
                 }
 
@@ -867,25 +873,5 @@ private fun NewsRadarHost(
             }
             throw e
         }
-    }
-}
-
-/**
- * 用**系统默认浏览器**打开一个外部网址。
- *
- * 为什么不内嵌 WebView：外部站点（如第三方充电桩站）随时可能改版、失效或要求登录，
- * 内嵌就得跟着适配，而且用户看不到地址栏、难以判断"这是不是官方站"。交给浏览器最稳，
- * App 只负责带路。
- *
- * 打不开时给一句 Toast：设备上没有浏览器（极少见但确实存在，如精简 ROM）时
- * `startActivity` 会抛 ActivityNotFoundException，静默失败用户只会以为"点了没反应"。
- */
-internal fun openInBrowser(context: android.content.Context, url: String) {
-    val intent = android.content.Intent(
-        android.content.Intent.ACTION_VIEW,
-        android.net.Uri.parse(url),
-    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }.onFailure {
-        android.widget.Toast.makeText(context, "没有找到可用的浏览器", android.widget.Toast.LENGTH_SHORT).show()
     }
 }

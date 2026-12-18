@@ -41,12 +41,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.zzupocket.app.core.AppError
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.FailureKind
+import com.zzupocket.app.core.FailurePresentation
 import com.zzupocket.app.domain.LibRecordsSnapshot
 import com.zzupocket.app.domain.LibRecord
 import com.zzupocket.app.domain.LibRecordStats
 import com.zzupocket.app.ui.components.GlassCard
+import com.zzupocket.app.ui.components.FailureCard
+import com.zzupocket.app.ui.components.toPageFailure
 import com.zzupocket.app.ui.focus.FocusHeatmap
 import com.zzupocket.app.ui.focus.HeatmapLegend
 import java.time.LocalDate
@@ -132,7 +135,6 @@ fun LibRecordsScreen(
     vm: LibRecordsViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val today = remember { LocalDate.now() }
 
     Scaffold(
         topBar = {
@@ -157,156 +159,159 @@ fun LibRecordsScreen(
                 contentAlignment = Alignment.Center,
             ) { CircularProgressIndicator() }
 
-            state.needRelogin -> ReloginPane(
+            // 无缓存且拉取失败：统一失败卡。会话过期会映射成「打开图书馆页重新登录」专用指引，
+            // 其余（断网 / 网关 / 服务端错误）按各自类型给出对应动作。
+            state.snapshot == null -> LibFailurePane(
                 padding = padding,
                 cause = state.loadCause,
-                onOpenLibrary = onOpenLibrary,
-            )
-
-            state.snapshot == null -> ErrorPane(
-                padding = padding,
-                message = state.loadCause?.message ?: "加载失败",
                 onRetry = { vm.refresh() },
+                onOpenLibrary = onOpenLibrary,
             )
 
             else -> RecordsBody(
                 padding = padding,
                 state = state,
-                today = today,
-                onSelectDay = { vm.selectDay(it) },
-                onToggleTab = { vm.toggleTab(it) },
-                onOpenLibrary = onOpenLibrary,
+                actions = RecordsActions(
+                    onSelectDay = { vm.selectDay(it) },
+                    onToggleTab = { vm.toggleTab(it) },
+                    onOpenLibrary = onOpenLibrary,
+                    onRetry = { vm.refresh() },
+                ),
             )
         }
     }
 }
 
+/** 记录列表里的用户动作（打包成对象，避免 composable 参数超过静态检查阈值）。 */
+private data class RecordsActions(
+    val onSelectDay: (LocalDate?) -> Unit,
+    val onToggleTab: (Boolean) -> Unit,
+    val onOpenLibrary: () -> Unit,
+    val onRetry: () -> Unit,
+)
+
 @Composable
 private fun RecordsBody(
     padding: androidx.compose.foundation.layout.PaddingValues,
     state: LibRecordsState,
-    today: LocalDate,
-    onSelectDay: (LocalDate?) -> Unit,
-    onToggleTab: (Boolean) -> Unit,
-    onOpenLibrary: () -> Unit,
+    actions: RecordsActions,
 ) {
     val snap = state.snapshot ?: return
     val list = if (state.showReneges) snap.reneges else snap.records
     val counts = snap.countsByDay
+    val today = remember { LocalDate.now() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 缓存横幅：显示的是本地缓存时如实告知 + 给更新入口（不隐瞒数据新旧）
+        // 有缓存但本次没刷新成功：灰底 FailureCard 如实告知数据截至何时 + 按失败类型给下一步
+        // （会话过期 → 打开图书馆页重新登录；其余 → 重试）。
         if (state.loadFailed) {
             item {
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            "显示的是 ${java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.getDefault())
-                                .format(java.util.Date(snap.fetchedAt))} 拉取的记录",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            when (state.loadCause) {
-                                is AppError.ReLoginRequired ->
-                                    "图书馆会话已过期（实测半天到两天就会过期）。点下面去图书馆页打开一次（会自动登录），回来刷新即可更新。"
-                                else ->
-                                    "刚才没能连上图书馆系统。换个网络或稍后再点右上角刷新。"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Button(onClick = onOpenLibrary, modifier = Modifier.padding(top = 4.dp)) {
-                            Text("去图书馆页更新")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 热力图卡片（与学习统计页同款）
-        item {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "预约热力图",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    FocusHeatmap(
-                        secondsByDay = counts,
-                        today = today,
-                        selectedDay = state.selectedDay,
-                        onDayClick = { day -> onSelectDay(if (day == state.selectedDay) null else day) },
-                        tierOf = LibRecordStats::heatTier,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    state.selectedDay?.let { day ->
-                        Text(
-                            text = "${day.format(DateTimeFormatter.ISO_LOCAL_DATE)}：预约 ${counts[day] ?: 0} 次",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                    HeatmapLegend(
-                        Modifier.padding(horizontal = 16.dp),
-                        unitText = "1 格 = 1 次预约",
-                    )
-                }
-            }
-        }
-
-        // tab 切换
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !state.showReneges,
-                    onClick = { onToggleTab(false) },
-                    label = { Text("预约记录（${snap.records.size}）") },
-                )
-                FilterChip(
-                    selected = state.showReneges,
-                    onClick = { onToggleTab(true) },
-                    label = { Text("违约记录（${snap.reneges.size}）") },
+                FailureCard(
+                    failure = libFailure(state.loadCause, snap.fetchedAt),
+                    subtle = true,
+                    onRetry = actions.onRetry,
+                    onRelogin = actions.onOpenLibrary,
                 )
             }
         }
-
-        if (list.isEmpty()) {
-            item {
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Text(
-                        if (state.showReneges) {
-                            "没有违约记录。保持住：累计 3 次违约会被暂停预约权限 7 天。"
-                        } else {
-                            "还没有预约记录 —— 去图书馆约一次座位，回来刷新就能看到。"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-            }
-        }
-
+        item { RecordsHeatmapCard(state, snap, today, actions.onSelectDay) }
+        item { RecordsTabs(state, snap, actions.onToggleTab) }
+        if (list.isEmpty()) item { RecordsEmptyCard(state.showReneges) }
         items(list) { record -> RecordCard(record) }
+        item { RecordsFooter(snap) }
+    }
+}
 
-        item {
+/** 预约热力图卡片（与学习统计页同款）。 */
+@Composable
+private fun RecordsHeatmapCard(
+    state: LibRecordsState,
+    snap: LibRecordsSnapshot,
+    today: LocalDate,
+    onSelectDay: (LocalDate?) -> Unit,
+) {
+    val counts = snap.countsByDay
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Text(
-                text = "共 ${snap.records.size} 条预约、${snap.reneges.size} 条违约 · 数据来自图书馆预约系统",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp),
+                text = "预约热力图",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            FocusHeatmap(
+                secondsByDay = counts,
+                today = today,
+                selectedDay = state.selectedDay,
+                onDayClick = { day -> onSelectDay(if (day == state.selectedDay) null else day) },
+                tierOf = LibRecordStats::heatTier,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            state.selectedDay?.let { day ->
+                Text(
+                    text = "${day.format(DateTimeFormatter.ISO_LOCAL_DATE)}：预约 ${counts[day] ?: 0} 次",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+            HeatmapLegend(
+                Modifier.padding(horizontal = 16.dp),
+                unitText = "1 格 = 1 次预约",
             )
         }
     }
+}
+
+/** 「预约记录 / 违约记录」切换。 */
+@Composable
+private fun RecordsTabs(state: LibRecordsState, snap: LibRecordsSnapshot, onToggleTab: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = !state.showReneges,
+            onClick = { onToggleTab(false) },
+            label = { Text("预约记录（${snap.records.size}）") },
+        )
+        FilterChip(
+            selected = state.showReneges,
+            onClick = { onToggleTab(true) },
+            label = { Text("违约记录（${snap.reneges.size}）") },
+        )
+    }
+}
+
+/** 列表为空时的说明卡。 */
+@Composable
+private fun RecordsEmptyCard(showReneges: Boolean) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text(
+            if (showReneges) {
+                "没有违约记录。保持住：累计 3 次违约会被暂停预约权限 7 天。"
+            } else {
+                "还没有预约记录 —— 去图书馆约一次座位，回来刷新就能看到。"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+/** 列表尾部的汇总说明。 */
+@Composable
+private fun RecordsFooter(snap: LibRecordsSnapshot) {
+    Text(
+        text = "共 ${snap.records.size} 条预约、${snap.reneges.size} 条违约 · 数据来自图书馆预约系统",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp),
+    )
 }
 
 @Composable
@@ -357,10 +362,27 @@ private fun StatusBadge(statusName: String) {
     }
 }
 
+/**
+ * 图书馆记录页的失败呈现：把「会话过期」翻译成「打开图书馆页重新登录」的专用指引
+ * （图书馆会话来自 WebView，不是去登录页重登 CAS），其余类型走统一映射。
+ */
+private fun libFailure(cause: Throwable?, dataAsOf: Long?): FailurePresentation {
+    val base = (cause ?: IllegalStateException("没有拿到图书馆数据")).toPageFailure(dataAsOf)
+    if (base.kind != FailureKind.RELOGIN_REQUIRED) return base
+    return base.copy(
+        title = "图书馆会话已失效",
+        actionLabel = "打开图书馆页重新登录",
+        why = "图书馆的登录有效期很短（实测半天到两天就会过期），过期后原生查询会被拒绝；已缓存的记录仍可查看。",
+        whatToDo = "点上方按钮打开图书馆页——会自动完成登录并抓回会话；回到这里点刷新，记录会重新拉取并存到本地，以后不登录也能看历史。",
+    )
+}
+
+/** 没有任何缓存可看时的整页失败卡（统一组件，带可展开解释）。 */
 @Composable
-private fun ReloginPane(
+private fun LibFailurePane(
     padding: androidx.compose.foundation.layout.PaddingValues,
     cause: Throwable?,
+    onRetry: () -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
     Column(
@@ -368,50 +390,10 @@ private fun ReloginPane(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            "图书馆会话已失效",
-            style = MaterialTheme.typography.titleMedium,
+        FailureCard(
+            failure = libFailure(cause, null),
+            onRetry = onRetry,
+            onRelogin = onOpenLibrary,
         )
-        Text(
-            "图书馆的登录有效期很短（实测半天到两天就会过期），而且本地还没有缓存过记录。\n" +
-                "点下面打开图书馆页 —— 会自动完成登录并抓回会话，\n登录成功后回来，记录会拉取一次并存到本地，以后不登录也能看。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        cause?.message?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        Button(onClick = onOpenLibrary, modifier = Modifier.padding(top = 16.dp)) {
-            Text("打开图书馆页重新登录")
-        }
-    }
-}
-
-@Composable
-private fun ErrorPane(
-    padding: androidx.compose.foundation.layout.PaddingValues,
-    message: String,
-    onRetry: () -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) { Text("重试") }
     }
 }
