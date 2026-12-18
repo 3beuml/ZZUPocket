@@ -103,6 +103,14 @@ fun LoginScreen(
                     modifier = Modifier.padding(12.dp),
                 )
             }
+            // 凭据存储如实告知：README 的旧文案曾写「不保存密码」，但自 2026-11-12 起为支持
+            // 校园网安全网关自动续期，登录会加密保存账号密码；不能只写在文档里，登录页要说清。
+            Text(
+                text = "为在校园网安全网关过期后自动恢复访问，登录会在本机加密保存你的账号与密码" +
+                    "（不进系统备份/换机迁移，退出登录即清除）；不会上传到任何服务器。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             if (state.phase == LoginPhase.NeedSms) {
                 // 倒计时放在**输入框上方**：用户等着的那串数字就在他输入验证码的地方，
