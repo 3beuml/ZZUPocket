@@ -653,7 +653,14 @@ class RoomViewModel(
                 degradeOrRenderSnapshot(dictErr, gen)
                 return@launch
             }
-            runCatchingCancellable { fetch(reset = true) }
+            runCatchingCancellable {
+                // 字典强刷后若 state.buildings 仍为空（例如切换校区途中被应用/刷新打断），先补上再 fetch，
+                // 避免 fetch 因 buildings 为空静默返回、页面停在「全部楼栋（0）· 显示 0 间」
+                RoomViewModelSupport.loadCampusBuildingsIfEmpty(gen, _state.value, { repo.buildings(it) }, ::isCurrent) { b ->
+                    _state.update { it.copy(buildings = b) }
+                }
+                fetch(reset = true)
+            }
                 .onFailure { e ->
                     // 已被新一轮取代：旧失败不能降级/清空/写旧提示到新画面
                     if (!isCurrent(gen)) return@onFailure
@@ -833,7 +840,12 @@ class RoomViewModel(
             // 字典失败时可能只有快照行：从快照反推楼栋，筛选/请求才有 ids 可用
             if (_state.value.buildings.isEmpty() && allRooms.isNotEmpty()) deriveBuildingsFromSnapshot(gen)
             // ② 联网刷新：成功覆盖；失败保留已渲染的筛选结果 + 按原因提示
-            runCatchingCancellable { fetch(reset = true) }
+            runCatchingCancellable {
+                RoomViewModelSupport.loadCampusBuildingsIfEmpty(gen, _state.value, { repo.buildings(it) }, ::isCurrent) { b ->
+                    _state.update { it.copy(buildings = b) }
+                }
+                fetch(reset = true)
+            }
                 .onFailure { e ->
                     // 已被新一轮取代：旧失败不能清空/写旧提示到新画面
                     if (!isCurrent(gen)) return@onFailure
@@ -869,7 +881,12 @@ class RoomViewModel(
             // 字典失败时可能只有快照行：从快照反推楼栋，筛选/请求才有 ids 可用
             if (_state.value.buildings.isEmpty() && allRooms.isNotEmpty()) deriveBuildingsFromSnapshot(gen)
             // ② 联网刷新：成功覆盖；失败保留缓存 + 按真实原因提示
-            runCatchingCancellable { fetch(reset = true) }
+            runCatchingCancellable {
+                RoomViewModelSupport.loadCampusBuildingsIfEmpty(gen, _state.value, { repo.buildings(it) }, ::isCurrent) { b ->
+                    _state.update { it.copy(buildings = b) }
+                }
+                fetch(reset = true)
+            }
                 .onFailure { e ->
                     // 已被新一轮取代：旧失败不能清空/写旧提示/旧 loading 到新画面
                     if (!isCurrent(gen)) return@onFailure
@@ -906,12 +923,7 @@ class RoomViewModel(
         // 节次筛选只在本地重算分组：不换代次、不取消在跑请求（见字段区注释）。
         // 在跑的 fetch/快照写回会用最新 selectedUnits 重建 groups，所以无需与网络同步。
         val s = _state.value
-        _state.update {
-            it.copy(
-                selectedUnits = units,
-                groups = rebuildGroupsOf(allRooms, s.buildings.map { b -> b.id }, units, s.periods),
-            )
-        }
+        _state.update { RoomViewModelSupport.applyUnitSelection(it, allRooms, units, s) }
     }
 
     fun openFilter() {
@@ -922,10 +934,7 @@ class RoomViewModel(
 
     fun closeFilter() = _state.update { it.copy(showFilter = false) }
 
-    private suspend fun refreshLocalSnapshots() {
-        // 本地快照清单是独立数据（筛选面板"本地保存"区）：不参与请求代次，切日期/校区不会丢弃它
-        val list = runCatchingCancellable { scheduleRepo.roomSnapshotSummary() }
-            .getOrDefault(emptyList())
+    private suspend fun refreshLocalSnapshots() = RoomViewModelSupport.reloadLocalSnapshots(scheduleRepo) { list ->
         _state.update { it.copy(localSnapshots = list) }
     }
 
@@ -1023,6 +1032,49 @@ private object RoomViewModelSupport {
         .filter { it.buildingName.isNotBlank() }
         .distinctBy { it.buildingId }
         .map { Building(id = it.buildingId, nameZh = it.buildingName) }
+
+    /** 节次筛选只在本地重算分组：不换代次、不取消请求（在跑 fetch 写回时会按当前选中态重建）。 */
+    fun applyUnitSelection(
+        cur: RoomUiState,
+        allRooms: List<RoomRow>,
+        units: Set<Int>,
+        snapshot: RoomUiState,
+    ): RoomUiState = cur.copy(
+        selectedUnits = units,
+        groups = rebuildGroupsOf(allRooms, snapshot.buildings.map { b -> b.id }, units, snapshot.periods),
+    )
+
+    /** 重读本地快照清单（筛选面板"本地保存"区）；独立数据，不参与请求代次。 */
+    suspend fun reloadLocalSnapshots(
+        scheduleRepo: ScheduleRepository,
+        onLoaded: (List<com.zzupocket.app.domain.RoomSnapshotSummary>) -> Unit,
+    ) {
+        val list = runCatchingCancellable { scheduleRepo.roomSnapshotSummary() }
+            .getOrDefault(emptyList())
+        onLoaded(list)
+    }
+
+    /**
+     * 确保当前校区的楼栋字典已就绪（类外辅助，给 RoomViewModel 减负，避免 LargeClass）。
+     *
+     * 典型场景：在筛选面板点了另一个校区（setCampus），紧接着点「应用」（setBuildings）——
+     * 应用会开启新一代并取消 setCampus 的加载任务，新校区的楼栋字典得由这里补回来；
+     * 否则 fetch 因 buildings 为空而静默返回，页面停在「全部楼栋（0）· 显示 0 间」，既没加载也没提示。
+     * 失败时异常交给调用方的 onFailure 走真实提示；被新代次取代时静默返回（不写状态）。
+     */
+    suspend fun loadCampusBuildingsIfEmpty(
+        gen: Long,
+        state: RoomUiState,
+        loadBuildings: suspend (Long) -> List<Building>,
+        isCurrent: (Long) -> Boolean,
+        onLoaded: (List<Building>) -> Unit,
+    ) {
+        if (state.buildings.isNotEmpty()) return
+        val campusId = state.campusId ?: return
+        val buildings = orderedBuildings(loadBuildings(campusId))
+        if (!isCurrent(gen)) return
+        onLoaded(buildings)
+    }
 }
 
 /** 切换失败的提示行文案：按真实原因，别都写成"连不上教务系统" */

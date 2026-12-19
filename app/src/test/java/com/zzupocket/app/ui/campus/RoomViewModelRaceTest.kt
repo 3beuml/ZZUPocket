@@ -20,6 +20,7 @@ import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -954,6 +955,45 @@ class RoomViewModelSwitchUxTest : RoomViewModelRaceTestBase() {
         advanceUntilIdle()
         assertEquals(listOf(1001L, 1002L, 1003L), vm.state.value.roomIds())
         assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun setCampusThenApplyBuildings_stillLoadsNewCampusBuildingsAndRooms() = runTest(dispatcher) {
+        // 真机回归：筛选面板点「南校区」（setCampus）后立刻点「应用（全部）」（setBuildings(emptySet())）：
+        // setBuildings 开启新一代会取消 setCampus 的加载任务；若没人补拉新校区楼栋字典，
+        // fetch 会因 buildings 为空静默返回，页面停在「南校区 · 全部楼栋（0）· 显示 0 间」。
+        // 用第一次拉南校区楼栋时挂起来模拟真实网络/读盘耗时，让 setBuildings 能抢在字典回来之前到达。
+        var southBuildingCalls = 0
+        val fx = stable {
+            buildingsRoute = { id ->
+                if (id == 2L) {
+                    southBuildingCalls++
+                    if (southBuildingCalls == 1) awaitCancellation() else listOf(south1)
+                } else {
+                    listOf(north1, north2)
+                }
+            }
+            roomsRoute = { _, ids, _ ->
+                if (ids == listOf(21L)) pageOf(listOf(room(2101L, "南1_101", 21L, "南校区"))) else pageOf(d0Rooms())
+            }
+        }
+        val vm = fx.vm
+        assertEquals(listOf(1001L, 1002L), vm.state.value.roomIds())
+
+        vm.setCampus(2L)
+        runCurrent()
+        assertEquals("setCampus 应挂在新校区楼栋字典上", 1, southBuildingCalls)
+        vm.setBuildings(emptySet()) // 模拟筛选面板「应用（全部）」
+        advanceUntilIdle()
+
+        val s = vm.state.value
+        assertEquals(2L, s.campusId)
+        assertEquals("新校区的楼栋字典必须补回来，不能停在 0 栋", listOf(south1), s.buildings)
+        assertEquals("不能停在「显示 0 间」", listOf(2101L), s.roomIds())
+        assertFalse("加载必须结束，不能卡在 loading", s.loading)
+        assertFalse("不能残留旧校区数据", s.roomIds().contains(1001L))
+        assertNull("正常加载成功不应有失败提示", s.failure)
+        assertNull(s.notice)
     }
 }
 
