@@ -1,6 +1,8 @@
 package com.zzupocket.app.ui.campus
 
 import com.zzupocket.app.domain.Period
+import com.zzupocket.app.domain.Campus
+import com.zzupocket.app.ui.components.toPageFailure
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -207,5 +209,64 @@ class RoomLayoutHelpersTest {
     @Test
     fun `空节次列表返回空分组`() {
         assertEquals(emptyList<Pair<String, Int>>(), sessionGroups(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun `切日期校区的加载占位文案说清正在加载哪一天哪个校区`() {
+        val s = RoomUiState(
+            campuses = listOf(Campus(id = 2L, nameZh = "南校区")),
+            campusId = 2L,
+            date = java.time.LocalDate.of(2026, 12, 22),
+            loading = true,
+        )
+        assertEquals("正在加载 南校区 12月22日 的空教室…", roomLoadingLabel(s))
+    }
+
+    @Test
+    fun `清表只清旧画面字段，节次筛选等无关状态保留`() {
+        val old = RoomUiState(
+            loading = false,
+            loadingMore = true,
+            error = "旧错误",
+            failure = com.zzupocket.app.core.AppError.Network("x").toPageFailure(),
+            failureSubtle = true,
+            errorNeedsRelogin = true,
+            groups = listOf("北1" to emptyList()),
+            loadedRooms = 16,
+            page = 2,
+            totalPages = 3,
+            lastFetchedAt = 1_766_000_000_000L,
+            fromCache = true,
+            notice = "旧提示",
+            hiddenVirtual = 4,
+            selectedUnits = setOf(1, 2),
+            selectedBuildings = setOf(11L),
+            localSnapshots = emptyList(),
+            savingDay = java.time.LocalDate.of(2026, 12, 20),
+            saveResult = "旧保存结果",
+            showFilter = true,
+        )
+        val cleared = old.clearedForSwitch()
+        // 清掉的：旧画面/旧计数/旧时间/旧提示/旧失败
+        org.junit.Assert.assertTrue(cleared.loading)
+        org.junit.Assert.assertFalse(cleared.loadingMore)
+        assertNull(cleared.error)
+        assertNull(cleared.failure)
+        org.junit.Assert.assertFalse(cleared.failureSubtle)
+        org.junit.Assert.assertFalse(cleared.errorNeedsRelogin)
+        org.junit.Assert.assertTrue(cleared.groups.isEmpty())
+        assertEquals(0, cleared.loadedRooms)
+        assertEquals(1, cleared.page)
+        assertEquals(1, cleared.totalPages)
+        assertNull(cleared.lastFetchedAt)
+        org.junit.Assert.assertFalse(cleared.fromCache)
+        assertNull(cleared.notice)
+        assertEquals(0, cleared.hiddenVirtual)
+        // 保留的：筛选/面板/保存进度等与切换目标无关的状态
+        assertEquals(setOf(1, 2), cleared.selectedUnits)
+        assertEquals(setOf(11L), cleared.selectedBuildings)
+        assertEquals(java.time.LocalDate.of(2026, 12, 20), cleared.savingDay)
+        assertEquals("旧保存结果", cleared.saveResult)
+        org.junit.Assert.assertTrue(cleared.showFilter)
     }
 }

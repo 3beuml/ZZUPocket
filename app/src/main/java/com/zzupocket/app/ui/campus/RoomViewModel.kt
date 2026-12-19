@@ -711,14 +711,15 @@ class RoomViewModel(
         // 换校区：开启新一代、取消上一轮页面任务
         val gen = beginRequest()
         userPickedCampusId = id
+        // 旧校区的表格/数据截至/提示不能留在新校区标题下面：先清空（有本地快照会随后毫秒级填回）
+        allRooms = emptyList()
+        allRawRows = emptyList()
+        autoFills = 0
         _state.update {
-            it.copy(
+            it.clearedForSwitch().copy(
                 campusId = id,
                 selectedBuildings = emptySet(),
                 buildings = emptyList(),
-                snapshotCampusName = null,
-                loading = true,
-                loadingMore = false,
             )
         }
         requestJob = viewModelScope.launch {
@@ -850,7 +851,11 @@ class RoomViewModel(
     fun setDate(date: LocalDate) {
         // 换日期：开启新一代、取消上一轮页面任务
         val gen = beginRequest()
-        _state.update { it.copy(date = date, loading = true, loadingMore = false, showDatePicker = false) }
+        // 旧日期的表格/数据截至/提示不能留在新日期标题下面：先清空（有本地快照会随后毫秒级填回）
+        allRooms = emptyList()
+        allRawRows = emptyList()
+        autoFills = 0
+        _state.update { it.clearedForSwitch().copy(date = date, showDatePicker = false) }
         requestJob = viewModelScope.launch {
             // 等节次表读出（bootstrap 最开始做）：避免用空节次表算占用格子；被取代会取消等待
             periodsReady.await()

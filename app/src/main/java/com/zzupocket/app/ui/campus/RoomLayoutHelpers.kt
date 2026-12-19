@@ -15,6 +15,35 @@ import java.time.format.DateTimeFormatter
 
 internal val ROOM_DATE_FMT = DateTimeFormatter.ofPattern("M月d日")
 
+/**
+ * 切日期 / 切校区时先清掉旧画面：旧表格、旧计数、旧「数据截至」、旧提示/失败/错误
+ * 都不能留在新标题下面（空教室是"此刻哪间空着"的数据，**错日期比短暂空白危险**）。
+ *
+ * 只清"属于上一个查询目标"的画面字段；节次筛选、本地快照清单、保存进度等与目标无关的状态保留。
+ * 有本地快照时，新请求随后会把新日期/新校区的快照填回来（缓存先行，毫秒级）。
+ * 同一天点刷新（[RoomViewModel.refresh]）不走这里：保留旧表 + 转圈，避免闪空。
+ */
+internal fun RoomUiState.clearedForSwitch(): RoomUiState = copy(
+    loading = true,
+    loadingMore = false,
+    error = null,
+    failure = null,
+    failureSubtle = false,
+    errorNeedsRelogin = false,
+    groups = emptyList(),
+    loadedRooms = 0,
+    page = 1,
+    totalPages = 1,
+    lastFetchedAt = null,
+    fromCache = false,
+    notice = null,
+    hiddenVirtual = 0,
+)
+
+/** 切日期/校区后、新表格还没出来时的占位文案（纯函数，单测见 RoomLayoutHelpersTest）。 */
+internal fun roomLoadingLabel(s: RoomUiState): String =
+    "正在加载 ${s.campusName} ${s.date.format(ROOM_DATE_FMT)} 的空教室…"
+
 /** 只显示房间号（101 这种），所以列很窄，省下的宽度留给格子 */
 internal const val CODE_COL_WIDTH = 58
 

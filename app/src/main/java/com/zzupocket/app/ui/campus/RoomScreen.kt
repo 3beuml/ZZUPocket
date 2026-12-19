@@ -220,11 +220,17 @@ fun RoomScreen(
             // 单开一行（原两行 ~32dp）——提示合进来，时间信息一条不少。
             Text(
                 text = buildString {
-                    state.notice?.let { append(it).append(" · ") }
-                    append("${state.campusName} · ${state.buildingSummary} · ${state.unitSummary} · ")
-                    append("显示 ${state.visibleCount} 间")
-                    state.lastFetchedAt?.let { append(" · 数据截至 ").append(RelativeTime.timeOfDay(it)) }
-                    if (state.notice != null) append(" · 点此刷新")
+                    if (state.loading && state.groups.isEmpty()) {
+                        // 切日期/校区后旧表已清空：汇总行不再显示"显示 0 间"这种误导数字，
+                        // 直接说正在加载哪一天/哪个校区。
+                        append("正在加载…")
+                    } else {
+                        state.notice?.let { append(it).append(" · ") }
+                        append("${state.campusName} · ${state.buildingSummary} · ${state.unitSummary} · ")
+                        append("显示 ${state.visibleCount} 间")
+                        state.lastFetchedAt?.let { append(" · 数据截至 ").append(RelativeTime.timeOfDay(it)) }
+                        if (state.notice != null) append(" · 点此刷新")
+                    }
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -262,7 +268,27 @@ fun RoomScreen(
                     }
                 }
                 if (state.loading || state.loadingMore) {
-                    item { LoadingRow() }
+                    item {
+                        if (state.loading && state.groups.isEmpty()) {
+                            // 切日期/校区清表后的加载占位：说清正在加载哪一天/哪个校区，
+                            // 而不是一个无字转圈（旧表不再暂留在新标题下）。
+                            Row(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = roomLoadingLabel(state),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            LoadingRow()
+                        }
+                    }
                 }
                 if (state.visibleCount == 0 && !state.loading) {
                     item {

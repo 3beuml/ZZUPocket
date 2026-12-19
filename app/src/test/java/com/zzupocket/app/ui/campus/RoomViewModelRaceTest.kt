@@ -202,9 +202,11 @@ class RoomViewModelRaceTest : RoomViewModelRaceTestBase() {
         assertNull(vm.state.value.notice)
         assertNull(vm.state.value.failure)
         assertNull(vm.state.value.error)
-        // 切日期时旧画面保留到新数据返回（既有行为）；旧请求 D1 的失败绝不能清空它或把它换成 D1 的数据
-        assertEquals("旧请求失败不能把沿用中的基线画面清空/替换", listOf(1001L, 1002L), vm.state.value.roomIds())
+        // 新体验：切日期时旧表先清空（只留"正在加载…"占位），旧请求 D1 的失败绝不能把 D1 的数据画出来
+        assertTrue("切日期后旧表已清空，等待新日期数据", vm.state.value.groups.isEmpty())
+        assertEquals("旧请求失败不能写出任何旧数据", 0, vm.state.value.loadedRooms)
         assertFalse("D1 数据不能出现", vm.state.value.roomIds().contains(1101L))
+        assertFalse("D0 旧表也不能留在 D2 标题下", vm.state.value.roomIds().contains(1001L))
 
         // 新请求 D2 返回后才收 loading，并渲染 D2 数据
         d2Gate.complete(pageOf(d2Rooms()))
@@ -241,9 +243,11 @@ class RoomViewModelRaceTest : RoomViewModelRaceTestBase() {
         advanceUntilIdle()
         assertEquals(d2, vm.state.value.date)
         assertTrue("旧请求成功不能提前关掉新请求的 loading", vm.state.value.loading)
-        // 旧 D1 的成功结果必须被丢弃：画面仍是切日期前的基线 d0，绝不能变成 D1 的 1101/1102
-        assertEquals("旧日期 D1 的数据不能出现在新日期画面上", listOf(1001L, 1002L), vm.state.value.roomIds())
+        // 新体验：切日期时旧表先清空；旧 D1 的成功结果必须被丢弃，绝不能变成 D1 的 1101/1102 或旧 D0 的 1001/1002
+        assertTrue("切日期后旧表已清空，等待新日期数据", vm.state.value.groups.isEmpty())
+        assertEquals("旧日期 D1 的数据不能出现在新日期画面上", 0, vm.state.value.loadedRooms)
         assertFalse("旧请求成功不能把 D1 数据写进 allRooms/groups", vm.state.value.roomIds().contains(1101L))
+        assertFalse("D0 旧表也不能留在 D2 标题下", vm.state.value.roomIds().contains(1001L))
         assertNull(vm.state.value.notice)
         assertNull(vm.state.value.failure)
 
@@ -799,6 +803,160 @@ class RoomViewModelRacePagingTest : RoomViewModelRaceTestBase() {
 
 }
 
+/**
+ * 切日期/校区时的体验：**旧表不留在新标题下面**（先清空 + 加载占位），有本地快照仍先秒出；
+ * 同一天点刷新保留旧表 + 转圈，不闪空。
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class RoomViewModelSwitchUxTest : RoomViewModelRaceTestBase() {
+
+    @Test
+    fun setDate_clearsOldTableImmediately_andShowsLoadingPlaceholder() = runTest(dispatcher) {
+        val d1Gate = CompletableDeferred<ClassroomPage>()
+        val fx = stable {
+            roomsRoute = { date, _, _ ->
+                if (date == d1) d1Gate.await() else pageOf(d0Rooms())
+            }
+        }
+        val vm = fx.vm
+        // 基线：d0 的表格、计数、数据截至都在
+        assertEquals(listOf(1001L, 1002L), vm.state.value.roomIds())
+        assertEquals(2, vm.state.value.loadedRooms)
+        assertNotNull(vm.state.value.lastFetchedAt)
+
+        vm.setDate(d1)
+        runCurrent()
+
+        val s = vm.state.value
+        assertEquals(d1, s.date)
+        assertTrue("切日期后应处于加载态", s.loading)
+        assertTrue("旧日期的表格不能留在新日期标题下面", s.groups.isEmpty())
+        assertEquals("旧计数必须清零", 0, s.loadedRooms)
+        assertEquals("旧「显示 N 间」不能沿用", 0, s.visibleCount)
+        assertNull("旧「数据截至」不能留在新日期标题下", s.lastFetchedAt)
+        assertNull("旧提示不能沿用", s.notice)
+        assertNull(s.failure)
+        assertNull(s.error)
+        assertFalse("清表后不是来自缓存", s.fromCache)
+        assertEquals("占位文案要说清正在加载哪一天", "正在加载 主校区 ${d1.format(ROOM_DATE_FMT)} 的空教室…", roomLoadingLabel(s))
+
+        // 新日期数据回来：正常填回
+        d1Gate.complete(pageOf(d1Rooms()))
+        advanceUntilIdle()
+        assertEquals(listOf(1101L, 1102L), vm.state.value.roomIds())
+        assertEquals(2, vm.state.value.loadedRooms)
+        assertFalse(vm.state.value.loading)
+        assertNotNull(vm.state.value.lastFetchedAt)
+    }
+
+    @Test
+    fun setDate_withLocalSnapshot_stillShowsSnapshotFirst() = runTest(dispatcher) {
+        val d1Gate = CompletableDeferred<ClassroomPage>()
+        val snapshotAt = 1_766_000_000_000L
+        val fx = stable {
+            roomsRoute = { date, _, _ ->
+                if (date == d1) d1Gate.await() else pageOf(d0Rooms())
+            }
+        }
+        // d1 有本地快照（示例教室 4001）；联网刷新挂起
+        coEvery { fx.scheduleRepo.cachedRoomSnapshot(d1.toString(), 1L) } returns
+            com.zzupocket.app.data.repo.CachedRoomSnapshot(
+                fetchedAt = snapshotAt,
+                rows = listOf(
+                    com.zzupocket.app.domain.RoomCacheRow(
+                        roomId = 4001L,
+                        code = "北1_401",
+                        buildingId = 11L,
+                        buildingName = "北1",
+                        campusName = "主校区",
+                        occupations = emptyList(),
+                    ),
+                ),
+                campusId = 1L,
+            )
+        val vm = fx.vm
+
+        vm.setDate(d1)
+        runCurrent()
+        // 缓存先行：旧表已清，但 d1 的快照应已毫秒级填回（即使联网请求还挂着）
+        assertEquals(d1, vm.state.value.date)
+        assertEquals("有本地快照时先出快照数据", listOf(4001L), vm.state.value.roomIds())
+        assertFalse("快照已填回、数据可见，loading 收起（联网在后台继续）", vm.state.value.loading)
+        assertEquals(snapshotAt, vm.state.value.lastFetchedAt)
+        assertTrue(vm.state.value.fromCache)
+        assertFalse("旧日期数据 1001 不能出现", vm.state.value.roomIds().contains(1001L))
+
+        // 联网成功覆盖快照
+        d1Gate.complete(pageOf(d1Rooms()))
+        advanceUntilIdle()
+        assertEquals(listOf(1101L, 1102L), vm.state.value.roomIds())
+        assertFalse(vm.state.value.fromCache)
+        assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun setCampus_clearsOldTableImmediately_andKeepsSelectedUnits() = runTest(dispatcher) {
+        val c2Gate = CompletableDeferred<ClassroomPage>()
+        val fx = stable {
+            buildingsRoute = { id -> if (id == 2L) listOf(south1) else listOf(north1, north2) }
+            roomsRoute = { _, ids, _ ->
+                if (ids == listOf(21L)) c2Gate.await() else pageOf(d0Rooms())
+            }
+        }
+        val vm = fx.vm
+        vm.toggleUnit(1)
+        assertEquals(setOf(1), vm.state.value.selectedUnits)
+
+        vm.setCampus(2L)
+        runCurrent()
+
+        val s = vm.state.value
+        assertEquals(2L, s.campusId)
+        assertTrue("切校区后应处于加载态", s.loading)
+        assertTrue("旧校区（主校区）的表格不能留在南校区标题下面", s.groups.isEmpty())
+        assertEquals(0, s.loadedRooms)
+        assertNull("旧校区「数据截至」不能沿用", s.lastFetchedAt)
+        assertNull(s.notice)
+        assertEquals("节次筛选与切换目标无关，应保留", setOf(1), s.selectedUnits)
+        assertEquals("南校区", s.campusName)
+        assertEquals("正在加载 南校区 ${d0.format(ROOM_DATE_FMT)} 的空教室…", roomLoadingLabel(s))
+
+        c2Gate.complete(pageOf(listOf(room(2101L, "南1_101", 21L, "南校区"))))
+        advanceUntilIdle()
+        assertEquals(listOf(2101L), vm.state.value.roomIds())
+        assertFalse(vm.state.value.loading)
+        assertFalse(vm.state.value.roomIds().contains(1001L))
+    }
+
+    @Test
+    fun refresh_sameDate_keepsOldTableUntilNewDataArrives() = runTest(dispatcher) {
+        val refreshGate = CompletableDeferred<ClassroomPage>()
+        var calls = 0
+        val fx = stable {
+            roomsRoute = { date, _, _ ->
+                calls++
+                if (date == d0 && calls > 1) refreshGate.await() else pageOf(d0Rooms())
+            }
+        }
+        val vm = fx.vm
+        val fetchedAtBefore = vm.state.value.lastFetchedAt
+
+        vm.refresh()
+        runCurrent()
+        // 同一天刷新：不清表、不闪空；旧表 + 数据截至仍在，转圈提示正在刷新
+        assertTrue(vm.state.value.loading)
+        assertEquals("同一天刷新保留旧表，不闪空", listOf(1001L, 1002L), vm.state.value.roomIds())
+        assertEquals(2, vm.state.value.loadedRooms)
+        assertEquals(fetchedAtBefore, vm.state.value.lastFetchedAt)
+        assertEquals(d0, vm.state.value.date)
+
+        refreshGate.complete(pageOf(listOf(room(1001L, "北1_101", 11L), room(1002L, "北2_201", 12L), room(1003L, "北1_102", 11L))))
+        advanceUntilIdle()
+        assertEquals(listOf(1001L, 1002L, 1003L), vm.state.value.roomIds())
+        assertFalse(vm.state.value.loading)
+    }
+}
+
 // ── 测试夹具（所有日期/校区/楼栋/教室均为假数据）────────────────────────
 
 private val createdVms = mutableListOf<RoomViewModel>()
@@ -963,4 +1121,3 @@ private suspend fun <T> awaitIgnoringCancellation(deferred: CompletableDeferred<
             }
         }
     }
-
