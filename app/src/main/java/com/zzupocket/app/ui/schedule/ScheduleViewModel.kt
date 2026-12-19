@@ -685,8 +685,11 @@ class ScheduleViewModel(
                 } else {
                     e.toUserMessage()
                 }
-                // 统一失败呈现：数据截至 = 上次成功落库的时间（有缓存时才有值）
-                val dataAsOf = _state.value.dataFetchedAt
+                // 统一失败呈现：数据截至 = **研究生课表自己**上次成功落库的时间。
+                // ⚠️ 不能取 _state.value.dataFetchedAt：本科课表加载时它会被写成本科缓存时间；
+                // 「本科有缓存 → 切到研究生 → 首次加载失败」时会把本科时间当成研究生课表的数据截至。
+                // 没有研究生课表缓存（gmsSessions 为空）时不显示数据截至。
+                val dataAsOf = if (_state.value.gmsSessions.isNotEmpty()) fetchedAt else null
                 val rawFailure = e.toPageFailure(dataAsOf = dataAsOf)
                 val expired = e is AppError.ReLoginRequired
                 // 有缓存就不报红错：改成一行小灰字，说明"这是什么时候的数据"。

@@ -451,6 +451,29 @@ class ScheduleViewModelTest : com.zzupocket.app.ViewModelTestBase() {
     }
 
     @Test
+    fun `本科有缓存时切研究生首次加载失败不能用本科缓存时间当研究生数据截至`() = runTest(dispatcher) {
+        // 回归：旧写法 dataAsOf = _state.value.dataFetchedAt 在「本科有缓存 → 切研究生 → 首次加载失败」
+        // 时会拿到本科课表的缓存时间，失败卡把它当成研究生课表的「数据截至」。
+        val tsEas = 1_766_000_000_000L
+        val gms = FakeGms(session = true, failWith = AppError.Network("研究生系统连不上"))
+        val f = buildVm(semesters = listOf(semester(id = 1)), lastFetchedAt = tsEas, gms = gms)
+        advanceUntilIdle()
+        assertEquals("先有本科课表缓存时间", tsEas, f.vm.state.value.dataFetchedAt)
+
+        f.vm.useGradSchedule()
+        advanceUntilIdle()
+
+        val s = f.vm.state.value
+        assertTrue("没有研究生课表缓存", s.gmsSessions.isEmpty())
+        val failure = s.gmsFailure
+        assertNotNull("研究生首次加载失败要有失败呈现", failure)
+        assertNull(
+            "没有研究生缓存时不能显示数据截至，更不能把本科缓存时间当研究生数据截至",
+            failure!!.dataAsOf,
+        )
+    }
+
+    @Test
     fun `adoptGmsSession 网关拒绝时给出明确提示`() = runTest(dispatcher) {
         val gms = FakeGms(session = false, loginAccepted = false)
         val f = buildVm(track = AcademicTrack.UNDERGRAD, gms = gms)
