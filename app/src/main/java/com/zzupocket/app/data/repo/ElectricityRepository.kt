@@ -1,6 +1,6 @@
 package com.zzupocket.app.data.repo
 
-import com.zzupocket.app.core.AppError
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.db.AppSettingsEntity
@@ -80,7 +80,11 @@ class ElectricityRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            // 失败时不清空：把库里最后一次读数拿出来继续显示，只是标记为过期 + 带错误
+            // 失败时不清空：把库里最后一次读数拿出来继续显示，只是标记为过期 + 带错误。
+            // 这是电费页、后台采样、小组件刷新共用的唯一出口，所以失败落盘放在这里 ——
+            // 以前整条链路一条日志都没有，用户说"电量好几天没更新"时查不出是哪一步断的。
+            // 消息里不带房间号（脱敏层也会抹掉完整 ID 的房号）
+            AppLog.w("ElectricityRepo", "电量刷新失败（$accountType）", e)
             val cached = db.energyDao().latest(accountType, roomId)
             MeterState(accountType, roomId, cached?.kwh, cached?.ts, e)
         }
@@ -88,18 +92,11 @@ class ElectricityRepository(
 
     /**
      * 拉一次最新读数并落库。
-     * 一卡通令牌失效（401/403）会被翻译成"需要重新登录"。
+     * 一卡通令牌被拒时的自愈（换一张重试一次）和最终翻译成"需要重新登录"都在
+     * [AuthRepository.withEcardToken] 里。
      */
     suspend fun refresh(accountType: String, roomId: String): EnergyReadingEntity {
-        val token = auth.requireEcardAccessToken()
-        val kwh = try {
-            ecard.queryRemainingKwh(token, roomId)
-        } catch (e: AppError.Server) {
-            if (e.code == 401 || e.code == 403) {
-                throw AppError.ReLoginRequired("一卡通会话已过期，请重新登录")
-            }
-            throw e
-        }
+        val kwh = auth.withEcardToken { token -> ecard.queryRemainingKwh(token, roomId) }
         val now = System.currentTimeMillis()
         val entity = EnergyReadingEntity(
             accountType = accountType,
@@ -126,17 +123,8 @@ class ElectricityRepository(
      * ⚠️ 服务端只返回**一个**房间（实测是"照明房间"那一路）。两套表计的宿舍，另一路仍然要用户
      * 自己设 —— 不要拿它去猜另一个，那是错的概率更大。
      */
-    suspend fun boundRoom(): EcardLocation {
-        val token = auth.requireEcardAccessToken()
-        return try {
-            ecard.fetchBoundLocation(token)
-        } catch (e: AppError.Server) {
-            if (e.code == 401 || e.code == 403) {
-                throw AppError.ReLoginRequired("一卡通会话已过期，请重新登录")
-            }
-            throw e
-        }
-    }
+    suspend fun boundRoom(): EcardLocation =
+        auth.withEcardToken { token -> ecard.fetchBoundLocation(token) }
 
     /**
      * 问一层**在线房间树**。
@@ -148,32 +136,26 @@ class ElectricityRepository(
     suspend fun locationLevel(
         locationType: String,
         scope: LocationScope = LocationScope(),
-    ): LocationLevel {
-        val token = auth.requireEcardAccessToken()
-        return try {
-            ecard.fetchLocationLevel(token, locationType, scope)
-        } catch (e: AppError.Server) {
-            if (e.code == 401 || e.code == 403) {
-                throw AppError.ReLoginRequired("一卡通会话已过期，请重新登录")
-            }
-            throw e
-        }
+    ): LocationLevel = auth.withEcardToken { token ->
+        ecard.fetchLocationLevel(token, locationType, scope)
     }
 
     suspend fun settings(): AppSettingsEntity = db.settingsDao().get() ?: AppSettingsEntity()
     /**
-     * 两个表计实际该用哪两个房间号：**用户设置优先，其次本机已有读数里的房间号**。
+     * 两个表计实际该用哪两个房间号：**用户设置优先；从没设置过时，才退回本机已有读数里的房间号**。
      *
      * 为什么不预置默认值：房间号是每间宿舍自己的，写死别人的会让别人查到不相干的电表。
      * 但直接从老版本升上来的用户，房间号从来没存进设置（老版本是写死在代码里的），
      * 所以这里从本地读数反推一次，避免他们升级后突然"未设置"。
+     *
+     * 「从没设置过」只指设置为 null。设置为空串是**用户亲手清掉的**（整间一个表的楼、
+     * 或者换了宿舍）—— 这时不能退回读数里的旧房间。以前会退：电量页已经不显示的那一路，
+     * 后台采样和桌面小组件还在替它查询，读数也一直在往库里写。
      */
     suspend fun effectiveRooms(): Pair<String, String> {
         val s = settings()
-        val light = s.lightRoomId?.takeIf { it.isNotBlank() }
-            ?: db.energyDao().latestRoomId(ACCOUNT_TYPE_LIGHT).orEmpty()
-        val ac = s.acRoomId?.takeIf { it.isNotBlank() }
-            ?: db.energyDao().latestRoomId(ACCOUNT_TYPE_AC).orEmpty()
+        val light = s.lightRoomId ?: db.energyDao().latestRoomId(ACCOUNT_TYPE_LIGHT).orEmpty()
+        val ac = s.acRoomId ?: db.energyDao().latestRoomId(ACCOUNT_TYPE_AC).orEmpty()
         return light to ac
     }
 
@@ -182,6 +164,14 @@ class ElectricityRepository(
     }
 
     suspend fun readingCount(): Int = db.energyDao().count()
+
+    /**
+     * 清掉本机全部电量读数。
+     *
+     * ⚠️ 学校不提供历史用电量，删了就找不回来 —— 界面必须先弹确认，
+     * 写明"只清本机记录，不影响学校那边的余额"。
+     */
+    suspend fun clearReadings() = db.energyDao().deleteAll()
 
     companion object {
         /** 未设置房间时的空值（见类顶部说明：故意不预置任何房间号） */

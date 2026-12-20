@@ -78,7 +78,7 @@ internal fun gatewayPresentation(e: AppError.ZeroTrustAuthRequired, dataAsOf: Lo
         "手机流量或换网络后都可能触发。"
     // 真机实测：网关门户 nox 在移动数据下可能超时/打不开（“时通时断”）。浏览器打不开时，
     // 给用户一条 App 内兜底路径（同一门户地址，WebView 内打开），避免点了按钮卡在错误页。
-    val fallback = "若浏览器打不开认证页，可到「更多 → 网关认证 → 在 app 内打开认证网页」再试一次。"
+    val fallback = "若浏览器打不开认证页，可到「${NavPaths.GATEWAY_AUTH} → 在 app 内打开认证网页」再试一次。"
     // 没存过自动认证凭据（升级后还没重新登录过）：先引导在 App 里重新登录一次，
     // App 记住凭据后下次网关过期会自动续期；浏览器认证仍可用，但不是首选。
     if (e.needsAppLogin) {
@@ -144,7 +144,7 @@ internal fun serverPresentation(e: AppError.Server, dataAsOf: Long?): FailurePre
                 whatToDo = if (raw.contains("没有课表权限")) {
                     "按上面说明的路径处理（例如研究生改去研究生系统登录）；重新登录本科教务通常没用。"
                 } else {
-                    "先点重试；如果反复出现，可能是账号权限或学校接口有调整，请到「更多 → 诊断」导出日志反馈。"
+                    "先点重试；如果反复出现，可能是账号权限或学校接口有调整，请到「${NavPaths.FEEDBACK}」导出日志反馈。"
                 },
                 dataAsOf = dataAsOf,
                 detail = raw.takeIf { it.isNotBlank() },
@@ -157,7 +157,7 @@ internal fun serverPresentation(e: AppError.Server, dataAsOf: Long?): FailurePre
             action = FailureAction.RETRY,
             actionLabel = "重试",
             why = "学校服务明确返回了业务错误；这类错误通常和具体操作或账号状态有关。",
-            whatToDo = "先点重试；如果反复出现，请到「更多 → 诊断」导出日志反馈。",
+            whatToDo = "先点重试；如果反复出现，请到「${NavPaths.FEEDBACK}」导出日志反馈。",
             dataAsOf = dataAsOf,
         )
     }
@@ -170,7 +170,7 @@ internal fun parsePresentation(e: AppError.Parse, dataAsOf: Long?): FailurePrese
     action = FailureAction.RETRY,
     actionLabel = "重试",
     why = "App 按学校接口原有的结构解析数据，结构一变就会解析失败。",
-    whatToDo = "先点重试；如果反复出现，请到「更多 → 诊断」导出日志反馈。",
+    whatToDo = "先点重试；如果反复出现，请到「${NavPaths.FEEDBACK}」导出日志反馈。",
     dataAsOf = dataAsOf,
     detail = e.message.takeIf { !it.isNullOrBlank() },
 )
@@ -206,7 +206,7 @@ internal fun unknownPresentation(e: Throwable, dataAsOf: Long?): FailurePresenta
     action = FailureAction.RETRY,
     actionLabel = "重试",
     why = "错误没有落到已知的网络、登录、网关或服务端分类里；原始信息放在展开区。",
-    whatToDo = "先点重试；如果反复出现，请到「更多 → 诊断」导出日志反馈。",
+    whatToDo = "先点重试；如果反复出现，请到「${NavPaths.FEEDBACK}」导出日志反馈。",
     dataAsOf = dataAsOf,
     detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName,
 )

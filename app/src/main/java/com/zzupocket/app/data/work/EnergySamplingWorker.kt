@@ -9,6 +9,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.log.AppLog
 import java.util.concurrent.TimeUnit
 
 /**
@@ -45,7 +46,10 @@ class EnergySamplingWorker(
             throw e
         } catch (e: Throwable) {
             // 失败就让系统按退避策略重试；令牌过期这类问题重试也会失败，
-            // 但不影响下次 App 打开时的补采
+            // 但不影响下次 App 打开时的补采。
+            // 走到这里说明是刷新流程之外抛出来的（单路失败在仓库里已经落盘并带回结果），
+            // 不记一条的话，"后台采样一直没跑"事后完全查不出原因
+            AppLog.w("EnergyWorker", "后台电量采样异常中断，稍后重试", e)
             Result.retry()
         }
     }

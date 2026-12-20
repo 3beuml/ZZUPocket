@@ -201,14 +201,34 @@ fun ElectricityScreen(
                 val meter = singleMeterOf(state)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     meter?.let {
-                        MeterCard(it, state.price, title = "电量", modifier = Modifier.weight(1f))
+                        MeterCard(
+                            it,
+                            state.price,
+                            title = "电量",
+                            pageFailureReason = state.failure?.reason,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     MeterRoomCard(meter, Modifier.weight(1f))
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    state.light?.let { MeterCard(it, state.price, Modifier.weight(1f)) }
-                    state.ac?.let { MeterCard(it, state.price, Modifier.weight(1f)) }
+                    state.light?.let {
+                        MeterCard(
+                            it,
+                            state.price,
+                            pageFailureReason = state.failure?.reason,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    state.ac?.let {
+                        MeterCard(
+                            it,
+                            state.price,
+                            pageFailureReason = state.failure?.reason,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 
@@ -313,7 +333,7 @@ fun ElectricityScreen(
                                 text = "合计 %.2f 度 · ¥%.2f".format(
                                     usage.total,
                                     EnergyStats.cost(usage.total, state.price),
-                                ) + if (day in state.estimatedDays) "（采样跨天，为估算值）" else "",
+                                ) + if (day in state.estimatedDays) "（采样间隔过长，为估算值）" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                             )
@@ -322,7 +342,7 @@ fun ElectricityScreen(
                     // 「估算」这个解读口径必须常显（虚线柱的数字不是实抄）；
                     // 为什么估算、点柱子看明细放描述层。点柱子本身可自行发现，不再单独占一行。
                     HintText("虚线柱 = 估算值")
-                    DescriptionText("那天只有跨天或间隔过长的采样，只能推算；点柱子看当天明细")
+                    DescriptionText("那天的两次采样隔得太久，只能按时间比例推算；点柱子看当天明细")
                 }
             }
 
@@ -458,97 +478,6 @@ fun ElectricityScreen(
             onBack = vm::onlineBack,
             onDismiss = vm::closeOnlinePicker,
         )
-    }
-}
-
-@Composable
-private fun MeterCard(
-    meter: MeterUi,
-    price: Double,
-    modifier: Modifier = Modifier,
-    /** 卡上的标题；只有一路表计时传「电量」（那栋楼只有一个表，叫照明/空调都不对） */
-    title: String = meter.label,
-) {
-    GlassCard(modifier) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = meter.kwh?.let { "%.2f 度".format(it) } ?: "—",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            meter.kwh?.let {
-                Text(
-                    text = "≈ %.2f 元".format(EnergyStats.cost(it, price)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            meter.daysLeft?.let {
-                Text(
-                    text = "还能用 %.1f 天".format(it),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                // 口径跟着数字走：不写清楚会被当成「和上面的日均对不上」（历史上的真实困惑），
-                // 小组件上的「可用约 N 天」也是这个数的取整
-                DescriptionText("按最近 ${EnergyStats.DAYS_LEFT_WINDOW_DAYS} 天用量推算")
-            }
-            Text(
-                text = when {
-                    // 用**这一路自己**的房间名，别拿两路共用的（见 MeterUi.roomLabel 的说明）
-                    meter.roomLabel.isNotBlank() -> meter.roomLabel
-                    meter.roomId.isBlank() -> "未设置房间"
-                    else -> "房间 ${meter.roomId}"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/**
- * 单表计模式下右格那张卡：**这一路自己的信息**（房间名 / 可用天数 / 数据截至）。
- *
- * 为什么这么摆：单表计的楼（亿达）没有照明/空调两路，但**版式要与双表计那一行保持一致**
- * （两格并排），所以左格放数字、右格放信息；直接一张宽卡会显得空、突兀。
- */
-@Composable
-private fun MeterRoomCard(meter: MeterUi?, modifier: Modifier = Modifier) {
-    GlassCard(modifier) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "房间",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = meter?.roomLabel?.takeIf { it.isNotBlank() }
-                    ?: meter?.roomId?.takeIf { it.isNotBlank() }
-                    ?: "未设置",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            meter?.daysLeft?.let {
-                Text(
-                    text = "还能用 %.1f 天".format(it),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                // 与左卡同一口径（见 MeterCard 里的说明）
-                DescriptionText("按最近 ${EnergyStats.DAYS_LEFT_WINDOW_DAYS} 天用量推算")
-            }
-            meter?.fetchedAt?.let {
-                Text(
-                    text = "数据截至 ${RelativeTime.ago(it)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 

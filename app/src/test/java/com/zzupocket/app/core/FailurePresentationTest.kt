@@ -253,6 +253,24 @@ class FailurePresentationTest {
     }
 
     @Test
+    fun `学校按业务规则拒绝时 原样转述学校给的原因`() {
+        // 真实场景：电量接口回 success=false（没绑定房间、房间号不存在…）。
+        // 以前被当成「看不懂的数据」，用户以为是 App 坏了，其实学校已经把原因写清楚了
+        val e = AppError.Business("学校没有返回电量：该房间未绑定")
+        val p = e.toFailurePresentation(dataAsOf = cachedAt)
+        assertEquals(FailureKind.SERVER_ERROR, p.kind)
+        assertEquals("学校系统没有完成这次查询", p.title)
+        assertEquals("学校没有返回电量：该房间未绑定", p.reason)
+        assertEquals("重试和重新登录都不该被说成解决办法", false, p.action == FailureAction.RELOGIN)
+        assertFalse("不能说成接口改版", p.title.contains("看不懂"))
+        assertFalse("不能说成学校出错", p.title.contains("出错"))
+        assertEquals("学校没有返回电量：该房间未绑定", e.toUserMessage())
+
+        val blank = AppError.Business("").toFailurePresentation()
+        assertEquals("学校没有说明原因。", blank.reason)
+    }
+
+    @Test
     fun `账号密码错误与短信验证不提供独立按钮，动作就在登录表单里`() {
         val bad = AppError.BadCredentials().toFailurePresentation()
         assertEquals(FailureKind.BAD_CREDENTIALS, bad.kind)

@@ -48,6 +48,15 @@ data class MeterUi(
      * （换校区试查、或学校只回了绑定房间那一路），共用就会显示成"怎么查都是我自己的寝室"。
      */
     val roomLabel: String = "",
+    /**
+     * 这一路**本次刷新失败**时的统一失败呈现（数据截至 = 这一路自己的缓存时间）；null = 没失败。
+     *
+     * 两路是两次独立请求，一路成功一路失败是常态（比如空调房间号填错了）。
+     * 以前失败只往页面顶部挂一张卡，分不清是哪一路、那一路的数又是几点钟的。
+     */
+    val failure: FailurePresentation? = null,
+    /** 「还能用几天」依据的采样够不够密；true 时界面上写成约数并说明是估算 */
+    val daysLeftEstimated: Boolean = false,
 )
 
 /** 「从学校账户读取房间」的结果，给界面显示一行反馈 */
@@ -55,7 +64,7 @@ data class MeterUi(
  * 「从学校账户读取房间」等操作的一句话反馈。
  *
  * [text] 是结论，永远显示；[detail] 是错误原因 / 例外解释这类补充信息，
- * 由「更多 → 界面 → 显示描述」控制（UI 层用 DescriptionText 画）。
+ * 由「设置 → 显示与界面 → 显示描述」控制（UI 层用 DescriptionText 画）。
  */
 data class RoomReadUi(val ok: Boolean, val text: String, val detail: String = "")
 
@@ -186,6 +195,10 @@ class ElectricityViewModel(
     private var lightRoom = ""
     private var acRoom = ""
 
+    /** 最近一次刷新里各路的失败；load() 重建卡片时挂到对应的那一路上 */
+    private var lightFailure: Throwable? = null
+    private var acFailure: Throwable? = null
+
     init {
         viewModelScope.launch {
             // 房间号没有默认值：用户设置优先，没设置就从本机已有读数反推（老版本升级上来的人不用重填）
@@ -220,9 +233,17 @@ class ElectricityViewModel(
         _state.update { it.copy(loading = true, error = null, failure = null) }
         viewModelScope.launch {
             val snapshot = repo.refreshAll(lightRoom, acRoom)
+            lightFailure = snapshot.light.error
+            acFailure = snapshot.ac.error
             val firstError = snapshot.light.error ?: snapshot.ac.error
             val error = firstError?.toUserMessage()
-            val dataAsOf = listOfNotNull(snapshot.light.fetchedAt, snapshot.ac.fetchedAt).maxOrNull()
+            // 失败卡的「数据截至」说的一定是**失败的那一路**。以前取两路里较新的时间：
+            // 照明刚刷新成功、空调其实在显示三天前的旧数，卡片上却写着「数据截至 1 分钟前」。
+            // 多路都失败时取最旧的；失败的路一点缓存都没有时，页面上没有旧数据可看，
+            // 才退回成功那一路的时间。
+            val failed = listOf(snapshot.light, snapshot.ac).filter { it.error != null }
+            val dataAsOf = failed.mapNotNull { it.fetchedAt }.minOrNull()
+                ?: listOfNotNull(snapshot.light.fetchedAt, snapshot.ac.fetchedAt).maxOrNull()
             val failure = firstError?.toFailurePresentation(dataAsOf = dataAsOf, isOnline = AppGraph.isOnline())
             _state.update { it.copy(loading = false, error = error, failure = failure) }
             load()
@@ -448,6 +469,9 @@ class ElectricityViewModel(
         prefsStore.setRoomLabels(light = lightLabel, ac = acLabel)
         lightRoom = light.trim()
         acRoom = ac.trim()
+        // 换了房间，上一次的失败说的是旧房间的事，不能再挂到新卡片上
+        lightFailure = null
+        acFailure = null
         load()
         refresh()
     }
@@ -482,9 +506,12 @@ class ElectricityViewModel(
                 EnergyStats.estimatedDays(acSamples)
 
             val today = LocalDate.now()
-            val avg = EnergyStats.averageDaily(daily)
-            val lightKwh = repo.latest(ACCOUNT_TYPE_LIGHT, lightRoom)?.kwh
-            val acKwh = repo.latest(ACCOUNT_TYPE_AC, acRoom)?.kwh
+            // 日均按时间折算（照明速率 + 空调速率），和「还能用几天」用的是同一把尺子
+            val avg = EnergyStats.combinedDailyRate(lightSamples, acSamples)
+            val lightLatest = repo.latest(ACCOUNT_TYPE_LIGHT, lightRoom)
+            val acLatest = repo.latest(ACCOUNT_TYPE_AC, acRoom)
+            val lightKwh = lightLatest?.kwh
+            val acKwh = acLatest?.kwh
 
             // 「还能用几天」必须按**表计各自**的日均算（照明余额 ÷ 照明日均），
             // 而且窗口由 EnergyStats 统一 —— 这样桌面小组件上的「可用约 N 天」与这里
@@ -492,6 +519,7 @@ class ElectricityViewModel(
             // 照明/空调的可用天数一起被低估（真机：15.9 天 vs 28 天）。
             val lightAvgForDaysLeft = EnergyStats.recentDailyAverage(lightSamples)
             val acAvgForDaysLeft = EnergyStats.recentDailyAverage(acSamples)
+            val isOnline = AppGraph.isOnline()
 
             _state.update { s ->
                 val series = EnergyStats.series(daily, today, s.rangeDays)
@@ -529,19 +557,24 @@ class ElectricityViewModel(
                         label = "照明",
                         roomId = lightRoom,
                         kwh = lightKwh,
-                        fetchedAt = light.lastOrNull()?.ts,
-                        error = null,
+                        fetchedAt = lightLatest?.ts,
+                        error = lightFailure?.toUserMessage(),
                         daysLeft = EnergyStats.daysLeft(lightKwh ?: 0.0, lightAvgForDaysLeft),
                         roomLabel = lightLabel,
+                        // 失败卡的「数据截至」用这一路自己的缓存时间
+                        failure = lightFailure?.toFailurePresentation(dataAsOf = lightLatest?.ts, isOnline = isOnline),
+                        daysLeftEstimated = EnergyStats.daysLeftIsEstimated(lightSamples),
                     ),
                     ac = MeterUi(
                         label = "空调",
                         roomId = acRoom,
                         kwh = acKwh,
-                        fetchedAt = ac.lastOrNull()?.ts,
-                        error = null,
+                        fetchedAt = acLatest?.ts,
+                        error = acFailure?.toUserMessage(),
                         daysLeft = EnergyStats.daysLeft(acKwh ?: 0.0, acAvgForDaysLeft),
                         roomLabel = acLabel,
+                        failure = acFailure?.toFailurePresentation(dataAsOf = acLatest?.ts, isOnline = isOnline),
+                        daysLeftEstimated = EnergyStats.daysLeftIsEstimated(acSamples),
                     ),
                     // 单表计：**只有亿达**那种"整间一个表"的区域（判定见 isSingleMeterRoom）。
                     // 别的楼即使只设了一路，也照旧按双表计显示（空调那格写"未设置房间"）。

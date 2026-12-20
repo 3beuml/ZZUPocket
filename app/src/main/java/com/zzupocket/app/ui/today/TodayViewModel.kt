@@ -165,7 +165,7 @@ class TodayViewModel(
                 trend = bars,
                 trendTotalKwh = total,
                 trendCost = EnergyStats.cost(total, price),
-                trendAvgKwh = EnergyStats.averageDaily(daily),
+                trendAvgKwh = EnergyStats.combinedDailyRate(lightSamples, acSamples),
             )
         }
     }

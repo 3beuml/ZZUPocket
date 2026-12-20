@@ -168,4 +168,59 @@ class ElectricityViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         assertEquals("数据截至应取缓存读数的获取时间", ts, f.dataAsOf)
         assertNotNull("既有 error 文案字段保留给兼容调用", vm.state.value.error)
     }
+
+    @Test
+    fun `一路成功一路失败时 失败只挂在失败的那一路上 数据截至也只认它的`() = runTest(dispatcher) {
+        val repo = repo(rooms = "302" to "3021")
+        val fresh = 1_766_000_000_000L
+        val stale = fresh - 3 * 24 * 3600_000L
+        coEvery { repo.refreshAll(any(), any()) } returns ElectricityRepository.Snapshot(
+            light = ElectricityRepository.MeterState(
+                accountType = "light", roomId = "302", kwh = 12.0, fetchedAt = fresh, error = null,
+            ),
+            // 空调这次没取到，卡上显示的是三天前的旧数
+            ac = ElectricityRepository.MeterState(
+                accountType = "ac", roomId = "3021", kwh = 40.0, fetchedAt = stale,
+                error = AppError.Network("无法连接一卡通服务"),
+            ),
+        )
+        val vm = ElectricityViewModel(
+            repo = repo,
+            prefsStore = prefsStore(),
+            ports = ports(loggedIn = true),
+        ).also { created += it }
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertNull("成功的那一路不该挂失败", state.light?.failure)
+        assertNotNull("失败的那一路要挂上自己的失败", state.ac?.failure)
+        // 以前取两路里较新的时间：空调明明在显示三天前的旧数，失败卡却写着「数据截至 1 分钟前」
+        assertEquals(
+            "失败卡的数据截至必须是失败那一路的缓存时间",
+            stale,
+            state.failure?.dataAsOf,
+        )
+    }
+
+    @Test
+    fun `两路都失败时 数据截至取最旧的那个`() = runTest(dispatcher) {
+        val repo = repo(rooms = "302" to "3021")
+        val newer = 1_766_000_000_000L
+        val older = newer - 3 * 24 * 3600_000L
+        val offline = AppError.Network("无法连接一卡通服务")
+        coEvery { repo.refreshAll(any(), any()) } returns ElectricityRepository.Snapshot(
+            light = ElectricityRepository.MeterState("light", "302", kwh = 12.0, fetchedAt = newer, error = offline),
+            ac = ElectricityRepository.MeterState("ac", "3021", kwh = 40.0, fetchedAt = older, error = offline),
+        )
+        val vm = ElectricityViewModel(
+            repo = repo,
+            prefsStore = prefsStore(),
+            ports = ports(loggedIn = true),
+        ).also { created += it }
+        advanceUntilIdle()
+
+        assertEquals(older, vm.state.value.failure?.dataAsOf)
+        assertNotNull(vm.state.value.light?.failure)
+        assertNotNull(vm.state.value.ac?.failure)
+    }
 }

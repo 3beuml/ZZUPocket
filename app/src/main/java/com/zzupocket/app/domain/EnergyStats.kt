@@ -6,7 +6,7 @@ import java.time.ZoneId
 /** 一次电量读数（同一表计的余额采样） */
 data class EnergySample(val ts: Long, val kwh: Double)
 
-/** 某一天的用电量（度）。[estimated] = 这天有推断成分（跨天/间隔太长） */
+/** 某一天的用电量（度）。[estimated] = 这天有推断成分（落在这一天里的采样间隔太长） */
 data class DayUsage(
     val light: Double = 0.0,
     val ac: Double = 0.0,
@@ -23,15 +23,20 @@ data class DayUsage(
  *
  *  - 只把**正向下降**算作用电；余额上升是充值/补差，自动剔除（`max(0, 上一 - 当前)`）；
  *    这样充值不会把当天的消耗抹平 —— 充值前已经发生的消耗仍被前面的区间计入。
- *  - 一次采样的差值归到**后一次读数所在的那一天**；若跨天或间隔过长，
- *    这一天会被标成 `estimated`（界面上用浅色/虚线区分，不假装精确）。
+ *  - 一次采样的差值按**时间比例**拆到它跨过的每一天（[daily]）。间隔短的时候这基本等于实抄；
+ *    间隔超过 [DENSE_INTERVAL_MS] 时只是推断，跨到的每一天都标成 `estimated`
+ *    （界面上用虚线区分，不假装精确）。
+ *  - 「日均」一律**按时间折算**（[usageRatePerDay]）：用电量 ÷ 采样实际覆盖的天数，
+ *    不数"有用电的天"。数天数的话采样一稀就错：两天没打开 App，中间用掉的电全算在一天头上。
  *
  * 这套口径与社区项目 ZZU-Electricity-Monitor 的做法一致（它也是定时采样 + 同样累加）。
  */
 object EnergyStats {
 
-    /** 采样间隔超过这个时长就算"不够密"，归到的那天标成估算 */
+    /** 采样间隔超过这个时长就算"不够密"，落在这段间隔里的天标成估算 */
     const val DENSE_INTERVAL_MS = 6 * 60 * 60 * 1000L
+
+    private const val DAY_MS = 24 * 60 * 60 * 1000L
 
     /**
      * 低于这个度数算「电量偏低」（欠费另算，是 `kwh < 0`）。
@@ -54,6 +59,34 @@ object EnergyStats {
         (previous.kwh - current.kwh).coerceAtLeast(0.0)
 
     /**
+     * 把一次采样的差值按时间比例拆到它跨过的每个自然日。
+     *
+     * 23:00 → 次日 01:00 用了 2 度：前后两天各 1 度，而不是 2 度全算在次日的头上。
+     * 拆的时候假设"这段时间用电是均匀的"，所以间隔一长这就只是推断（见 [estimatedDays]）。
+     * 两次读数同一时刻（时长为 0）时整笔记在后一次所在的那天。
+     */
+    private fun splitByDay(
+        previous: EnergySample,
+        current: EnergySample,
+        used: Double,
+        zone: ZoneId,
+    ): Map<LocalDate, Double> {
+        val totalMs = current.ts - previous.ts
+        if (totalMs <= 0L) return mapOf(dayKey(current.ts, zone) to used)
+        val out = LinkedHashMap<LocalDate, Double>()
+        var segmentStart = previous.ts
+        while (true) {
+            val day = dayKey(segmentStart, zone)
+            val segmentEnd = minOf(current.ts, dayStart(day.plusDays(1), zone))
+            val segmentMs = (segmentEnd - segmentStart).toDouble()
+            if (segmentMs > 0.0) out[day] = (out[day] ?: 0.0) + used * segmentMs / totalMs.toDouble()
+            if (segmentEnd >= current.ts) break
+            segmentStart = segmentEnd
+        }
+        return out
+    }
+
+    /**
      * 把一串采样换算成"每天的用电量"。
      * 传进来的顺序无所谓，内部会按时间排序。
      */
@@ -66,13 +99,20 @@ object EnergyStats {
             val curr = sorted[i]
             val used = usageBetween(prev, curr)
             if (used <= 0.0) continue
-            val day = dayKey(curr.ts, zone)
-            out[day] = (out[day] ?: 0.0) + used
+            splitByDay(prev, curr, used, zone).forEach { (day, kwh) ->
+                out[day] = (out[day] ?: 0.0) + kwh
+            }
         }
         return out
     }
 
-    /** 哪些天的数据带估算成分（跨天采样或间隔太长） */
+    /**
+     * 哪些天的数据带估算成分：落在**间隔超过 [DENSE_INTERVAL_MS]** 的采样里的天。
+     *
+     * 间隔短的时候，按时间比例拆分基本等于实抄，跨了午夜也不算估算。
+     * 间隔一长，拆到每一天上的数就只是推断 —— 这段间隔跨到的每一天都标出来。
+     * （以前是"跨天就标"，而 4 小时一采几乎每天都会跨一次午夜，结果天天都是估算，标记就没了信息量。）
+     */
     fun estimatedDays(samples: List<EnergySample>, zone: ZoneId = ZoneId.systemDefault()): Set<LocalDate> {
         if (samples.size < 2) return emptySet()
         val out = HashSet<LocalDate>()
@@ -80,11 +120,10 @@ object EnergyStats {
         for (i in 1 until sorted.size) {
             val prev = sorted[i - 1]
             val curr = sorted[i]
-            if (usageBetween(prev, curr) <= 0.0) continue
-            val day = dayKey(curr.ts, zone)
-            val spansDays = dayKey(prev.ts, zone) != day
-            val longGap = curr.ts - prev.ts > DENSE_INTERVAL_MS
-            if (spansDays || longGap) out.add(day)
+            val used = usageBetween(prev, curr)
+            if (used > 0.0 && curr.ts - prev.ts > DENSE_INTERVAL_MS) {
+                out.addAll(splitByDay(prev, curr, used, zone).keys)
+            }
         }
         return out
     }
@@ -118,22 +157,56 @@ object EnergyStats {
             day to (daily[day] ?: DayUsage())
         }
 
-    /** 日均用量（只统计有数据的天；一天都不够就返回 0） */
-    fun averageDaily(daily: Map<LocalDate, DayUsage>): Double =
-        averageDailyKwh(daily.mapValues { it.value.total })
+    /** 一个可以计入的区间：相邻两次采样之间的时长，和这段时间里的用电量 */
+    private data class Span(val ms: Long, val kwh: Double)
 
     /**
-     * 单个表计的日均用量（只统计有数据的天）。
+     * 相邻两次采样之间"可以计入"的区间（传进来的须已按时间排序）。
      *
-     * 和 [averageDaily] 用的是同一条规则（见上面那个委托），因为桌面小组件要按
-     * **表计分别**算"还能用几天"：照明还剩 228 度、空调还剩 96 度，两者日均也不一样，
-     * 合成一个总日均算出来的天数对哪一路都不准。
+     * 丢掉两种区间：
+     *  - 余额上升（充值 / 补差）：这段时间到底用了多少无从得知，用电量和时长都不计入。
+     *    时长必须一起丢，否则"充了 100 度之后的那几个小时"会被当成没用电，把日均摊低。
+     *  - 时长为 0（同一时刻的重复读数）。
+     *
+     * 余额没变的区间**保留**，用电量记 0：那段时间确实没用电，"一周只开一晚空调"就该按一周摊。
      */
-    fun averageDailyKwh(daily: Map<LocalDate, Double>): Double {
-        val days = daily.values.filter { it > 0.0 }
-        if (days.isEmpty()) return 0.0
-        return days.sum() / days.size
+    private fun spans(sorted: List<EnergySample>): List<Span> {
+        val out = ArrayList<Span>()
+        for (i in 1 until sorted.size) {
+            val prev = sorted[i - 1]
+            val curr = sorted[i]
+            val ms = curr.ts - prev.ts
+            val delta = prev.kwh - curr.kwh
+            if (ms <= 0L || delta < 0.0) continue
+            out += Span(ms, delta)
+        }
+        return out
     }
+
+    /**
+     * **单个表计**的日均用量（度 / 天）= Σ用电量 ÷ Σ时长，按采样实际覆盖的时间折算。
+     *
+     * 不能数"有用电的天"再求平均：采样一稀就错得离谱。两天没打开 App，中间用掉的 6 度
+     * 全算在后一次读数那一天，日均成了 6 度/天（实际 1 度/天），「还能用几天」一下少 6 倍。
+     *
+     * 一段能计入的时间都没有（不足两次读数、或全是充值）时返回 0。
+     */
+    fun usageRatePerDay(samples: List<EnergySample>): Double {
+        val list = spans(samples.sortedBy { it.ts })
+        val ms = list.sumOf { it.ms }
+        if (ms <= 0L) return 0.0
+        return list.sumOf { it.kwh } * DAY_MS / ms
+    }
+
+    /**
+     * 两路表计合计的日均 = 照明的速率 + 空调的速率（"两路都开着时一天用多少"）。
+     *
+     * 不能把两路的读数混成一串交给 [usageRatePerDay]：相邻两次读数会来自不同的表。
+     * 也不能把两路的用电量和时长分别加总再相除：空调只采到一天时，
+     * 它那一天的用量会被摊到照明覆盖的整段时间上。
+     */
+    fun combinedDailyRate(light: List<EnergySample>, ac: List<EnergySample>): Double =
+        usageRatePerDay(light) + usageRatePerDay(ac)
 
     /** 按当前余额和日均用量估"还能用几天"；日均为 0 时返回 null */
     fun daysLeft(balanceKwh: Double, averageDaily: Double): Double? =
@@ -152,11 +225,11 @@ object EnergyStats {
     /**
      * **单个表计**最近 [days] 天（含今天）的日均用量。
      *
-     * 为什么不能拿 [averageDaily] 顶替：那个是"照明 + 空调合计"的日均。
+     * 为什么不能拿 [combinedDailyRate] 顶替：那个是"照明 + 空调合计"的日均。
      * 用合计日均去除某一表的余额，等于假设"照明和空调的钱可以混着花"——
      * 两路的可用天数会一起被低估（真机上照明少算 12 天、空调少算 15 天）。
-     * 只统计**有用量的天**（和 [averageDailyKwh] 同一条规则），
-     * 所以"这几天一次都没用电"不会把日均摊薄成 0。
+     * 按时间折算（[usageRatePerDay]），所以"这几天没怎么用电"会把日均拉低 —— 那是实话：
+     * 用得少，剩下的就能用更久；一点都没用则没有日均，不显示天数。
      *
      * @param samples 该表计的余额采样；比窗口旧的会被丢掉（传进来的是宽窗口也无所谓）
      */
@@ -167,9 +240,33 @@ object EnergyStats {
         zone: ZoneId = ZoneId.systemDefault(),
     ): Double {
         if (days <= 0) return 0.0
-        val since = dayStart(today.minusDays((days - 1).toLong()), zone)
-        return averageDailyKwh(daily(samples.filter { it.ts >= since }, zone))
+        return usageRatePerDay(samples.filter { it.ts >= windowStart(days, today, zone) })
     }
+
+    /**
+     * 「还能用几天」这个数的估算成分重不重。
+     *
+     * 窗口里参与折算的时长，超过一半来自间隔超过 [DENSE_INTERVAL_MS] 的区间时为 true
+     * （后台采样被系统掐了、好几天没打开 App、刚装好只有两次读数）。
+     * 数字已经按时间折算过，但依据很薄 —— 界面要写成「约 N 天」并说明原因，不当成实数摆。
+     */
+    fun daysLeftIsEstimated(
+        samples: List<EnergySample>,
+        days: Int = DAYS_LEFT_WINDOW_DAYS,
+        today: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (days <= 0) return false
+        val list = spans(samples.filter { it.ts >= windowStart(days, today, zone) }.sortedBy { it.ts })
+        val covered = list.sumOf { it.ms }
+        if (covered <= 0L) return false
+        val sparse = list.filter { it.ms > DENSE_INTERVAL_MS }.sumOf { it.ms }
+        return sparse * 2 > covered
+    }
+
+    /** 窗口第一天 0 点：最近 [days] 天（含 [today]） */
+    private fun windowStart(days: Int, today: LocalDate, zone: ZoneId): Long =
+        dayStart(today.minusDays((days - 1).toLong()), zone)
 
     /** 余额 + 该表计采样 → 还能用几天（口径就是上面的 [recentDailyAverage]） */
     fun daysLeftFor(

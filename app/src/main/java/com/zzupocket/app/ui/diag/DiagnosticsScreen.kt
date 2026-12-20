@@ -53,6 +53,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.log.AppLog
+import com.zzupocket.app.core.runCatchingCancellable
 import com.zzupocket.app.domain.TokenStatus
 import com.zzupocket.app.core.net.HttpClients
 import com.zzupocket.app.reminder.ClassReminderScheduler
@@ -382,21 +384,27 @@ class DiagnosticsViewModel : ViewModel() {
         it.copy(gmsDialogOpen = false, gmsReport = text, gmsError = "")
     }
 
+    /**
+     * 退出登录。界面立刻回调（该回登录页就回），清数据放在应用级作用域里跑完 ——
+     * 用户点完就返回的话 viewModelScope 会被取消，放这儿清到一半就会停。
+     */
     fun logout(onDone: () -> Unit) {
         // ⚠️ 统一认证退出时，研究生教务的会话必须一起清 ——
         // 否则会出现"已经退出登录、但研究生课表还能看"的怪状态。
         runCatching { AppGraph.gradSchedulePort.clear() }
-        // 研究生课表缓存也一起清：它是按账号抓的，退出后不该留在设备上
-        // （本科课表随学期走、且与账号绑定方式不同，不在此处处理）
-        viewModelScope.launch {
-            runCatching {
+        AppGraph.applicationScope.launch {
+            // 研究生课表缓存也一起清：它是按账号抓的，退出后不该留在设备上
+            // （本科课表随学期走、且与账号绑定方式不同，不在此处处理）
+            runCatchingCancellable {
                 AppGraph.scheduleRepository.clearTimetable(
                     source = SOURCE_GMS,
                     semesterId = GRAD_SEMESTER_ID,
                 )
             }
+            // 令牌 + 校园卡流水与余额缓存在这里清（见 AccountLocalData）；电量读数保留
+            runCatchingCancellable { auth.logout() }
+                .onFailure { AppLog.e("DiagVM", "退出登录失败", it) }
         }
-        auth.logout()
         onDone()
     }
 }

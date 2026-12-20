@@ -107,6 +107,15 @@ interface EnergyReadingDao {
      */
     @Query("SELECT roomId FROM energy_readings WHERE accountType = :type ORDER BY ts DESC LIMIT 1")
     suspend fun latestRoomId(type: String): String?
+
+    /**
+     * 清空全部电量读数（两路表计、所有房间）。
+     *
+     * ⚠️ 学校不提供历史用电量，本机读数是唯一副本 —— 调用方必须先让用户确认
+     * （用户手动清除），或者有明确理由（换账号：读数属于上一个账号）。
+     */
+    @Query("DELETE FROM energy_readings")
+    suspend fun deleteAll()
 }
 
 @Dao

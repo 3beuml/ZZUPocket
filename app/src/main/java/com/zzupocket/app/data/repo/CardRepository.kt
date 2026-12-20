@@ -58,19 +58,18 @@ class CardRepository(
      * 流水号主键让重复记录自动覆盖，不会算重。
      */
     suspend fun syncRecent(overlapDays: Long = 7): Int {
-        val token = auth.requireEcardAccessToken()
         val today = LocalDate.now()
         val from = dao.latestTs()
             ?.let { CardStats.dayKey(it).minusDays(overlapDays) }
             ?: today.minusMonths(DEFAULT_MONTHS)
-        return fetchRange(token, from, today, maxPages = 10)
+        // 整段同步包在 withEcardToken 里：令牌中途被拒就换一张从头再来一遍
+        // （流水号做主键，已经写进去的页重拉一遍不会重复）
+        return auth.withEcardToken { token -> fetchRange(token, from, today, maxPages = 10) }
     }
 
     /** 首次全量：从 [from] 一路翻页往回拉，直到没有更多。 */
-    suspend fun syncAll(from: LocalDate = LocalDate.now().minusYears(3), maxPages: Int = 40): Int {
-        val token = auth.requireEcardAccessToken()
-        return fetchRange(token, from, LocalDate.now(), maxPages = maxPages)
-    }
+    suspend fun syncAll(from: LocalDate = LocalDate.now().minusYears(3), maxPages: Int = 40): Int =
+        auth.withEcardToken { token -> fetchRange(token, from, LocalDate.now(), maxPages = maxPages) }
 
     /**
      * 分页拉取一个区间。服务端是"新→旧"返回，所以按页往后翻；

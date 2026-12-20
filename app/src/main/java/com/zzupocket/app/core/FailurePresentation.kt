@@ -60,7 +60,7 @@ enum class FailureAction {
     OPEN_WIFI_SETTINGS,
     OPEN_NETWORK_SETTINGS,
 
-    /** 去「更多 → AI 提供商」检查 API Key / Base URL / 模型（第三方 AI 配置问题） */
+    /** 去「资讯雷达页右上角的设置图标」检查 API Key / Base URL / 模型（第三方 AI 配置问题） */
     OPEN_AI_SETTINGS,
 
     NONE,
@@ -114,6 +114,7 @@ fun Throwable.toFailurePresentation(
     is AppError.ReLoginRequired -> reLoginPresentation(this, dataAsOf)
     is AppError.ZeroTrustAuthRequired -> gatewayPresentation(this, dataAsOf)
     is AppError.Server -> serverPresentation(this, dataAsOf)
+    is AppError.Business -> businessPresentation(this, dataAsOf)
     is AppError.Parse -> parsePresentation(this, dataAsOf)
     else -> networkLikePresentation(dataAsOf, isOnline) ?: unknownPresentation(this, dataAsOf)
 }

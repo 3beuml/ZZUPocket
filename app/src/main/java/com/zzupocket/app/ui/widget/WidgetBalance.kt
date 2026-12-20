@@ -1,6 +1,8 @@
 package com.zzupocket.app.ui.widget
 
+import com.zzupocket.app.domain.EnergyAlertLevel
 import com.zzupocket.app.domain.EnergyStats
+import com.zzupocket.app.domain.energyAlertLevel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -92,8 +94,8 @@ object WidgetBalance {
     fun moneyText(v: Double?): String =
         if (v == null) "—" else String.format(Locale.US, "%.2f", v)
 
-    /** 电量为负是欠费、低于阈值是偏低 —— 两种都用警示色（阈值与今天页共用 `EnergyStats.LOW_KWH`） */
-    fun meterAlert(v: Double?): Boolean = v != null && v < EnergyStats.LOW_KWH
+    /** 电量为负是欠费、低于阈值是偏低 —— 两种都用警示色（判定与电费页、首页共用 `energyAlertLevel`） */
+    fun meterAlert(v: Double?): Boolean = energyAlertLevel(v).alerts()
 
     fun cardAlert(v: Double?): Boolean = v != null && v < CARD_LOW_YUAN
 
@@ -108,7 +110,7 @@ object WidgetBalance {
      */
     fun daysLeftText(balanceKwh: Double?, avgDailyKwh: Double): String = when {
         balanceKwh == null -> ""
-        balanceKwh < 0 -> "已欠费"
+        energyAlertLevel(balanceKwh) == EnergyAlertLevel.ARREARS -> EnergyAlertLevel.ARREARS.label
         avgDailyKwh <= 0.0 -> "暂无用量样本"
         else -> {
             val days = EnergyStats.daysLeft(balanceKwh, avgDailyKwh) ?: return "暂无用量样本"

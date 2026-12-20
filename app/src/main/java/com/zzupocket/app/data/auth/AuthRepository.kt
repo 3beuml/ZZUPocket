@@ -16,14 +16,19 @@ import com.zzupocket.app.core.runCatchingCancellable
  *   CAS userToken（约 1 个月）
  *        └─(host/open)→ tid ─(getToken)→ 一卡通 accessToken（45 分钟）
  *
- * ⚠️ **不持久化密码**：userToken 过期后需要用户重新登录一次。换来的好处是设备上
- * 不存在可直接复用的账号密码。首次登录时把本设备在统一认证安全中心设为可信设备后，
- * 重新登录不再需要短信验证码。
+ * ⚠️ **密码**：2026-11-12 起，为了统一身份验证网关到期后能自动认证，账号密码**加密存在本机**
+ * （[TokenStore.noxPassword]，退出登录即清）。早先"不持久化密码"的约定已作废，
+ * 决策与理由记在 [TokenStore] 的类注释里。
+ *
+ * 登录态变化时本机数据怎么跟着变（记学号、换账号清数据、退出登录清校园卡）由
+ * [AccountLocalData] 负责，这里只在登录成功 / 退出登录时调用它。
  */
 class AuthRepository(
     private val store: TokenStore,
     private val cas: CasClient,
     private val ecard: EcardClient,
+    /** 默认什么都不做：单测、androidTest 里不接数据库 */
+    private val localData: AccountLocalData = AccountLocalData.Noop,
 ) {
 
 
@@ -129,7 +134,7 @@ class AuthRepository(
         return persist(result, account, password)
     }
 
-    private fun persist(
+    private suspend fun persist(
         result: CasClient.LoginResult,
         account: String,
         /** 非空时同步给统一身份验证网关自动认证用（加密存储，2026-11-12 用户拍板） */
@@ -146,11 +151,24 @@ class AuthRepository(
         store.ecardAccessToken = null
         store.ecardRefreshToken = null
         store.ecardTokenAt = 0L
+        // 令牌已经存好了：记学号 / 换账号清数据这一步失败不该把登录判成失败，
+        // 但要落盘 —— 否则换账号后旧数据还留着，事后查不出是哪一步没执行
+        runCatchingCancellable { localData.onLogin(account) }
+            .onFailure { AppLog.w("AuthRepo", "登录后整理本地账号数据失败", it) }
         return LoginStep.Success(account)
     }
 
-    fun logout() {
+    /**
+     * 退出登录。
+     *
+     * 令牌先清：界面马上就是「未登录」。清校园卡数据要写数据库，放在后面，
+     * 慢一点也不拖住前一步；补记学号要用的账号在清令牌之前先取出来。
+     */
+    suspend fun logout() {
+        val lastAccount = store.noxAccount
         store.clearAll()
+        runCatchingCancellable { localData.onLogout(lastAccount) }
+            .onFailure { AppLog.w("AuthRepo", "退出登录时清理本地数据失败", it) }
     }
 
     // ── 一卡通令牌（二级）──────────────────────────────────────────────
@@ -173,6 +191,29 @@ class AuthRepository(
         store.ecardTokenAt = now
         return tokens.accessToken
     }
+
+    /** 作废缓存的一卡通令牌，下一次取令牌会重新换一张 */
+    fun invalidateEcardToken() {
+        store.ecardAccessToken = null
+        store.ecardTokenAt = 0L
+    }
+
+    /**
+     * 用一卡通令牌发请求。令牌被学校拒了（HTTP 401 / 403）就作废缓存、换一张新的**重试一次**。
+     *
+     * 缓存按 40 分钟提前刷新，但学校那边可能提前作废它（在别处登录、服务端重启）。
+     * 以前被拒后各处直接报「一卡通会话已过期，请重新登录」—— 可 CAS 令牌明明还有效，
+     * 用户重新登录一次，得到的也不过是一张新的一卡通令牌。这里自愈一次，绝大多数情况无感。
+     *
+     * 重试后仍被拒才认输，抛 [AppError.ReLoginRequired]。
+     */
+    suspend fun <T> withEcardToken(request: suspend (token: String) -> T): T = withTokenRetry(
+        token = { requireEcardAccessToken() },
+        invalidate = ::invalidateEcardToken,
+        isRejected = { it.code == 401 || it.code == 403 },
+        onExhausted = { AppError.ReLoginRequired("一卡通会话已过期，请重新登录") },
+        request = request,
+    )
 
     fun status(account: String?): TokenStatus = TokenStatus(
         loggedIn = isLoggedIn(),

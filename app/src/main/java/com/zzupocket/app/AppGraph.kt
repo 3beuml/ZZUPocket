@@ -3,6 +3,7 @@ package com.zzupocket.app
 import android.content.Context
 import com.zzupocket.app.data.auth.AuthRepository
 import com.zzupocket.app.data.auth.CasClient
+import com.zzupocket.app.data.auth.DbAccountLocalData
 import com.zzupocket.app.data.auth.TokenStore
 import com.zzupocket.app.data.db.AppDatabase
 import com.zzupocket.app.data.eas.EasAuthProbe
@@ -185,8 +186,13 @@ object AppGraph {
 
     val db: AppDatabase by lazy { AppDatabase.get(appContext) }
 
+    /** 登录态变化时跟着变的本机数据（记学号、换账号清数据、退出登录清校园卡），见类注释 */
+    val accountLocalData: com.zzupocket.app.data.auth.AccountLocalData by lazy {
+        DbAccountLocalData(db, uiPrefsStore, cardBalanceStore)
+    }
+
     val authRepository: AuthRepository by lazy {
-        AuthRepository(tokenStore, casClient, ecardClient)
+        AuthRepository(tokenStore, casClient, ecardClient, accountLocalData)
     }
 
     /**
@@ -334,7 +340,7 @@ object AppGraph {
     }
 
     /**
-     * 检测更新的进程内状态中心（「更多」页入口、更新弹窗、dock 角标共用）。
+     * 检测更新的进程内状态中心（「设置」页入口、更新弹窗、dock 角标共用）。
      *
      * 放在组装根上，ui 就能 `AppGraph.updateCenter` 取到它，不必 import `data.update`
      * ——那条链路上 ui 只消费它的 `StateFlow` 与两个方法。
