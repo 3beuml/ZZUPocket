@@ -54,6 +54,8 @@ core 层：network（OkHttp 工厂/拦截器）、auth（CAS 令牌中枢）、c
 关键点：
 
 1. **只持久化 token，不持久化密码**。首次登录拿到 `userToken`/`refreshToken` 后，后续一律 `set_token()` 复用。
+   （2026-11-12 起有一处例外：为了让校园网安全网关过期后能自动恢复访问，登录时会加密保存账号密码，
+   退出登录即清除，不进系统备份；后台轮询里仍然不做账密登录。登录页和「关于」页都如实写明了这一点。）
 2. **绝不在后台轮询里做账密登录**——会通过 `userOnlineDetect` 把手机上的豫见郑大踢下线。
 3. **deviceId 用自己 App 的固定值**（如包名），并引导用户去 `authx-service.s.zzu.edu.cn/security-center/eqIP-management` 设为可信设备，之后就基本不再要短信码。
 4. **一卡通是二级令牌**：用 `userToken` 换 `tid`，再用 `tid` 换 `accessToken`，45 分钟过期。
