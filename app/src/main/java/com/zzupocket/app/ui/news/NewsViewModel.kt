@@ -75,7 +75,7 @@ data class NewsAiOverviewUi(
     val filterKey: String = "",
 )
 
-internal const val AI_NOT_CONFIGURED = "请先在「更多 → AI 提供商」配置 API Key"
+internal const val AI_NOT_CONFIGURED = "还没有配置 AI 提供商的 API Key"
 
 /** 预取只补列表里没有摘要的最近几条，且数量有限；用户点开详情时整批取消。 */
 internal fun prefetchTargets(articles: List<NewsArticle>, limit: Int): List<NewsArticle> =

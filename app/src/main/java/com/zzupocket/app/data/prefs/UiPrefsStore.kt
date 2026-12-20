@@ -183,7 +183,7 @@ class UiPrefsStore(context: Context) {
     /** 2×2 表头样式；写入后由调用方触发 Widgets.refreshAll */
     suspend fun setWidgetHeaderStyle(v: String) = store.edit { p -> p[KEY_WIDGET_HEADER_STYLE] = v }
 
-    /** 「更多 → 界面 → 显示描述」；写入后 AppNav 根部的 CompositionLocal 立刻全树重组 */
+    /** 「设置 → 显示与界面 → 显示描述」；写入后 AppNav 根部的 CompositionLocal 立刻全树重组 */
     suspend fun setShowDescriptions(v: Boolean) = store.edit { p -> p[KEY_SHOW_DESCRIPTIONS] = v }
 
     suspend fun setDockThirdSlot(v: DockThirdSlot) = store.edit { p -> p[KEY_DOCK_THIRD_SLOT] = v.name }

@@ -27,67 +27,64 @@ import androidx.compose.ui.unit.dp
 /**
  * 首页模块的定义与解析（issue #19：模块可隐藏、可调序）。
  *
- * 时间轴（[TODAY_MODULE_TIMELINE]）是首页的核心，**不可隐藏**但可以调序；
- * 其余模块都能隐藏——有同学根本用不到校园卡。
+ * 固定模块有两个（[PINNED]）：**今天的时间轴**在最前，**功能宫格**紧随其后 —— 都恒显示、不参与调序。
+ * 功能宫格是全 App 功能入口的总入口（「设置」页只放账号与设置），所以不能被藏掉。
+ * 其余模块（今天的日程、宿舍电量、校园卡）都能隐藏，也能调序 —— 有同学根本用不到校园卡。
  */
 object TodayModules {
 
     const val TODAY_MODULE_TIMELINE = "timeline"
+
+    /** 功能宫格：教室占用 / 图书馆 / 考试安排 / 学习记录 / 资讯雷达 / 充电桩 / 电费 / 校园卡 */
+    const val TODAY_MODULE_GRID = "grid"
+
     const val TODAY_MODULE_SCHEDULE = "customSchedule"
-    const val TODAY_MODULE_LIBRARY = "library"
-    const val TODAY_MODULE_ROOMS = "rooms"
-    /** 充电桩：**外链**入口（用系统浏览器打开第三方站点），不取数据、不需要网络权限之外的任何东西 */
-    const val TODAY_MODULE_CHARGE = "charge"
     const val TODAY_MODULE_ELECTRICITY = "electricity"
     const val TODAY_MODULE_CARD = "card"
 
-    /** 默认顺序（= 0.36.x 的固定版式；充电桩紧跟「空教室查询」，同属一行式外链入口） */
+    /**
+     * 旧版本首页的三行快速入口（图书馆 / 空教室 / 充电桩）。2026-12-20 并入功能宫格后不再单独存在；
+     * 留着这三个 id 只为了认出用户旧设置里的它们并丢掉 —— 老用户当初隐藏过哪一行，
+     * 不该决定今天宫格里的入口还在不在。
+     */
+    val RETIRED_IDS = setOf("library", "rooms", "charge")
+
+    /** 默认顺序 */
     val DEFAULT_ORDER = listOf(
         TODAY_MODULE_TIMELINE,
+        TODAY_MODULE_GRID,
         TODAY_MODULE_SCHEDULE,
-        TODAY_MODULE_LIBRARY,
-        TODAY_MODULE_ROOMS,
-        TODAY_MODULE_CHARGE,
         TODAY_MODULE_ELECTRICITY,
         TODAY_MODULE_CARD,
     )
 
-    /** 展示名（自定义编辑器里用） */
+    /** 展示名（自定义编辑器里用）。固定模块不出现在编辑器里，所以没有名字 */
     val LABELS = mapOf(
-        TODAY_MODULE_TIMELINE to "今天的时间轴",
         TODAY_MODULE_SCHEDULE to "今天的日程（空时自动隐藏）",
-        TODAY_MODULE_LIBRARY to "图书馆 · 座位预约",
-        TODAY_MODULE_ROOMS to "空教室查询",
-        TODAY_MODULE_CHARGE to "充电桩（浏览器打开）",
         TODAY_MODULE_ELECTRICITY to "宿舍电量",
         TODAY_MODULE_CARD to "校园卡",
     )
 
-    /** 可隐藏的模块（时间轴除外） */
-    val HIDEABLE = setOf(
-        TODAY_MODULE_SCHEDULE,
-        TODAY_MODULE_LIBRARY,
-        TODAY_MODULE_ROOMS,
-        TODAY_MODULE_CHARGE,
-        TODAY_MODULE_ELECTRICITY,
-        TODAY_MODULE_CARD,
-    )
+    /** 固定模块：恒显示、不可调序，按这个顺序钉在页面最前 */
+    val PINNED = listOf(TODAY_MODULE_TIMELINE, TODAY_MODULE_GRID)
 
     /**
      * 把用户的自定义（顺序 CSV + 隐藏集合）解析成实际渲染顺序。
-     * 规则：① 时间轴恒在最前不可隐藏；② 用户顺序里的未知 id 丢弃；
-     * ③ 将来新版本新增的模块（不在用户顺序里）**追加到末尾**——升级不能把新功能藏没。
+     * 规则：① 固定模块按 [PINNED] 的顺序钉在最前，且不可隐藏；② 用户顺序里的未知 id
+     * （包括已下线的旧模块）丢弃；③ 将来新版本新增的模块（不在用户顺序里）**追加到末尾**
+     * —— 升级不能把新功能藏没，也不能把用户已经调好的版式重排。
      */
     fun resolved(userOrder: List<String>, hidden: Set<String>): List<Pair<String, Boolean>> {
         val known = DEFAULT_ORDER.toSet()
         val ordered = (userOrder.filter { it in known } + DEFAULT_ORDER.filter { it !in userOrder })
             .distinct()
             .toMutableList()
-        // 时间轴钉在最前：调序时它必须排第一（编辑器里不给它下移按钮）
-        ordered.remove(TODAY_MODULE_TIMELINE)
-        ordered.add(0, TODAY_MODULE_TIMELINE)
-        // 时间轴不可隐藏：哪怕隐藏集合里混进了它，也强制可见
-        return ordered.map { id -> id to (id == TODAY_MODULE_TIMELINE || id !in hidden) }
+        // 倒着插到最前，插完后顺序才和 PINNED 一致
+        PINNED.reversed().forEach { pin ->
+            ordered.remove(pin)
+            ordered.add(0, pin)
+        }
+        return ordered.map { id -> id to (id in PINNED || id !in hidden) }
     }
 }
 

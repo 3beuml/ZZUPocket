@@ -1,5 +1,31 @@
 package com.zzupocket.app.ui.nav
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Today
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.currentBackStackEntryAsState
+import kotlinx.coroutines.launch
 import android.net.Uri
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -9,69 +35,31 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Radar
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Radar
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.Today
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.zzupocket.app.AppGraph
@@ -91,12 +79,17 @@ import com.zzupocket.app.ui.settings.AiProviderScreen
 import com.zzupocket.app.ui.settings.ClassReminderSettingsScreen
 import com.zzupocket.app.ui.settings.WidgetSettingsScreen
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
+import com.zzupocket.app.ui.components.DockUiState
+import com.zzupocket.app.ui.components.DockTab
+import com.zzupocket.app.ui.components.FloatingDock
 import com.zzupocket.app.ui.components.LocalShowDescriptions
 import com.zzupocket.app.ui.components.openInBrowser
 import com.zzupocket.app.ui.campus.CampusScreen
 import com.zzupocket.app.ui.campus.CardScreen
 import com.zzupocket.app.ui.campus.ElectricityScreen
 import com.zzupocket.app.ui.campus.RoomScreen
+import com.zzupocket.app.ui.campus.SettingsActions
+import com.zzupocket.app.ui.diag.DiagMode
 import com.zzupocket.app.ui.library.LibRecordsScreen
 import com.zzupocket.app.ui.library.LibraryScreen
 import com.zzupocket.app.ui.diag.DiagnosticsScreen
@@ -110,9 +103,9 @@ import com.zzupocket.app.ui.schedule.ScheduleScreen
 import com.zzupocket.app.ui.settings.AppearanceScreen
 import com.zzupocket.app.ui.schedule.WallpaperLayers
 import com.zzupocket.app.ui.schedule.rememberScheduleBackground
+import com.zzupocket.app.ui.today.TodayActions
 import com.zzupocket.app.ui.today.TodayScreen
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 enum class Destination(
     val route: String,
@@ -129,12 +122,18 @@ enum class Destination(
     /** 底栏第三格的两个候选；具体显示哪一个由 [UiPrefs.dockThirdSlot] 决定 */
     FOCUS(AppRoutes.FOCUS, "记录", Icons.Filled.Timer, Icons.Outlined.Timer),
     NEWS(AppRoutes.NEWS, "资讯雷达", Icons.Filled.Radar, Icons.Outlined.Radar),
-    CAMPUS(AppRoutes.CAMPUS, "更多", Icons.Filled.Apps, Icons.Outlined.Apps),
+    // 第四格只放账号与设置（2026-12-20 由「更多」改名）：功能入口在首页的功能宫格里。
+    CAMPUS(AppRoutes.CAMPUS, "设置", Icons.Filled.Settings, Icons.Outlined.Settings),
 }
+
+/** [Destination] → dock 组件认识的一格（组件在 ui.components，不认识导航层的枚举） */
+private fun Destination.toDockTab() = DockTab(route = route, label = label, icon = icon, outlinedIcon = outlinedIcon)
 
 /** 非 tab 的全屏页面：这些路由下不显示底部导航栏 */
 private const val ROUTE_LOGIN = "login"
 private const val ROUTE_DIAGNOSTICS = "diagnostics"
+/** 设置 → 应用 → 反馈与诊断：导出日志、登录状态详情、清除本地数据 */
+private const val ROUTE_FEEDBACK = "feedback"
 private const val ROUTE_DEV_TOOLS = "developer_tools"
 /** 只显示自检工具的诊断页（从开发者工具进入） */
 private const val ROUTE_PROBES = "developer_probes"
@@ -144,7 +143,7 @@ private const val ROUTE_FOCUS_STATS = "focus_stats"
 private const val ROUTE_BG_CROP = "background_crop"
 private const val ROUTE_ROOMS = "room_occupancy"
 
-/** 更多 → 网关认证（学校统一身份验证的管理页） */
+/** 设置 → 账号与登录 → 网关认证（学校统一身份验证的管理页） */
 private const val ROUTE_GATEWAY = "gateway_auth"
 
 // 这两个路由同时被桌面小组件用到（点电量去电费页、点余额去校园卡页），
@@ -236,7 +235,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     //
     // 刻意**不把它当成 NavHost 的 startDestination**：那样返回栈里就只剩目标页一个，
     // 按返回键会直接退出 App。这里是先落到今天页（startDestination），再把目标页压上去 ——
-    // 和用户从「更多 → 电费」点进去的手感一致，返回键回到今天页。
+    // 和用户从首页的电量卡 / 功能宫格点进去的手感一致，返回键回到今天页。
     //
     // routeToken 每收到一次组件点击就 +1：同一个路由连点两次也得能再跳一次
     // （只拿路由字符串当 key 的话值没变、effect 不重跑，看起来就是"点组件没反应"）。
@@ -251,6 +250,14 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
         }
     }
 
+    /**
+     * 从首页的功能宫格打开「学习记录」「资讯雷达」：底栏上有这一格就直接切过去，
+     * 没有才压一页带返回箭头的（*_FROM_MORE 路由）。
+     */
+    fun openFromHome(tabRoute: String, pageRoute: String) {
+        if (dockDestinations.any { it.route == tabRoute }) switchTab(tabRoute) else navController.navigate(pageRoute)
+    }
+
     // 壁纸只认「课表」这一页；切到别的 tab 就不画
     val wallpaperActive = currentRoute == Destination.SCHEDULE.route &&
         prefs.backgroundPath != null
@@ -260,27 +267,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
         version = prefs.backgroundVersion,
     )
     val transparentBar = wallpaperActive && wallpaper != null && prefs.wallpaperNavBar
-    // dock 胶囊的透明度：壁纸模式尊重"透明导航栏"偏好（更透），其余页面 0.5 ——
-    // 半透明 + 细描边 + 无阴影，是所有页面同一套配方：胶囊融进页面底色，
-    // 不再出现"一圈不是背景色的色带"（surfaceContainerHighest 实底 + 渐变衬底的教训）。
-    val dockAlpha = if (transparentBar) 0.35f else 0.5f
-    // dock 同样跟「生效深浅」同口径：深色非壁纸档直接用页面的 surface（保留颜色/
-    // 对比度染色后也一致），无手工混合。rc6 又拆掉两处深色暗源：
-    // ① 6dp 投影在深底上是一圈"更黑的晕"，深色非壁纸档降到 1dp tonal 微浮起；
-    // ② 壁纸透明档是刻意浮在照片上的，保留 6dp 自由浮起。
+    // 胶囊的取色、透明度、阴影都在 ui/components/FloatingDock 里（数值来自 AppStyle 的 tokens）。
+    // 这里只算两件和页面状态有关的事：壁纸模式下是否走"透明导航栏"档（上面那个）、生效深浅（下面这个）。
     val dockDark = rememberEffectiveDark(prefs.darkMode)
-    val dockColor = when {
-        transparentBar -> MaterialTheme.colorScheme.surface.copy(alpha = dockAlpha)
-        dockDark -> MaterialTheme.colorScheme.surface
-        else -> MaterialTheme.colorScheme.surface.copy(alpha = dockAlpha)
-    }
-    val dockElevation = when {
-        transparentBar -> 6.dp
-        dockDark -> 1.dp
-        else -> 6.dp
-    }
 
-    // 「更多」图标的更新红点：开屏静默查一次（MainActivity），更多页手动查也共享同一份状态。
+    // 「设置」图标的更新红点：开屏静默查一次（MainActivity），设置页手动查也共享同一份状态。
     // 判定口径在 core.AppVersion.shouldShowDot：屏蔽只认具体版本，之后出的新版仍会提醒。
     val currentVersion = remember { AppGraph.localVersionName() }
     val remoteRelease by AppGraph.updateCenter.release.collectAsState(initial = null)
@@ -326,6 +317,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 composable(Destination.TODAY.route) {
                     TodayScreen(
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
+                        actions = TodayActions(
                         onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
                         onOpenSchedule = { switchTab(Destination.SCHEDULE.route) },
                         onOpenElectricity = { navController.navigate(ROUTE_ELECTRICITY) },
@@ -333,6 +325,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
                         onOpenCharge = { openInBrowser(context, com.zzupocket.app.core.ExternalLinks.CHARGE_PILE) },
+                        // 功能宫格里的另外三个入口
+                        onOpenExams = { navController.navigate(ROUTE_EXAMS) },
+                        onOpenFocus = { openFromHome(AppRoutes.FOCUS, AppRoutes.FOCUS_FROM_MORE) },
+                        onOpenNews = { openFromHome(Destination.NEWS.route, AppRoutes.NEWS_FROM_MORE) },
+                        ),
                     )
                 }
                 composable(Destination.SCHEDULE.route) {
@@ -345,7 +342,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     )
                 }
                 composable(AppRoutes.FOCUS) {
-                    // 底栏 tab（第三格选「记录」时）与「更多 → 学习记录」共用同一页。
+                    // 底栏 tab（第三格选「记录」时）与首页功能宫格里的「学习记录」共用同一页。
                     // FocusScreen 保持上游原样：没有返回箭头，尾部保留 dock 的滚动余量。
                     FocusScreen(onOpenStats = { navController.navigate(ROUTE_FOCUS_STATS) })
                 }
@@ -354,25 +351,19 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 }
                 composable(Destination.CAMPUS.route) {
                     CampusScreen(
+                        actions = SettingsActions(
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
-                        onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
+                        onOpenAccount = { navController.navigate(ROUTE_DIAGNOSTICS) },
+                        onOpenFeedback = { navController.navigate(ROUTE_FEEDBACK) },
                         onOpenGateway = { navController.navigate(ROUTE_GATEWAY) },
-                        onOpenElectricity = { navController.navigate(ROUTE_ELECTRICITY) },
-                        onOpenCard = { navController.navigate(ROUTE_CARD) },
-                        onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
-                        onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
-                        onOpenExams = { navController.navigate(ROUTE_EXAMS) },
-                        onOpenCharge = { openInBrowser(context, com.zzupocket.app.core.ExternalLinks.CHARGE_PILE) },
-                        onOpenNews = { navController.navigate(AppRoutes.NEWS_FROM_MORE) },
-                        onOpenFocus = { navController.navigate(AppRoutes.FOCUS_FROM_MORE) },
                         onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
                         onOpenAutomation = { navController.navigate(ROUTE_AUTOMATION) },
-                        onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
                         onOpenAppearance = { navController.navigate(ROUTE_APPEARANCE) },
                         onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
-                        // 开发者模式下「更多」页才显示这个入口；路由本身始终注册
+                        // 开发者模式下「设置」页才显示这个入口；路由本身始终注册
                         onOpenDeveloperTools = { navController.navigate(ROUTE_DEV_TOOLS) },
+                        ),
                     )
                 }
                 composable(ROUTE_GATEWAY) {
@@ -411,14 +402,15 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     com.zzupocket.app.ui.diag.DeveloperToolsScreen(
                         onBack = { navController.popBackStack() },
                         onOpenProbes = { navController.navigate(ROUTE_PROBES) },
-                        onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
+                        // 开发者要看的登录状态详情、房间号、读数条数都在反馈页
+                        onOpenDiagnostics = { navController.navigate(ROUTE_FEEDBACK) },
                     )
                 }
                 composable(ROUTE_PROBES) {
                     DiagnosticsScreen(
                         onBack = { navController.popBackStack() },
                         onLoggedOut = { navController.popBackStack() },
-                        probeOnly = true,
+                        mode = DiagMode.PROBES,
                     )
                 }
                 composable(ROUTE_AI_PROVIDER) {
@@ -506,8 +498,8 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                     )
                 }
-                // 「更多 → 资讯雷达」：普通子页；顶栏返回与系统返回都回到「更多」，
-                // 不点亮底栏第三格，也不改变「更多」的选中态。
+                // 首页功能宫格 → 资讯雷达（底栏第三格没有选它时）：普通子页，顶栏返回回到首页，
+                // 不点亮底栏第三格。路由名沿用 NEWS_FROM_MORE，不额外改小组件之外的引用。
                 composable(AppRoutes.NEWS_FROM_MORE) {
                     NewsRadarHost(
                         isTab = false,
@@ -524,121 +516,42 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     )
                 }
                 composable(ROUTE_DIAGNOSTICS) {
+                    // 账号页（路由名沿用 diagnostics，小组件等外部没有引用它）
                     DiagnosticsScreen(
                         onBack = { navController.popBackStack() },
                         onLoggedOut = { navController.popBackStack() },
+                        onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
+                    )
+                }
+                composable(ROUTE_FEEDBACK) {
+                    DiagnosticsScreen(
+                        onBack = { navController.popBackStack() },
+                        onLoggedOut = { navController.popBackStack() },
+                        mode = DiagMode.FEEDBACK,
                     )
                 }
                 }
                 }
 
-                // ⑤ 悬浮胶囊 dock —— 覆盖层（对齐内容 Box 的底部）：
-                // 所有页面同一配方：半透明面板 + 玻璃边 + 窄软落地影。
-                // 之前的深度线索教训仍有效（阴影=tonal 大面积泛光的错，不是阴影本身的错；
-                // 窄软方向影 + 上缘受光的 bevel 才是"物体浮在纸上"的读法）。
-                // 现在它不再吃掉内容区，滚动内容从胶囊底下穿过 —— 真正的悬浮。
+                // ⑤ 悬浮胶囊 dock —— 覆盖层（对齐内容 Box 的底部），实现见 ui/components/FloatingDock。
+                // 它不再吃掉内容区，滚动内容从胶囊底下穿过 —— 真正的悬浮。
                 if (showBottomBar) {
-                    // dock 覆盖层化（0.33.0）后内容从胶囊底下穿过：胶囊以外的带子
-                    // （左右 20dp、上下 8dp、四个圆角切角）既不绘制也不吃事件，
-                    // 点击会穿透到底下的内容（issue #12：更多页滚到底，点胶囊上缘
-                    // 留白会把「检测更新」弹窗拉起来）。给外层 Box 吸一层只吞 tap
-                    // 的手势——不用 clickable，那会进语义树、被 TalkBack 读成
-                    // 一个可点控件；detectTapGestures 也不消费 move，带子上起手
-                    // 滑列表仍交给父级 scrollable。fillMaxWidth 是保险带：bounds
-                    // 若随内部 Surface 改动缩水，吞 tap 也不漏。
-                    Box(
-                        Modifier
+                    FloatingDock(
+                        tabs = dockDestinations.map { it.toDockTab() },
+                        onSelect = { switchTab(it.route) },
+                        state = DockUiState(
+                            selectedRoute = currentRoute,
+                            dark = dockDark,
+                            transparentOverWallpaper = transparentBar,
+                            // 「检测更新」红点只挂在「设置」图标上：
+                            // 有新 release 时用户不点进设置页也能看到，
+                            // 点了就走 switchTab —— 比弹窗打扰温和得多。
+                            badgeRoute = if (hasUpdate) Destination.CAMPUS.route else null,
+                        ),
+                        modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .pointerInput(Unit) {
-                                detectTapGestures { /* 消费掉 tap，不下传 */ }
-                            },
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(28.dp),
-                            color = dockColor,
-                            tonalElevation = dockElevation,
-                            shadowElevation = 0.dp,
-                            border = BorderStroke(
-                                0.5.dp,
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.25f),
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                    ),
-                                ),
-                            ),
-                            modifier = Modifier
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 8.dp)
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .shadow(
-                                    elevation = dockElevation,
-                                    shape = RoundedCornerShape(28.dp),
-                                    clip = false,
-                                ),
-                        ) {
-                            Row(
-                                Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                            ) {
-                                dockDestinations.forEach { destination ->
-                                    val selected = currentRoute == destination.route
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .clickable { switchTab(destination.route) },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    when {
-                                                        !selected -> Color.Transparent
-                                                        // 深色下选中泡用 primaryContainer：比默认的
-                                                        // secondaryContainer（深色调 30）亮一档，且与
-                                                        // 「保留颜色」主色底是同一色相家族，更协调；
-                                                        // 浅色维持 secondaryContainer 原配方
-                                                        dockDark -> MaterialTheme.colorScheme.primaryContainer
-                                                        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                                                    },
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                if (selected) destination.icon else destination.outlinedIcon,
-                                                contentDescription = destination.label,
-                                                tint = when {
-                                                    !selected -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                    dockDark -> MaterialTheme.colorScheme.onPrimaryContainer
-                                                    else -> MaterialTheme.colorScheme.primary
-                                                },
-                                                modifier = Modifier.size(23.dp),
-                                            )
-                                            // 「检测更新」红点只挂在「更多」图标上：
-                                            // 有新 release 时用户不点进更多页也能看到，
-                                            // 点了就走 switchTab —— 比弹窗打扰温和得多。
-                                            if (destination == Destination.CAMPUS && hasUpdate) {
-                                                Box(
-                                                    Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(x = 1.dp, y = (-1).dp)
-                                                        .size(9.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.error),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                            .fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -655,10 +568,10 @@ val DOCK_CLEARANCE = 88.dp
 
 
 /**
- * 资讯雷达的页面主体：底栏 tab 与「更多 → 资讯雷达」共用。
+ * 资讯雷达的页面主体：底栏 tab 与首页功能宫格进来的「资讯雷达」页共用。
  *
  * 两者只有 [isTab]/[onBack] 不同：tab 不显示顶栏返回、列表底部留 dock 余量；
- * 从「更多」进入时顶栏带返回箭头、底部只留普通呼吸。文章详情仍是覆盖层，
+ * 从宫格进入时顶栏带返回箭头、底部只留普通呼吸。文章详情仍是覆盖层，
  * 系统返回先关详情再退出页面。
  */
 @Composable

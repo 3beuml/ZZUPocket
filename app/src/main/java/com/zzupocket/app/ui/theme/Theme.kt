@@ -37,6 +37,10 @@ fun rememberEffectiveDark(darkMode: DarkMode): Boolean = when (darkMode) {
  *
  * 深浅色由 [darkMode] 决定（跟随系统 / 强制浅 / 强制深）。
  * minSdk 31 = Android 12，动态取色始终可用，所以不需要版本判断。
+ *
+ * 风格（圆角 / 透明度 / 描边 / 阴影这些形态决定）是另一条正交的轴，由 [LocalAppStyle] 下发给
+ * 基础容器（GlassCard、FloatingDock）。现在只有一套（[AppStyle.MaterialYou]，即现状），
+ * 所以这里不下发、直接用 CompositionLocal 的默认值；将来加风格切换时在这里接上。
  */
 @Composable
 fun ZZUPocketTheme(

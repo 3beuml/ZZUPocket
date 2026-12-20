@@ -1,5 +1,7 @@
 package com.zzupocket.app.ui.schedule
 
+import com.zzupocket.app.core.NavPaths
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zzupocket.app.core.log.AppLog
@@ -248,7 +250,7 @@ data class ScheduleUiState(
      *
      * 只在「最近一场考试落在 7 天内」时为真：教务通常考前三四周就发布安排，
      * 若一发布就占顶栏，考前一个月都要被这个图标挤占；真正需要它的是临考那几天。
-     * 平时该干什么还是什么，考试本身仍可从「更多 → 考试安排」查到。
+     * 平时该干什么还是什么，考试本身仍可从首页 → 功能宫格 → 考试安排查到。
      */
     val examNearby: Boolean
         get() = exams.hasExamWithin(days = 7, now = java.time.LocalDateTime.now())
@@ -580,7 +582,7 @@ class ScheduleViewModel(
                                     title = "研究生系统没有返回课表数据",
                                     reason = "研究生系统这次没有返回本学期的排课数据，可能学校还没发布，或接口有调整。",
                                     actionLabel = "重新加载",
-                                    whatToDo = "点「重新加载」重试；如果一直为空，请到「更多 → 诊断」导出日志反馈。",
+                                    whatToDo = "点「重新加载」重试；如果一直为空，请到「${NavPaths.FEEDBACK}」导出日志反馈。",
                                 ),
                         )
                     }
@@ -1854,5 +1856,5 @@ private fun semesterListFailure(dataAsOf: Long?): FailurePresentation =
             title = "暂时获取不到学期列表",
             reason = "学校服务暂时没有返回学期列表，可能是网络或学校服务波动。",
             actionLabel = "稍后重试",
-            whatToDo = "稍等片刻后点右上角刷新重试；如果一直这样，请到「更多 → 诊断」导出日志反馈。",
+            whatToDo = "稍等片刻后点右上角刷新重试；如果一直这样，请到「${NavPaths.FEEDBACK}」导出日志反馈。",
         )

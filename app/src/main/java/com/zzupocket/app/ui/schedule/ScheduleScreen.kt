@@ -181,7 +181,7 @@ fun ScheduleScreen(
                 actions = {
                     // 考试图标**只在临考时才出现**（最近一场在 7 天内）：考试是季节性需求，
                     // 平时占着顶栏会挤掉日常操作；临考那几天它自己浮出来，本身就是提醒。
-                    // 平时想查考试走「更多 → 考试安排」，那边是永久入口。
+                    // 平时想查考试走首页 → 功能宫格 → 考试安排，那边是永久入口。
                     if (state.examNearby) {
                         IconButton(onClick = {
                             examSheetHighlightKey = null

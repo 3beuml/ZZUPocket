@@ -17,6 +17,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.AlertDialog
@@ -41,22 +43,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.core.log.AppLog
-import com.zzupocket.app.core.runCatchingCancellable
 import com.zzupocket.app.domain.TokenStatus
+import com.zzupocket.app.core.log.AppLog
 import com.zzupocket.app.core.net.HttpClients
+import com.zzupocket.app.core.runCatchingCancellable
+import com.zzupocket.app.ui.components.maskStudentId
 import com.zzupocket.app.reminder.ClassReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -142,21 +148,32 @@ class DiagnosticsViewModel : ViewModel() {
     val state: StateFlow<DiagState> = _state.asStateFlow()
 
     init {
+        reload()
+    }
+
+    /**
+     * 读一遍本地状态：登录态、学号、房间号、读数条数、研究生与图书馆会话。
+     * 只读本机，不发网络；页面回到前台（比如从登录页返回）时再调一次。
+     */
+    fun reload() {
         viewModelScope.launch {
             val settings = repo.settings()
             // 房间号要显示**实际生效**的那两个：用户可能在房间表里选过（写在 DataStore 的
             // roomLabel / 偏好里），而 settings 里那两串是更早的手填值，可能一直是空的。
             // 直接用 settings 会出现「照明房间号：」后面空着、但电费页明明查得到读数这种怪状态。
             val (light, ac) = repo.effectiveRooms()
-            _state.value = DiagState(
-                status = auth.status(settings.account),
-                lightRoomId = light.ifBlank { settings.lightRoomId.orEmpty() },
-                acRoomId = ac.ifBlank { settings.acRoomId.orEmpty() },
-                readingCount = repo.readingCount(),
-                gmsLoggedIn = AppGraph.gradSchedulePort.hasSession(),
-                gmsLoginAt = AppGraph.gradSchedulePort.loginAt(),
-                libSessionAt = AppGraph.libSessionSource.capturedAt(),
-            )
+            // 只更新会变的字段，不整份替换：否则用户刚点开的折叠、刚跑出来的自检报告会被冲掉
+            _state.update {
+                it.copy(
+                    status = auth.status(settings.account),
+                    lightRoomId = light.ifBlank { settings.lightRoomId.orEmpty() },
+                    acRoomId = ac.ifBlank { settings.acRoomId.orEmpty() },
+                    readingCount = repo.readingCount(),
+                    gmsLoggedIn = AppGraph.gradSchedulePort.hasSession(),
+                    gmsLoginAt = AppGraph.gradSchedulePort.loginAt(),
+                    libSessionAt = AppGraph.libSessionSource.capturedAt(),
+                )
+            }
         }
     }
 
@@ -407,32 +424,55 @@ class DiagnosticsViewModel : ViewModel() {
         }
         onDone()
     }
+
+    /** 用户确认后清除本机电量读数。只清读数：房间设置留着，下一次刷新重新开始记录 */
+    fun clearEnergyReadings() {
+        viewModelScope.launch {
+            runCatchingCancellable { repo.clearReadings() }
+                .onSuccess { _state.update { it.copy(readingCount = 0) } }
+                .onFailure { AppLog.w("DiagVM", "清除本地电量数据失败", it) }
+        }
+    }
 }
 
 /**
- * 诊断页。
+ * 这份实现服务的三个页面（见 [DiagMode]）。同一份代码用参数分流，而不是拆成三个文件：
+ * 自检区段引用了二十多个 state 字段与十来个 ViewModel 方法，物理搬迁极易漏改。
+ */
+enum class DiagMode {
+    /** 账号页：学号、登录态与到期时间、重新登录 / 退出登录、研究生教务。从「设置」顶部的账号条进 */
+    ACCOUNT,
+
+    /** 反馈与诊断：导出诊断日志、登录状态详情（默认收起）、清除本地数据。普通用户也能进 */
+    FEEDBACK,
+
+    /** 接口自检：只渲染自检工具。从「开发者工具」进 */
+    PROBES,
+}
+
+/**
+ * 账号 / 反馈与诊断 / 接口自检三个页面的共用实现，按 [mode] 决定渲染哪些区块。
  *
- * 两种用法（同一份实现，避免把 1000+ 行自检代码复制两份）：
- *  - **完整模式**（默认）：账号信息 + 登录状态 + 数据 + 自检工具。
- *    从「更多 → 账号」进来，普通用户看到的是这个。
- *  - **自检模式**（[probeOnly] = true）：只渲染自检工具区，标题改成「接口自检」。
- *    从「关于 → 开发者工具 → 接口自检」进来，开发者看到的是这个。
- *
- * 为什么用参数而不是拆成两个文件：自检区段引用了 26 个 state 字段与 10 个 ViewModel
- * 方法，物理搬迁极易漏改；同文件内以参数分流是零风险的等价方案。
+ * 2026-12-20 重组前这里叫「登录状态」页：令牌时间、设备标识、房间号和退出登录混在一页，
+ * 而日志导出只在开发者工具里 —— 失败提示写着「导出日志反馈」，正式包的用户照着走不通。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosticsScreen(
     onBack: () -> Unit,
     onLoggedOut: () -> Unit,
-    /** true = 只显示自检工具（开发者工具入口用），标题变「接口自检」并自动展开 */
-    probeOnly: Boolean = false,
+    mode: DiagMode = DiagMode.ACCOUNT,
+    /** 账号页的「去登录 / 重新登录」 */
+    onOpenLogin: () -> Unit = {},
     vm: DiagnosticsViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val status = state.status
     val context = LocalContext.current
+    val probeOnly = mode == DiagMode.PROBES
+
+    // 从登录页回来时重读一次登录态、学号和到期时间：页面还在返回栈里，ViewModel 不会重建
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.reload() }
 
     // 自检模式下进来就展开：用户点「接口自检」就是要看工具，不该再点一次「点开」
     LaunchedEffect(probeOnly) {
@@ -443,6 +483,10 @@ fun DiagnosticsScreen(
     // 而诊断报告含脱敏账号信息与上游错误。所以复制必须是**用户知情后的主动动作**，
     // 不能是自检的默认副作用（默认只写 logcat）。
     var pendingCopy by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    // 「清除本地电量数据」和「退出登录」都是删了找不回来的操作，必须二次确认
+    var confirmClearEnergy by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
 
     // 报告一生成就**自动写 logcat**（不碰剪贴板）：这是默认出口，
     // 开发者在电脑旁用 `adb logcat -s DiagReport` 直接取，用户也不会被隐私问题连累。
@@ -485,7 +529,15 @@ fun DiagnosticsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (probeOnly) "接口自检" else "登录状态") },
+                title = {
+                    Text(
+                        when (mode) {
+                            DiagMode.ACCOUNT -> "账号"
+                            DiagMode.FEEDBACK -> "反馈与诊断"
+                            DiagMode.PROBES -> "接口自检"
+                        },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -504,198 +556,243 @@ fun DiagnosticsScreen(
         ) {
             Spacer(Modifier.height(4.dp))
 
-            // 自检模式下**不渲染**账号/登录状态/数据/退出登录这些区块：
-            // 用户是从「开发者工具 → 接口自检」进来的，只想看工具；
-            // 把账号信息一起摆出来既跑题，又让"接口自检"这个标题名不副实
-            // （最初只改了标题与自动展开，用户反馈"自检工具还是在登录状态里面"，就是这里漏了）。
-            if (!probeOnly) {
-                StatusRow(
-                    label = "统一身份认证（CAS）",
-                    ok = status?.loggedIn == true,
-                    detail = when {
-                        status == null -> "读取中…"
-                        status.loggedIn -> "有效期至 ${status.casExpiresAt?.let { FULL_FMT.format(Date(it)) } ?: "未知"}"
-                        else -> "未登录或令牌已过期，需要重新登录"
-                    },
+            // ── 账号页：我是谁、登录还有效吗，以及两个动作 ────────────────────
+            // 令牌时间、会话状态、设备标识这些技术信息不在这里，收在「反馈与诊断 → 登录状态详情」。
+            if (mode == DiagMode.ACCOUNT) {
+                AccountHeader(
+                    loggedIn = status?.loggedIn == true,
+                    account = status?.account,
+                    expiresAt = status?.casExpiresAt,
+                    onOpenLogin = onOpenLogin,
+                    onLogout = { confirmLogout = true },
                 )
-            StatusRow(
-                label = "一卡通",
-                ok = (status?.ecardTokenAt ?: 0L) > 0L,
-                detail = if ((status?.ecardTokenAt ?: 0L) > 0L) {
-                    "令牌获取于 ${FULL_FMT.format(Date(status!!.ecardTokenAt))}（每 45 分钟自动刷新）"
-                } else {
-                    "尚未获取，首次查询电费时自动换取"
-                },
-            )
-            StatusRow(
-                label = "图书馆预约系统",
-                ok = state.libSessionAt > 0L,
-                detail = if (state.libSessionAt > 0L) {
-                    "会话已捕获（${FULL_FMT.format(Date(state.libSessionAt))}），原生预约记录可用"
-                } else {
-                    "打开「图书馆」页一次后会自动捕获会话（登录走学校统一认证，我们不碰密码）"
-                },
-            )
 
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("数据", style = MaterialTheme.typography.titleSmall)
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        "照明房间号：${state.lightRoomId.ifBlank { "未设置" }}",
+                        "本机加密保存登录令牌，以及用于校园网网关自动认证的账号与密码" +
+                            "（不进系统备份、不随换机迁移，退出登录即清除）；不会上传到任何服务器。",
                         style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        "空调房间号：${state.acRoomId.ifBlank { "未设置" }}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text("已存电量读数：${state.readingCount} 条", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "本机设备的统一认证标识：${AppGraph.deviceId}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        "登录后在统一认证「安全中心」把这个设备设为可信设备，以后就不再需要短信验证码。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp),
                     )
                 }
-            }
 
-            // ── 小组件几何（排障数据）────────────────────────────────────
-            // 桌面组件显示不对时的反馈凭据：报数偏差/字体度量/尺寸通道三类问题，
-            // 这张卡片的截图基本都能定位。ycli：只读几何，无个人信息。
-            // 2026-11-13 起与自检工具同策略：release 不再显示（普通用户界面上
-            // 不出现检测类内容），排障时装 debug 包。
-            if (BuildConfig.DEBUG || SHOW_PROBES_IN_RELEASE) {
+
+                // ── 研究生教务：固定的登录位（研究生课表要单独登录一次研究生院系统）──
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { vm.toggleWidgetCard() },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "研究生教务",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                if (state.gmsLoggedIn) "已登录" else "未登录",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (state.gmsLoggedIn) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
                         Text(
-                            if (state.widgetOpen) "小组件几何（收起）" else "小组件几何（排障用，点开）",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(if (state.widgetOpen) "▲" else "▼", style = MaterialTheme.typography.titleSmall)
-                    }
-                    if (state.widgetOpen) {
-                        Text(
-                            "桌面小组件显示不正常时，把这整张卡片截图发到反馈里即可（只含尺寸数据，无个人信息）。",
+                            "研究生课表在研究生院那套系统里，需要单独登录一次（本科课表用不着）。" +
+                                "登录走学校统一身份认证，密码输在学校自己的页面上，我们不接触、也不保存。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(
-                                onClick = { vm.refreshWidgets() },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            ) {
-                                Text("重新采集", style = MaterialTheme.typography.labelSmall)
-                            }
+                        if (state.gmsLoginAt > 0L) {
+                            Text(
+                                "上次登录：" + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                                    .format(java.util.Date(state.gmsLoginAt)),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
                         }
-                        Text(
-                            state.widgetReport.ifBlank { "正在采集…" },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        )
+                        state.gmsAlive?.let { alive ->
+                            Text(
+                                if (alive) "会话有效 ✓" else "会话已失效，需要重新登录",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (alive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { vm.openGmsDialog() },
+                                modifier = Modifier.weight(1f),
+                            ) { Text(if (state.gmsLoggedIn) "重新登录" else "登录研究生系统") }
+                            OutlinedButton(
+                                onClick = { vm.checkGmsSession() },
+                                enabled = state.gmsLoggedIn,
+                                modifier = Modifier.weight(1f),
+                            ) { Text("检查会话") }
+                        }
+                        if (state.gmsLoggedIn) {
+                            OutlinedButton(onClick = { vm.logoutGms() }) { Text("退出研究生教务") }
+                        }
+                        if (state.gmsError.isNotEmpty()) {
+                            Text(
+                                state.gmsError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        if (state.gmsDialogOpen) {
+                            GmsProbeDialog(
+                                onDismiss = { vm.closeGmsDialog() },
+                                onReport = { vm.adoptGmsSession() },
+                                loginMode = true,
+                            )
+                        }
                     }
                 }
             }
-            }
 
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    "本 App 只保存登录令牌（加密存储），不保存你的密码。\n" +
-                        "代价是令牌过期（约 1 个月）后需要重新登录一次。",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
+            // ── 反馈与诊断：普通用户也能进的排障页 ──────────────────────────
+            if (mode == DiagMode.FEEDBACK) {
+                // 导出日志放在最上面：失败提示里写的「到这里导出日志」指的就是它
+                DiagLogCard()
 
-            // ── 开发用自检：只在 debug 包里出现 ─────────────────────────────
-            // 这三块是开发期用来摸接口字段结构的（会把状态码/字段名打出来），普通用户用不到，
-            // 还会把内部接口名摊在界面上，所以 release 包不显示。
-            // 结论都已整理进 docs/interfaces/，需要时用 debug 包跑一遍即可。
-            // ── 研究生教务：固定的登录位（研究生课表要单独登录一次研究生院系统）──
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                // 登录状态详情默认收起：平时用不着看，反馈问题时点开截图
+                var statusOpen by rememberSaveable { mutableStateOf(false) }
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { statusOpen = !statusOpen }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            "研究生教务",
-                            style = MaterialTheme.typography.titleMedium,
+                            if (statusOpen) "登录状态详情（收起）" else "登录状态详情（点开）",
+                            style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            if (state.gmsLoggedIn) "已登录" else "未登录",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (state.gmsLoggedIn) {
-                                MaterialTheme.colorScheme.primary
+                        Text(if (statusOpen) "▲" else "▼", style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                if (statusOpen) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StatusRow(
+                            label = "统一身份认证（CAS）",
+                            ok = status?.loggedIn == true,
+                            detail = when {
+                                status == null -> "读取中…"
+                                status.loggedIn -> {
+                                    "有效期至 ${status.casExpiresAt?.let { FULL_FMT.format(Date(it)) } ?: "未知"}"
+                                }
+                                else -> "未登录或令牌已过期，需要重新登录"
+                            },
+                        )
+                        StatusRow(
+                            label = "一卡通",
+                            ok = (status?.ecardTokenAt ?: 0L) > 0L,
+                            detail = if ((status?.ecardTokenAt ?: 0L) > 0L) {
+                                "令牌获取于 ${FULL_FMT.format(Date(status!!.ecardTokenAt))}（每 45 分钟自动刷新）"
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                "尚未获取，首次查询电费时自动换取"
+                            },
+                        )
+                        StatusRow(
+                            label = "图书馆预约系统",
+                            ok = state.libSessionAt > 0L,
+                            detail = if (state.libSessionAt > 0L) {
+                                "会话已捕获（${FULL_FMT.format(Date(state.libSessionAt))}），原生预约记录可用"
+                            } else {
+                                "打开「图书馆」页一次后会自动捕获会话（登录走学校统一认证，我们不碰密码）"
                             },
                         )
                     }
-                    Text(
-                        "研究生课表在研究生院那套系统里，需要单独登录一次（本科课表用不着）。" +
-                            "登录走学校统一身份认证，密码输在学校自己的页面上，我们不接触、也不保存。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (state.gmsLoginAt > 0L) {
+                }
+
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("数据", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "上次登录：" + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                                .format(java.util.Date(state.gmsLoginAt)),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                    state.gmsAlive?.let { alive ->
-                        Text(
-                            if (alive) "会话有效 ✓" else "会话已失效，需要重新登录",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (alive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { vm.openGmsDialog() },
-                            modifier = Modifier.weight(1f),
-                        ) { Text(if (state.gmsLoggedIn) "重新登录" else "登录研究生系统") }
-                        OutlinedButton(
-                            onClick = { vm.checkGmsSession() },
-                            enabled = state.gmsLoggedIn,
-                            modifier = Modifier.weight(1f),
-                        ) { Text("检查会话") }
-                    }
-                    if (state.gmsLoggedIn) {
-                        OutlinedButton(onClick = { vm.logoutGms() }) { Text("退出研究生教务") }
-                    }
-                    if (state.gmsError.isNotEmpty()) {
-                        Text(
-                            state.gmsError,
+                            "照明房间号：${state.lightRoomId.ifBlank { "未设置" }}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
                         )
-                    }
-                    if (state.gmsDialogOpen) {
-                        GmsProbeDialog(
-                            onDismiss = { vm.closeGmsDialog() },
-                            onReport = { vm.adoptGmsSession() },
-                            loginMode = true,
+                        Text(
+                            "空调房间号：${state.acRoomId.ifBlank { "未设置" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text("已存电量读数：${state.readingCount} 条", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "读数是本机定时记的余额（学校不提供历史用电量），用电趋势和「还能用几天」都靠它算。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = { confirmClearEnergy = true },
+                            enabled = state.readingCount > 0,
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                        ) { Text("清除本地电量数据") }
+                        Text(
+                            "本机设备的统一认证标识：${AppGraph.deviceId}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "登录后在统一认证「安全中心」把这个设备设为可信设备，以后就不再需要短信验证码。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+
+
+                // ── 小组件几何（排障数据）────────────────────────────────────
+                // 桌面组件显示不对时的反馈凭据：报数偏差/字体度量/尺寸通道三类问题，
+                // 这张卡片的截图基本都能定位。ycli：只读几何，无个人信息。
+                // 2026-11-13 起与自检工具同策略：release 不再显示（普通用户界面上
+                // 不出现检测类内容），排障时装 debug 包。
+                if (BuildConfig.DEBUG || SHOW_PROBES_IN_RELEASE) {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { vm.toggleWidgetCard() },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (state.widgetOpen) "小组件几何（收起）" else "小组件几何（排障用，点开）",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(if (state.widgetOpen) "▲" else "▼", style = MaterialTheme.typography.titleSmall)
+                        }
+                        if (state.widgetOpen) {
+                            Text(
+                                "桌面小组件显示不正常时，把这整张卡片截图发到反馈里即可（只含尺寸数据，无个人信息）。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(
+                                    onClick = { vm.refreshWidgets() },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                ) {
+                                    Text("重新采集", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Text(
+                                state.widgetReport.ifBlank { "正在采集…" },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            )
+                        }
+                    }
+                }
+                }
+
             }
-            }  // ← 闭合 if (!probeOnly)：自检模式下到这里为止都不渲染
 
             // 自检工具**只属于「开发者工具 → 接口自检」**：
             // 登录状态页（完整模式）不再出现这些排障工具，普通用户看不到任何接口细节。
@@ -1115,48 +1212,60 @@ fun DiagnosticsScreen(
             }  // 自检工具只在 probeOnly 模式渲染
 
             // ── 诊断日志导出 ─────────────────────────────────────────────
-            // 只在自检模式（开发者工具 → 接口自检）出现：它是排障工具，不该打扰普通用户。
+            // 自检模式下放在工具区后面（反馈页里同一张卡放在最上面）。
             // 日志本身在 filesDir/logs，只有点「导出」才会复制到 cache 并经 FileProvider 分享。
             if (probeOnly) {
-                var logSize by remember { mutableStateOf(DiagLogExporter.sizeText()) }
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("诊断日志", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "关键事件与崩溃记录，只存本机。令牌、cookie、学号、手机号在写盘前已脱敏。" +
-                                "遇到闪退或异常时导出后发给开发者，比口头描述更快定位。当前 $logSize。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row {
-                            OutlinedButton(onClick = {
-                                DiagLogExporter.share(context)
-                            }) { Text("导出日志") }
-                            Spacer(Modifier.size(8.dp))
-                            OutlinedButton(onClick = {
-                                DiagLogExporter.clear(context)
-                                logSize = DiagLogExporter.sizeText()
-                            }) { Text("清空") }
-                        }
-                    }
-                }
+                DiagLogCard()
                 Spacer(Modifier.height(12.dp))
-            }
-
-            // 退出登录属于「账号」语义，自检模式下不出现（避免在工具页误触登出）
-            if (!probeOnly) {
-                OutlinedButton(
-                    onClick = { vm.logout(onLoggedOut) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("退出登录并清除本地令牌")
-                }
             }
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (confirmClearEnergy) {
+        AlertDialog(
+            onDismissRequest = { confirmClearEnergy = false },
+            title = { Text("清除本地电量数据？") },
+            text = {
+                Text(
+                    "删除本机保存的 ${state.readingCount} 条电量读数，之后从零开始记录。" +
+                        "学校不提供历史用电量，删除前的用电趋势找不回来。" +
+                        "不影响学校那边的余额，房间设置也保留。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearEnergy = false
+                    vm.clearEnergyReadings()
+                }) { Text("清除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearEnergy = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("退出登录？") },
+            text = {
+                Text(
+                    "将清除本机保存的登录令牌、校园卡流水和余额缓存。" +
+                        "电量读数与房间设置会保留（学校不提供历史用电量，清了找不回来）。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogout = false
+                    vm.logout(onLoggedOut)
+                }) { Text("退出登录") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLogout = false }) { Text("取消") }
+            },
+        )
     }
 
     // 「复制结果」的二次确认。报告默认只写 logcat（无剪贴板副作用）；
@@ -1183,6 +1292,104 @@ fun DiagnosticsScreen(
                 TextButton(onClick = { pendingCopy = null }) { Text("取消") }
             },
         )
+    }
+}
+
+/**
+ * 诊断日志卡：导出 / 清空。反馈页和接口自检页共用（以前只在接口自检页里有）。
+ */
+@Composable
+private fun DiagLogCard() {
+    val context = LocalContext.current
+    var logSize by remember { mutableStateOf(DiagLogExporter.sizeText()) }
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("诊断日志", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "关键事件与崩溃记录，只存本机。令牌、cookie、学号、手机号在写盘前已脱敏。" +
+                    "遇到闪退或异常时导出后发给开发者，比口头描述更快定位。当前 $logSize。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row {
+                OutlinedButton(onClick = {
+                    DiagLogExporter.share(context)
+                }) { Text("导出日志") }
+                Spacer(Modifier.size(8.dp))
+                OutlinedButton(onClick = {
+                    DiagLogExporter.clear(context)
+                    logSize = DiagLogExporter.sizeText()
+                }) { Text("清空") }
+            }
+        }
+    }
+}
+
+/**
+ * 账号页顶部：我是谁、登录还有效吗，以及两个动作（去登录 / 重新登录、退出登录）。
+ *
+ * 令牌时间、会话状态这些技术信息不在这里，收在「反馈与诊断 → 登录状态详情」。
+ */
+@Composable
+private fun AccountHeader(
+    loggedIn: Boolean,
+    /** 完整学号（只在本机读出来，显示前脱敏）；null = 本机没记下学号 */
+    account: String?,
+    /** 登录令牌的到期时间（毫秒）；null = 读不到 */
+    expiresAt: Long?,
+    onOpenLogin: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    if (loggedIn) Icons.Filled.Person else Icons.AutoMirrored.Filled.Login,
+                    contentDescription = null,
+                    tint = if (loggedIn) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            !loggedIn -> "未登录"
+                            account.isNullOrBlank() -> "已登录"
+                            else -> "学号 ${maskStudentId(account)}"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = when {
+                            !loggedIn -> "登录后才能读取课表、电费、校园卡等数据"
+                            // 令牌约一个月过期，过期后要重新登录一次：把到期时间摆出来，免得突然"掉登录"
+                            expiresAt == null -> "已登录"
+                            else -> "登录有效至 ${FULL_FMT.format(Date(expiresAt))}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onOpenLogin, modifier = Modifier.weight(1f)) {
+                    Text(if (loggedIn) "重新登录" else "去登录")
+                }
+                if (loggedIn) {
+                    OutlinedButton(
+                        onClick = onLogout,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("退出登录") }
+                }
+            }
+        }
     }
 }
 

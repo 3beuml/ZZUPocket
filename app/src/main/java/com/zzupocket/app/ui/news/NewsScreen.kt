@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -186,6 +187,11 @@ fun NewsScreen(
                     }
                 },
                 actions = {
+                    // AI 提供商的配置入口**常驻**在这里：功能自己的设置留在功能页（设置页里那条已移走），
+                    // 没配置、想换模型或服务商都从这里进；失败卡上的「去配置」按钮也是同一个落点。
+                    IconButton(onClick = onOpenAiSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "AI 提供商")
+                    }
                     TextButton(onClick = onAiOverview) {
                         if (aiOverview.loading) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)

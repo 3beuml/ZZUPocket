@@ -1,5 +1,7 @@
 package com.zzupocket.app.ui.library
 
+import com.zzupocket.app.core.NavPaths
+
 import com.zzupocket.app.core.FailureAction
 import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.core.FailurePresentation
@@ -68,14 +70,14 @@ fun libraryFailurePresentation(
             title = "能连上图书馆服务器，但页面没有加载完成",
             reason = "学校图书馆系统可能临时故障，或页面加载被意外中断；通常不是你的网络问题。",
             why = "可达性探测成功，说明网络能到学校服务器；但 WebView 加载主页面时仍然出错，更可能是学校系统临时异常或页面返回了错误。",
-            whatToDo = "稍等片刻点重试；如果一直打不开，可稍后再试，或到「更多 → 诊断」导出日志反馈。",
+            whatToDo = "稍等片刻点重试；如果一直打不开，可稍后再试，或到「${NavPaths.FEEDBACK}」导出日志反馈。",
         )
         null -> base.copy(
             kind = FailureKind.UNKNOWN,
             title = "页面没有加载完成",
             reason = "页面没能加载完成；网络检查还没出结果，可以直接重试。",
             why = "打开页面时发生了加载错误，而可达性检查（最长 2.5 秒）还没返回，暂时无法判断是网络还是学校系统的问题。",
-            whatToDo = "直接点重试；如果反复失败，可稍等片刻再试，或到「更多 → 诊断」导出日志反馈。",
+            whatToDo = "直接点重试；如果反复失败，可稍等片刻再试，或到「${NavPaths.FEEDBACK}」导出日志反馈。",
         )
     }
 }

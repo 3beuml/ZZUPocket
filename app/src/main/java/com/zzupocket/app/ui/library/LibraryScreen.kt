@@ -166,7 +166,7 @@ private fun WebView.applyLibrarySettings() {
 private var prewarmedReady = false
 
 /**
- * 在「更多」页出现时**提前**把图书馆 WebView 建好并开始加载。
+ * 在首页出现时**提前**把图书馆 WebView 建好并开始加载。
  *
  * 为什么值得：实测（MEIZU 21 Note）从点进到内容就绪约 2.1 秒，其中
  * **1.26 秒是学校 SPA 自己的加载**——这段只能靠提前加载来省，其余环节（创建 15ms、

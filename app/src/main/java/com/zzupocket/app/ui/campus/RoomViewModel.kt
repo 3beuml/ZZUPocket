@@ -1180,7 +1180,9 @@ internal fun noCacheRoomDegraded(
     val localNote = if (localDays.isNotBlank()) "本地已有快照：$localDays" else null
     val legacyError = e.toUserMessage() +
         if (localDays.isNotBlank()) {
-            "\n本地已有快照：$localDays\n（详情见首页右上角的登录状态页 →「空教室本地快照」）"
+            // 「空教室本地快照」那一行早就不在任何页面上，旧提示指向一个不存在的入口；
+            // 离线查看的入口是筛选面板的「本地保存」，和下面失败卡的 whatToDo 保持同一个说法
+            "\n本地已有快照：$localDays\n（可在筛选面板的「本地保存」里离线查看）"
         } else {
             ""
         }

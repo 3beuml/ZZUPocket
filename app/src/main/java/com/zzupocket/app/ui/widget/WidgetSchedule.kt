@@ -839,7 +839,7 @@ object WidgetSchedule {
      *    **两节课在任何情况下都至少以最低档存在**。
      *
      * @param availDp 可用高度（画布 − 固定开销）；≤0 = 读不到尺寸 → 画满
-     * @param rowMode 用户偏好（更多 → 小组件）：auto=纯阶梯；compact=强制三行（放不下
+     * @param rowMode 用户偏好（设置 → 显示与界面 → 小组件设置）：auto=纯阶梯；compact=强制三行（放不下
      *                回退阶梯，「永不蒸发」优先于偏好）；mini=强制单行（阶梯最低档，恒生效）
      */
     fun nextClassRowPair(

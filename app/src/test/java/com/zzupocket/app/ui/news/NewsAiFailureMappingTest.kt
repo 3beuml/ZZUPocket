@@ -35,7 +35,7 @@ class NewsAiFailureMappingTest {
         assertTrue(p.reason.contains("API Key"))
         assertEquals(FailureAction.OPEN_AI_SETTINGS, p.action)
         assertEquals("去检查 AI 配置", p.actionLabel)
-        assertTrue("配置类问题要指向 AI 提供商设置", p.whatToDo.contains("更多 → AI 提供商"))
+        assertTrue("配置类问题要指向 AI 提供商设置", p.whatToDo.contains(com.zzupocket.app.core.NavPaths.AI_PROVIDER))
         assertTrue("展开说明要解释重试通常没用", p.why.contains("重试通常没用"))
         assertTrue("原始说明保留在 detail", p.detail.orEmpty().contains("HTTP 401"))
         assertNull("AI 摘要不显示数据截至", p.dataAsOf)

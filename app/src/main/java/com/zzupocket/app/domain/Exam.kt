@@ -124,7 +124,7 @@ fun List<Exam>.nextUpcoming(now: java.time.LocalDateTime): Exam? =
  * 考前一个月的日常使用都会被这个图标挤占；而真正需要它的是临考那几天。
  * 所以只在**最近一场考试落在 [days] 天内**时浮现，平时顶栏保持原样。
  *
- * 未排定时间的考试不参与判定（它没有日期，无法算「多近」，放在「更多」页里查）。
+ * 未排定时间的考试不参与判定（它没有日期，无法算「多近」，放在首页功能宫格的「考试安排」里查）。
  */
 fun List<Exam>.hasExamWithin(days: Long, now: java.time.LocalDateTime): Boolean {
     val nearest = nextUpcoming(now) ?: return false
@@ -135,7 +135,7 @@ fun List<Exam>.hasExamWithin(days: Long, now: java.time.LocalDateTime): Boolean 
 }
 
 /**
- * 「更多」页入口的副标题：不点进去也能看到最关心的那点信息。
+ * 考试入口的副标题（不点进去也能看到最关心的那点信息）。
  *
  * 刻意写得极短（这一行只有一行的宽度）：有考试就给「最近一场 + 日期」，
  * 全都没排定就给「已发布 N 场，时间待定」，完全没有就是一句空态。
