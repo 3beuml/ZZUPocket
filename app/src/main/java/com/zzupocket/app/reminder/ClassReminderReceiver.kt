@@ -113,7 +113,7 @@ private fun com.zzupocket.app.domain.UiPrefs.anyReminderEnabled(): Boolean =
 /** 旧版本排下的闹钟没有 EXTRA_KIND：考试 key 固定以 "exam|" 开头，据此兼容推断。 */
 private fun reminderKindOf(intent: Intent, key: String): ReminderKind =
     intent.getStringExtra(ClassReminderScheduler.EXTRA_KIND)
-        ?.let { runCatching { ReminderKind.valueOf(it) }.getOrNull() }
+        ?.let { runCatchingCancellable { ReminderKind.valueOf(it) }.getOrNull() }
         ?: if (key.startsWith("exam|")) ReminderKind.EXAM else ReminderKind.COURSE
 
 private fun kindEnabled(
