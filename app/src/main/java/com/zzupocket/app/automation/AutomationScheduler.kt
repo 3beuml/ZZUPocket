@@ -142,14 +142,46 @@ object AutomationScheduler {
                 examLeadMinutes = prefs.examWakeLeadMinutes,
                 zone = zone,
             )
-            for ((part, plan) in plans) {
-                if (pending[part] == null && plan.wakeAt > now + 1_000L) pending[part] = plan
+            collectWakePlans(pending, plans, now)
+        }
+        // 课程每 7 天重复出现，扫 14 天足够；但考试是一次性的，可能落在结课后两周之外
+        // （例如最后一节课后 3 周才期末考）。只扫 14 天会导致考期被漏掉、闹钟永远不排，
+        // 这里把窗口外的考试日期单独补进来，课程仍走上面的 14 天窗口不增加日常扫描成本。
+        if (prefs.examWakeEnabled) {
+            val extraExamDates = exams.mapNotNull { it.date }
+                .filter { it.isAfter(today.plusDays(13)) }
+                .distinct()
+                .sorted()
+            for (date in extraExamDates) {
+                if (pending.size == WakeDayPart.entries.size) break
+                val plans = WakePlanner.plansFor(
+                    date = date,
+                    sessions = emptyList(),
+                    exams = exams,
+                    periods = periods,
+                    tiers = prefs.wakeTierSettings,
+                    examWakeEnabled = true,
+                    examLeadMinutes = prefs.examWakeLeadMinutes,
+                    zone = zone,
+                )
+                collectWakePlans(pending, plans, now)
             }
         }
 
         for (part in WakeDayPart.entries) {
             val plan = pending[part]
             if (plan != null) armWake(context, part, plan) else cancelWake(context, part)
+        }
+    }
+
+    /** 只补齐该时段还没有更早计划的部分，且跳过已经过去的起床点。 */
+    private fun collectWakePlans(
+        pending: MutableMap<WakeDayPart, WakePlanner.Plan>,
+        plans: Map<WakeDayPart, WakePlanner.Plan>,
+        now: Long,
+    ) {
+        for ((part, plan) in plans) {
+            if (pending[part] == null && plan.wakeAt > now + 1_000L) pending[part] = plan
         }
     }
 
@@ -312,7 +344,7 @@ object AutomationScheduler {
         store: com.zzupocket.app.data.prefs.UiPrefsStore,
     ) {
         if (!runCatchingCancellable { store.dndOwned() }.getOrDefault(false)) return
-        if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
+        if (controller.isOwnFilterActive()) controller.restoreTo(store.dndPrevFilter())
         runCatchingCancellable { store.setDndOwned(false) }
     }
 

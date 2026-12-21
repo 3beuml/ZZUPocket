@@ -48,10 +48,14 @@ import com.zzupocket.app.automation.AutomationScheduler
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.formatMinuteOfDay
 import com.zzupocket.app.reminder.ClassReminderScheduler
+import com.zzupocket.app.reminder.ExamReminderPoint
+import com.zzupocket.app.core.runCatchingCancellable
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.GlassCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * 「更多 → 通知与提醒 → 课程与考试提醒」设置页。
@@ -74,6 +78,9 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
     var leadText by remember { mutableStateOf(savedLead.toString()) }
     val savedLate = prefs.classReminderLateMinutes
     var lateText by remember { mutableStateOf(savedLate.toString()) }
+    val savedExamLead = prefs.examReminderLeadMinutes
+    var examLeadText by remember { mutableStateOf(savedExamLead.toString()) }
+    var examPreview by remember { mutableStateOf<List<ExamReminderPoint>>(emptyList()) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasNotif = ClassReminderScheduler.hasNotificationPermission(context)
@@ -85,6 +92,13 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(savedLate) {
         if (lateText.toIntOrNull() != savedLate) lateText = savedLate.toString()
+    }
+    LaunchedEffect(savedExamLead) {
+        if (examLeadText.toIntOrNull() != savedExamLead) examLeadText = savedExamLead.toString()
+    }
+    LaunchedEffect(prefs.examReminderEnabled, prefs.examReminderLeadMinutes, prefs.examReminderDayBeforeMinute) {
+        examPreview = runCatchingCancellable { ClassReminderScheduler.upcomingExamReminders() }
+            .getOrDefault(emptyList())
     }
     LaunchedEffect(leadText) {
         val v = leadText.toIntOrNull()?.coerceIn(1, 60) ?: return@LaunchedEffect
@@ -99,6 +113,13 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
         if (v == savedLate) return@LaunchedEffect
         delay(350)
         AppGraph.uiPrefsStore.setClassReminderLateMinutes(v)
+    }
+    LaunchedEffect(examLeadText) {
+        val v = examLeadText.toIntOrNull()?.coerceIn(1, 180) ?: return@LaunchedEffect
+        if (v == savedExamLead) return@LaunchedEffect
+        delay(350)
+        AppGraph.uiPrefsStore.setExamReminderLeadMinutes(v)
+        ClassReminderScheduler.reschedule(context)
     }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -167,10 +188,22 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
                 ListItem(
                     headlineContent = { Text("考试提醒") },
                     supportingContent = {
-                        DescriptionText(
-                            "考前一天 20:00 与考前 1 小时各提醒一次，含考场与座位号。" +
-                                "考试安排由教务发布，没发布时不会有提醒。",
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            DescriptionText(
+                                "考前一天 ${formatMinuteOfDay(prefs.examReminderDayBeforeMinute)} 与考前 " +
+                                    "${prefs.examReminderLeadMinutes} 分钟各提醒一次，含考场与座位号。",
+                            )
+                            if (prefs.examReminderEnabled) {
+                                val points = examPreview
+                                DescriptionText(
+                                    if (points.isEmpty()) {
+                                        "暂无已排定考试；发布后按以上时刻提醒"
+                                    } else {
+                                        "下次：" + points.joinToString(" · ") { reminderPointLabel(it) }
+                                    },
+                                )
+                            }
+                        }
                     },
                     trailingContent = {
                         Switch(
@@ -179,6 +212,41 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
                         )
                     },
                 )
+            }
+
+            // 考试提醒的自定义：考前提前量与考前一天提醒时刻
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = examLeadText,
+                            onValueChange = { s -> if (s.length <= 3 && s.all { it.isDigit() }) examLeadText = s },
+                            label = { Text("考前提前") },
+                            placeholder = { Text("60") },
+                            suffix = { Text("分钟") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            pickTimeOfDay(context, prefs.examReminderDayBeforeMinute) { minute ->
+                                scope.launch {
+                                    AppGraph.uiPrefsStore.setExamReminderDayBeforeMinute(minute)
+                                    ClassReminderScheduler.reschedule(context)
+                                }
+                            }
+                        }) {
+                            Text("考前一天 ${formatMinuteOfDay(prefs.examReminderDayBeforeMinute)}")
+                        }
+                    }
+                    DescriptionText("考前提前 1–180 分钟（默认 60）；考前一天默认 20:00，点右侧时刻可改")
+                }
             }
 
             Text(
@@ -305,4 +373,12 @@ fun ClassReminderSettingsScreen(onBack: () -> Unit) {
             )
         }
     }
+}
+
+/** 考试提醒点预览文案：「12月27日 20:00（考前一天）」 */
+private fun reminderPointLabel(p: ExamReminderPoint): String {
+    val t = Instant.ofEpochMilli(p.notifyAt).atZone(ZoneId.systemDefault())
+    val whenText = "${t.monthValue}月${t.dayOfMonth}日 %02d:%02d".format(t.hour, t.minute)
+    val what = if (p.isDayBefore) "考前一天" else "考前 ${p.leadMinutes} 分钟"
+    return "$whenText（$what）"
 }

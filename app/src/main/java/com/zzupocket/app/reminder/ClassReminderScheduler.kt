@@ -49,6 +49,7 @@ object ClassReminderScheduler {
     const val EXTRA_SUBTITLE = "subtitle"
     const val EXTRA_START_AT = "start_at"
     const val EXTRA_CONFLICT = "conflict"
+    const val EXTRA_KIND = "kind"
 
     private const val REQUEST_FIRE = 7301
     private const val TAG = "ClassReminderScheduler"
@@ -110,12 +111,17 @@ object ClassReminderScheduler {
 
         val now = System.currentTimeMillis()
         val lastKey = runCatchingCancellable { store.classReminderLastKey() }.getOrNull()
+        val examConfig = ExamReminderConfig(
+            enabled = prefs.examReminderEnabled,
+            leadMinutes = prefs.examReminderLeadMinutes,
+            dayBeforeMinute = prefs.examReminderDayBeforeMinute,
+        )
         val plan = peekNext(
             now = now,
             leadMinutes = prefs.classReminderLeadMinutes,
             excludeKey = lastKey,
             courseEnabled = prefs.classReminderEnabled,
-            examEnabled = prefs.examReminderEnabled,
+            examConfig = examConfig,
         )
         if (plan == null) {
             cancel(context)
@@ -130,15 +136,33 @@ object ClassReminderScheduler {
         leadMinutes: Int,
         excludeKey: String? = null,
         courseEnabled: Boolean = true,
-        examEnabled: Boolean = false,
-    ): ClassReminderPlan? = computePlan(now, leadMinutes, excludeKey, courseEnabled, examEnabled)
+        examConfig: ExamReminderConfig? = null,
+    ): ClassReminderPlan? = computePlan(now, leadMinutes, excludeKey, courseEnabled, examConfig)
+
+    /** 设置页预览：下一场考试仍生效的提醒点（前一天 / 考前提前量）。 */
+    suspend fun upcomingExamReminders(now: Long = System.currentTimeMillis()): List<ExamReminderPoint> {
+        val prefs = runCatchingCancellable { AppGraph.uiPrefsStore.flow.first() }.getOrNull()
+            ?: return emptyList()
+        if (!prefs.examReminderEnabled) return emptyList()
+        val exams = runCatchingCancellable { AppGraph.examRepository.cachedExams() }
+            .getOrDefault(emptyList())
+        return ClassReminderPlanner.upcomingExamReminders(
+            exams = exams,
+            nowMillis = now,
+            config = ExamReminderConfig(
+                enabled = true,
+                leadMinutes = prefs.examReminderLeadMinutes,
+                dayBeforeMinute = prefs.examReminderDayBeforeMinute,
+            ),
+        )
+    }
 
     private suspend fun computePlan(
         now: Long,
         leadMinutes: Int,
         excludeKey: String?,
         courseEnabled: Boolean,
-        examEnabled: Boolean,
+        examConfig: ExamReminderConfig?,
     ): ClassReminderPlan? {
         val repo = AppGraph.scheduleRepository
         val prefs = AppGraph.uiPrefsStore
@@ -159,7 +183,7 @@ object ClassReminderScheduler {
             emptyMap()
         }
         // 考试只读本地缓存（不发网络）：闹钟重排可能在开机/后台发生，不该在这里等网络。
-        val exams = if (examEnabled) {
+        val exams = if (examConfig?.enabled == true) {
             runCatchingCancellable { AppGraph.examRepository.cachedExams() }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -171,7 +195,7 @@ object ClassReminderScheduler {
             excludeKey = excludeKey,
             entriesOn = { date -> days[date].orEmpty() },
             exams = exams,
-            examReminderEnabled = examEnabled,
+            examConfig = examConfig,
         )
     }
 
@@ -205,6 +229,7 @@ object ClassReminderScheduler {
                 .putExtra(EXTRA_SUBTITLE, it.subtitle)
                 .putExtra(EXTRA_START_AT, it.startAt)
                 .putExtra(EXTRA_CONFLICT, it.isConflict)
+                .putExtra(EXTRA_KIND, it.kind.name)
         }
         return PendingIntent.getBroadcast(
             context,

@@ -60,13 +60,15 @@ class AutomationReceiver : BroadcastReceiver() {
         val anyTier = prefs.wakeTierSettings.values.any { it.enabled }
         val part = runCatching { WakeDayPart.valueOf(intent.getStringExtra(AutomationScheduler.EXTRA_PART).orEmpty()) }
             .getOrNull()
-        // 关掉开关后可能还有旧闹钟：到点也不打扰，顺手撤掉本时段这一枚
-        if (!anyTier && !prefs.examWakeEnabled) {
+        val fromExam = intent.getBooleanExtra(AutomationScheduler.EXTRA_FROM_EXAM, false)
+        // 关掉对应开关后可能还有旧闹钟：到点也不打扰，顺手撤掉本时段这一枚并重排
+        val sourceStillEnabled = if (fromExam) prefs.examWakeEnabled else anyTier
+        if (!sourceStillEnabled) {
             if (part != null) AutomationScheduler.cancelWake(context, part)
+            AutomationScheduler.reschedule(context)
             return
         }
 
-        val fromExam = intent.getBooleanExtra(AutomationScheduler.EXTRA_FROM_EXAM, false)
         val what = intent.getStringExtra(AutomationScheduler.EXTRA_WAKE_TITLE).orEmpty()
         val time = intent.getStringExtra(AutomationScheduler.EXTRA_WAKE_TIME).orEmpty()
         val place = intent.getStringExtra(AutomationScheduler.EXTRA_WAKE_PLACE).orEmpty()
@@ -84,7 +86,14 @@ class AutomationReceiver : BroadcastReceiver() {
         ).joinToString(" · ")
         val body = detail.ifBlank { "按课表推算的起床时间到了" }
 
-        AppGraph.automationNotifications.notifyWake(header, body)
+        val sent = AppGraph.automationNotifications.notifyWake(header, body)
+        if (!sent) {
+            AppLog.w(TAG, "起床闹铃通知未发出: part=${part?.name} fromExam=$fromExam")
+            com.zzupocket.app.core.log.RollingLog.event(
+                TAG,
+                "起床闹铃通知未发出: part=${part?.name} fromExam=$fromExam",
+            )
+        }
         AutomationScheduler.reschedule(context)
     }
 
@@ -131,7 +140,7 @@ class AutomationReceiver : BroadcastReceiver() {
         val store = AppGraph.uiPrefsStore
         if (!prefs.dndAutoEnabled || !controller.hasAccess()) {
             if (runCatchingCancellable { store.dndOwned() }.getOrDefault(false)) {
-                if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
+                if (controller.isOwnFilterActive()) controller.restoreTo(store.dndPrevFilter())
                 runCatchingCancellable { store.setDndOwned(false) }
             }
             AutomationScheduler.reschedule(context)
@@ -154,7 +163,7 @@ class AutomationReceiver : BroadcastReceiver() {
         } else {
             // 下课边界：若仍是我们开的勿扰 → 还原；若已被用户改过 → 尊重用户，不还原
             if (runCatchingCancellable { store.dndOwned() }.getOrDefault(false)) {
-                if (controller.isDndOn()) controller.restoreTo(store.dndPrevFilter())
+                if (controller.isOwnFilterActive()) controller.restoreTo(store.dndPrevFilter())
                 runCatchingCancellable { store.setDndOwned(false) }
             }
         }

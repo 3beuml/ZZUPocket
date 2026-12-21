@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.zzupocket.app.MainActivity
 import com.zzupocket.app.R
+import com.zzupocket.app.core.log.AppLog
 
 /**
  * 起床 / 预告两条通知。
@@ -78,8 +79,14 @@ class AutomationNotifications(private val context: Context) {
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)
             .build()
-        return runCatching { NotificationManagerCompat.from(context).notify(WAKE_NOTIF_ID, n); true }
-            .getOrDefault(false)
+        return runCatching {
+            val nm = NotificationManagerCompat.from(context)
+            // 同 ID 直接 notify 会更新旧通知；上一晚的起床通知没清掉时，部分 ROM 只改内容不重新响铃。
+            // 先撤掉旧的一条再发，保证每次闹铃都按新通知触发提示音与振动。
+            nm.cancel(WAKE_NOTIF_ID)
+            nm.notify(WAKE_NOTIF_ID, n)
+            true
+        }.onFailure { AppLog.w(TAG, "起床通知发送失败", it) }.getOrDefault(false)
     }
 
     /** 明日预告通知。返回是否真的发出去了；权限判断同样在 [canNotify]。 */
@@ -187,6 +194,7 @@ class AutomationNotifications(private val context: Context) {
     }
 
     companion object {
+        private const val TAG = "AutomationNotif"
         const val WAKE_CHANNEL_ID = "wake_alarm"
         const val PREVIEW_CHANNEL_ID = "tomorrow_preview"
         const val WAKE_NOTIF_ID = 2201

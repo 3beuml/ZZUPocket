@@ -17,11 +17,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -78,6 +81,8 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
 
     // 每档「实际会响的时刻」：用户没设过的档位由课表推导（该时段第一节课 − 30 分钟）
     var effectiveMinutes by remember { mutableStateOf<Map<WakeTier, Int>>(emptyMap()) }
+    var examPreview by remember { mutableStateOf<WakePreview.ExamWakePreview?>(null) }
+    var editingExamLead by remember { mutableStateOf(false) }
 
     fun refresh() {
         hasNotif = ClassReminderScheduler.hasNotificationPermission(context)
@@ -85,6 +90,7 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
         scope.launch {
             nextWakeText = runCatchingCancellable { WakePreview.describe() }.getOrNull()
             effectiveMinutes = runCatchingCancellable { WakePreview.effectiveMinutes() }.getOrDefault(emptyMap())
+            examPreview = runCatchingCancellable { WakePreview.nextExamWake() }.getOrNull()
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
@@ -263,16 +269,34 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
                 ListItem(
                     headlineContent = { Text("考试日单独响") },
                     supportingContent = {
-                        DescriptionText("不套节次档，按考试开始时间提前 ${prefs.examWakeLeadMinutes} 分钟；归入考试所在的上午/下午/晚上")
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = prefs.examWakeEnabled,
-                            onCheckedChange = { v ->
-                                if (v) ensureNotif()
-                                apply { AppGraph.uiPrefsStore.setExamWakeEnabled(v) }
+                        val p = examPreview
+                        DescriptionText(
+                            when {
+                                p != null -> {
+                                    val prefix = if (prefs.examWakeEnabled) "下次" else "开启后下次"
+                                    "$prefix：${p.date.monthValue}月${p.date.dayOfMonth}日 " +
+                                        "${formatMinuteOfDay(p.wakeMinute)} 起床（${p.examStartText} 开考 · " +
+                                        "${p.examTitle}，提前 ${p.leadMinutes} 分钟）"
+                                }
+                                prefs.examWakeEnabled ->
+                                    "暂无已排定考试；教务发布后按开考时间提前 ${prefs.examWakeLeadMinutes} 分钟响"
+                                else -> "不套节次档，按考试开始时间提前 ${prefs.examWakeLeadMinutes} 分钟"
                             },
                         )
+                    },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { editingExamLead = true }) {
+                                Text("提前 ${prefs.examWakeLeadMinutes} 分")
+                            }
+                            Switch(
+                                checked = prefs.examWakeEnabled,
+                                onCheckedChange = { v ->
+                                    if (v) ensureNotif()
+                                    apply { AppGraph.uiPrefsStore.setExamWakeEnabled(v) }
+                                },
+                            )
+                        }
                     },
                 )
             }
@@ -298,5 +322,42 @@ fun AutomationSettingsScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (editingExamLead) {
+        var text by remember { mutableStateOf(prefs.examWakeLeadMinutes.toString()) }
+        AlertDialog(
+            onDismissRequest = { editingExamLead = false },
+            title = { Text("考试日提前多久") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { s ->
+                            if (s.length <= 3 && s.all { it.isDigit() }) text = s
+                        },
+                        label = { Text("提前") },
+                        suffix = { Text("分钟") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    DescriptionText("0–180 分钟，按每场考试的实际开考时间往前推")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val v = text.toIntOrNull()?.coerceIn(0, 180)
+                        editingExamLead = false
+                        if (v != null) {
+                            apply { AppGraph.uiPrefsStore.setExamWakeLeadMinutes(v) }
+                        }
+                    },
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingExamLead = false }) { Text("取消") }
+            },
+        )
     }
 }

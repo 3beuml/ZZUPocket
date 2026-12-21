@@ -42,6 +42,13 @@ enum class ReminderKind {
     EXAM,
 }
 
+/** 考试提醒的三个可配置项：开关、考前提前量、考前一天时刻。 */
+data class ExamReminderConfig(
+    val enabled: Boolean = true,
+    val leadMinutes: Int = 60,
+    val dayBeforeMinute: Int = 20 * 60,
+)
+
 /** 把「某天第几分钟」换算成 epoch 毫秒（本地时区） */
 internal fun epochOf(date: LocalDate, minuteOfDay: Int, zone: ZoneId = ZoneId.systemDefault()): Long =
     date.atStartOfDay(zone).plusMinutes(minuteOfDay.toLong()).toInstant().toEpochMilli()
@@ -69,7 +76,7 @@ object ClassReminderPlanner {
      * @param excludeKey 要排除的去重键（刚提醒过的那节，避免重复通知同一节课）
      * @param exams 待考安排（可为空）。考试与课程**一起竞争**「下一个提醒」，
      *   因为两者共用同一枚闹钟；[exams] 为空时行为与只有课程时完全一致。
-     * @param examReminderEnabled 考试提醒开关
+     * @param examConfig 考试提醒配置（null = 不启用）
      * @return 最早到点的那条提醒；没有则 null
      */
     fun planNext(
@@ -80,7 +87,7 @@ object ClassReminderPlanner {
         entriesOn: (LocalDate) -> List<TimelineEntry>,
         excludeKey: String? = null,
         exams: List<Exam> = emptyList(),
-        examReminderEnabled: Boolean = false,
+        examConfig: ExamReminderConfig? = null,
     ): ClassReminderPlan? {
         val zone = ZoneId.systemDefault()
         val leadMs = leadMinutes.coerceIn(1, 60) * 60_000L
@@ -140,8 +147,8 @@ object ClassReminderPlanner {
             }
         }
 
-        if (examReminderEnabled) {
-            exams.forEach { exam -> considerExam(exam, nowMillis, zone, ::consider) }
+        if (examConfig?.enabled == true) {
+            exams.forEach { exam -> considerExam(exam, nowMillis, zone, examConfig, ::consider) }
         }
 
         return best
@@ -161,6 +168,7 @@ object ClassReminderPlanner {
         exam: Exam,
         nowMillis: Long,
         zone: ZoneId,
+        config: ExamReminderConfig,
         consider: (ClassReminderPlan) -> Unit,
     ) {
         val date = exam.date ?: return
@@ -168,15 +176,17 @@ object ClassReminderPlanner {
         val startAt = date.atTime(start).atZone(zone).toInstant().toEpochMilli()
         if (startAt <= nowMillis) return
 
+        val leadMinutes = config.leadMinutes.coerceIn(1, 180)
+        val leadMs = leadMinutes * 60_000L
         val title = exam.displayTitle
         // 副标题统一成「时刻 · 地点（含座位）」：与课程提醒同一套视觉语言
         val timeRange = if (exam.endTime != null) "$start-${exam.endTime}" else "$start"
         val detail = listOfNotNull(timeRange, exam.placeAndSeat).joinToString(" · ")
 
-        // ① 前一天 20:00
-        val dayBeforeAt = date.minusDays(1)
-            .atTime(java.time.LocalTime.of(EXAM_DAY_BEFORE_HOUR, 0))
-            .atZone(zone).toInstant().toEpochMilli()
+        // ① 考前一天（默认 20:00，自定义为当天第 examDayBeforeMinute 分钟）
+        val dayBeforeAt = date.minusDays(1).atStartOfDay(zone)
+            .plusMinutes(config.dayBeforeMinute.coerceIn(0, 1439).toLong())
+            .toInstant().toEpochMilli()
         consider(
             ClassReminderPlan(
                 key = "exam|${exam.key}|${ExamReminderSuffix.DAY_BEFORE}",
@@ -189,26 +199,73 @@ object ClassReminderPlanner {
             ),
         )
 
-        // ② 考前 1 小时
+        // ② 考前提前量（默认 1 小时，可自定义 1..180 分钟）
         consider(
             ClassReminderPlan(
                 key = "exam|${exam.key}|${ExamReminderSuffix.HOUR_BEFORE}",
-                title = "1 小时后考试 · $title",
+                title = "${examLeadLabel(leadMinutes)}考试 · $title",
                 subtitle = detail,
                 startAt = startAt,
-                notifyAt = startAt - EXAM_HOUR_BEFORE_MS,
+                notifyAt = startAt - leadMs,
                 isConflict = false,
                 kind = ReminderKind.EXAM,
             ),
         )
     }
 
-    /** 考试前一天提醒的钟点（20:00） */
+    /** 考前提醒标题：默认 60 分钟仍沿用「1 小时后」，自定义值如实写分钟数。 */
+    private fun examLeadLabel(minutes: Int): String =
+        if (minutes == 60) "1 小时后" else "${minutes} 分钟后"
+
+    /**
+     * 「下一场考试的两个提醒点」——仅供设置页预览（不参与闹钟竞争排序）。
+     * 返回仍晚于 [nowMillis] 的提醒点，按时间升序；同一场考试前一天提醒已过时只返回考前提醒。
+     */
+    fun upcomingExamReminders(
+        exams: List<Exam>,
+        nowMillis: Long,
+        config: ExamReminderConfig = ExamReminderConfig(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<ExamReminderPoint> {
+        val next = exams
+            .filter { it.date != null && it.startTime != null }
+            .mapNotNull { exam ->
+                val startAt = exam.date!!.atTime(exam.startTime!!).atZone(zone).toInstant().toEpochMilli()
+                if (startAt <= nowMillis) null else exam to startAt
+            }
+            .minByOrNull { it.second }
+            ?: return emptyList()
+        val (exam, startAt) = next
+        val leadMinutes = config.leadMinutes.coerceIn(1, 180)
+        val dayBeforeAt = exam.date!!.minusDays(1).atStartOfDay(zone)
+            .plusMinutes(config.dayBeforeMinute.coerceIn(0, 1439).toLong())
+            .toInstant().toEpochMilli()
+        val hourBeforeAt = startAt - leadMinutes * 60_000L
+        return buildList {
+            if (dayBeforeAt > nowMillis) {
+                add(ExamReminderPoint(exam.key, exam.displayTitle, dayBeforeAt, isDayBefore = true, leadMinutes = leadMinutes))
+            }
+            if (hourBeforeAt > nowMillis) {
+                add(ExamReminderPoint(exam.key, exam.displayTitle, hourBeforeAt, isDayBefore = false, leadMinutes = leadMinutes))
+            }
+        }.sortedBy { it.notifyAt }
+    }
+
+    /** 考试前一天提醒的默认钟点（20:00） */
     const val EXAM_DAY_BEFORE_HOUR = 20
 
-    /** 考前 1 小时 */
+    /** 考前 1 小时（默认提前量） */
     const val EXAM_HOUR_BEFORE_MS = 60 * 60_000L
 }
+
+/** 设置页预览用的一个考试提醒点。 */
+data class ExamReminderPoint(
+    val examKey: String,
+    val examTitle: String,
+    val notifyAt: Long,
+    val isDayBefore: Boolean,
+    val leadMinutes: Int,
+)
 
 /** 考试两个提醒点的 key 后缀，用于去重键区分。 */
 object ExamReminderSuffix {

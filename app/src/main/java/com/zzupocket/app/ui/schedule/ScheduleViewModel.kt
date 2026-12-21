@@ -931,6 +931,14 @@ class ScheduleViewModel(
         if (loaded.isNotEmpty()) {
             _state.update { it.copy(exams = loaded) }
         }
+        // 考试安排变了：起床闹钟（考试日单独响）与考试提醒都要按新数据重排。
+        // 这两件事不是课程表刷新的一部分，手动刷新会单独 force 拉考试。
+        if (force) {
+            AppGraph.appContextOrNull()?.let { ctx ->
+                ClassReminderScheduler.rescheduleAsync(ctx)
+                com.zzupocket.app.automation.AutomationScheduler.rescheduleAsync(ctx)
+            }
+        }
     }
 
     private suspend fun loadSemester(semester: Semester, loggedIn: Boolean, forceSync: Boolean) {
