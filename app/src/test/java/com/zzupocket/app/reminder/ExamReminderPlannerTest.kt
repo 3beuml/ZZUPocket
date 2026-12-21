@@ -65,7 +65,7 @@ class ExamReminderPlannerTest {
                 if (date == today) listOf(courseEntry("高数", 10 * 60, 11 * 60)) else emptyList()
             },
             exams = listOf(exam()),
-            examReminderEnabled = true,
+            examConfig = ExamReminderConfig(),
         )
 
         assertEquals(ReminderKind.COURSE, plan?.kind)
@@ -89,7 +89,7 @@ class ExamReminderPlannerTest {
                 }
             },
             exams = listOf(exam(date = "2026-12-22")),
-            examReminderEnabled = true,
+            examConfig = ExamReminderConfig(),
         )
 
         assertEquals(ReminderKind.EXAM, plan?.kind)
@@ -106,7 +106,7 @@ class ExamReminderPlannerTest {
             leadMinutes = 15,
             entriesOn = { emptyList() },
             exams = listOf(exam(date = "2026-12-21")),
-            examReminderEnabled = false,
+            examConfig = ExamReminderConfig(enabled = false),
         )
 
         assertNull(plan)
@@ -124,7 +124,7 @@ class ExamReminderPlannerTest {
             leadMinutes = 15,
             entriesOn = { emptyList() },
             exams = listOf(exam(date = "2026-12-28")),
-            examReminderEnabled = true,
+            examConfig = ExamReminderConfig(),
         )
 
         assertEquals(ReminderKind.EXAM, plan?.kind)
@@ -145,12 +145,63 @@ class ExamReminderPlannerTest {
             scanDays = 2,
             entriesOn = { emptyList() },
             exams = listOf(exam(date = "2026-12-28", start = "09:00")),
-            examReminderEnabled = true,
+            examConfig = ExamReminderConfig(),
         )
 
         assertEquals(ReminderKind.EXAM, plan?.kind)
         assertEquals(millis(LocalDate.parse("2026-12-28"), "08:00"), plan?.notifyAt)
         assertTrue(plan!!.title.contains("1 小时后考试"))
+    }
+
+    @Test
+    fun `考试提醒自定义提前量与考前一天时刻`() {
+        // 考试 12-28 09:00；提前 90 分钟 → 07:30，考前一天自定义 21:30
+        val now = millis(LocalDate.parse("2026-12-27"), "08:00")
+        val plan = ClassReminderPlanner.planNext(
+            today = LocalDate.parse("2026-12-27"),
+            nowMillis = now,
+            leadMinutes = 15,
+            entriesOn = { emptyList() },
+            exams = listOf(exam(date = "2026-12-28", start = "09:00")),
+            examConfig = ExamReminderConfig(leadMinutes = 90, dayBeforeMinute = 21 * 60 + 30),
+        )
+        assertEquals(ReminderKind.EXAM, plan?.kind)
+        assertEquals(millis(LocalDate.parse("2026-12-27"), "21:30"), plan?.notifyAt)
+
+        // 考前一天提醒已过，只剩考前 90 分钟这一条
+        val plan2 = ClassReminderPlanner.planNext(
+            today = LocalDate.parse("2026-12-28"),
+            nowMillis = millis(LocalDate.parse("2026-12-28"), "06:00"),
+            leadMinutes = 15,
+            entriesOn = { emptyList() },
+            exams = listOf(exam(date = "2026-12-28", start = "09:00")),
+            examConfig = ExamReminderConfig(leadMinutes = 90, dayBeforeMinute = 21 * 60 + 30),
+        )
+        assertEquals(millis(LocalDate.parse("2026-12-28"), "07:30"), plan2?.notifyAt)
+        assertTrue(plan2!!.title.contains("90 分钟后考试"))
+    }
+
+    @Test
+    fun `设置页考试提醒预览给出两个提醒点并过滤已过时刻`() {
+        val exam = exam(date = "2026-12-28", start = "09:00")
+        val both = ClassReminderPlanner.upcomingExamReminders(
+            exams = listOf(exam),
+            nowMillis = millis(LocalDate.parse("2026-12-27"), "08:00"),
+            config = ExamReminderConfig(leadMinutes = 90, dayBeforeMinute = 21 * 60 + 30),
+        )
+        assertEquals(2, both.size)
+        assertTrue(both[0].isDayBefore)
+        assertEquals(millis(LocalDate.parse("2026-12-27"), "21:30"), both[0].notifyAt)
+        assertEquals(millis(LocalDate.parse("2026-12-28"), "07:30"), both[1].notifyAt)
+        assertEquals(90, both[1].leadMinutes)
+
+        val onlyHour = ClassReminderPlanner.upcomingExamReminders(
+            exams = listOf(exam),
+            nowMillis = millis(LocalDate.parse("2026-12-27"), "22:00"),
+            config = ExamReminderConfig(leadMinutes = 90, dayBeforeMinute = 21 * 60 + 30),
+        )
+        assertEquals(1, onlyHour.size)
+        assertTrue(!onlyHour[0].isDayBefore)
     }
 
     @Test
@@ -169,7 +220,7 @@ class ExamReminderPlannerTest {
             leadMinutes = 15,
             entriesOn = { emptyList() },
             exams = listOf(exam(date = "2026-12-28")),
-            examReminderEnabled = true,
+            examConfig = ExamReminderConfig(),
         )
 
         assertNull(plan)
@@ -194,7 +245,7 @@ class ExamReminderPlannerTest {
             leadMinutes = 15,
             entriesOn = { emptyList() },
             exams = listOf(pending),
-            examReminderEnabled = true,
+            examConfig = ExamReminderConfig(),
         )
 
         assertNull(plan)

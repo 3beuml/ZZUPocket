@@ -472,6 +472,22 @@ private fun DayColumn(
  * 地点不再限制单行：按课程块的逻辑先缩写、可折 1–3 行（取决于剩余高度）。
  * 单行放不下时先缩字号，仍放不下从左侧截断保留尾部（与小组件同口径）。
  */
+/**
+ * 考试块配色：浅色沿用 tertiaryContainer；深色把 tertiaryContainer 压到与课程块同档的暗度，
+ * 否则动态取色下考试块会比周围课程块明显更亮、更抢视线。色相仍取主题 tertiary，保留辨识度。
+ */
+@Composable
+private fun examBlockColors(dark: Boolean): Pair<Color, Color> {
+    val scheme = MaterialTheme.colorScheme
+    return if (dark) {
+        // 往黑里压 32%：保留 tertiary 色相，同时把块底降到与课程块相近的暗度；
+        // 压暗后 onTertiaryContainer 对比度不够，文字固定用白色
+        lerp(scheme.tertiaryContainer, Color.Black, 0.32f) to Color.White
+    } else {
+        scheme.tertiaryContainer to scheme.onTertiaryContainer
+    }
+}
+
 @Composable
 private fun ExamBlock(
     session: Session,
@@ -485,8 +501,8 @@ private fun ExamBlock(
     flashToken: Int = 0,
     onClick: () -> Unit,
 ) {
-    val bg = MaterialTheme.colorScheme.tertiaryContainer
-    val fg = MaterialTheme.colorScheme.onTertiaryContainer
+    val dark = rememberEffectiveDark(prefs.darkMode)
+    val (bg, fg) = examBlockColors(dark)
     // 从考试列表点回来后「闪一下」：脉冲式加粗主色描边 + 底色提亮
     val flash = remember { Animatable(0f) }
     LaunchedEffect(flashing, flashToken) {
@@ -898,7 +914,7 @@ private fun CourseBlock(
         placeholder -> MaterialTheme.colorScheme.errorContainer
         // 考试优先于课程配色：它不是「一门课」，不该跟着课程色走，
         // 也不该被单色模式吃掉——否则在单色模式下考试和普通课长得一样。
-        isExam -> MaterialTheme.colorScheme.tertiaryContainer
+        isExam -> examBlockColors(dark).first
         // 普通自定义日程用用户自己挑的颜色，不受"课程配色"设置影响 ——
         // 挑完就得一直是他挑的那个色，不能被"单色模式"改掉
         session.source == SOURCE_PLAN ->

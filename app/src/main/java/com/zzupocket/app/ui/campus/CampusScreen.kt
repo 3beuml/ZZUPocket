@@ -82,6 +82,7 @@ import com.zzupocket.app.automation.AutomationScheduler
 import com.zzupocket.app.core.AppVersion
 import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UpdatePhase
+import com.zzupocket.app.domain.formatMinuteOfDay
 import com.zzupocket.app.domain.summaryLine
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.components.DescriptionText
@@ -256,7 +257,8 @@ fun CampusScreen(
                         prefs.classReminderEnabled ->
                             "课程提醒已开启 · 课前 ${prefs.classReminderLeadMinutes} 分钟通知"
                         prefs.examReminderEnabled ->
-                            "考试提醒已开启 · 考前一天与考前 1 小时"
+                            "考试提醒已开启 · 考前一天 ${formatMinuteOfDay(prefs.examReminderDayBeforeMinute)} " +
+                                "与考前 ${prefs.examReminderLeadMinutes} 分钟"
                         else -> "上课前与考试前弹通知（默认关）"
                     },
                     onOpenClassReminder,

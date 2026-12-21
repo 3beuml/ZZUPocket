@@ -49,8 +49,9 @@ class ClassReminderReceiver : BroadcastReceiver() {
     private suspend fun fire(context: Context, intent: Intent) {
         val store = AppGraph.uiPrefsStore
         val prefs = runCatchingCancellable { store.flow.first() }.getOrNull()
-        // 关掉开关后可能还有一枚已排的闹钟没撤销：到点也不许打扰
-        if (prefs == null || !prefs.classReminderEnabled) {
+        // 关掉开关后可能还有一枚已排的闹钟没撤销：到点也不许打扰。
+        // 必须两个开关都关才算全关：只开考试提醒时课程开关是 false，不能因此吞掉考试提醒。
+        if (prefs == null || !prefs.anyReminderEnabled()) {
             ClassReminderScheduler.cancel(context)
             return
         }
@@ -59,8 +60,15 @@ class ClassReminderReceiver : BroadcastReceiver() {
         val startAt = intent.getLongExtra(ClassReminderScheduler.EXTRA_START_AT, 0L)
         if (key.isBlank() || startAt <= 0L) return
 
+        val kind = reminderKindOf(intent, key)
+        if (!kindEnabled(kind, prefs)) {
+            // 对应的开关已关、但旧闹钟还触发：不弹通知，顺手按当前开关重排
+            ClassReminderScheduler.reschedule(context)
+            return
+        }
+
         val now = System.currentTimeMillis()
-        // 课早已经开始很久才触发（设备沉睡 / ROM 拦截）：不弹过期提醒，直接排下一节。
+        // 课早已开始很久才触发（设备沉睡 / ROM 拦截）：不弹过期提醒，直接排下一节。
         // 迟到容忍分钟数可在设置页调（默认 5），偏保守的同学可以调大到 30。
         val lateLimitMs = prefs.classReminderLateMinutes * 60_000L
         if (now > startAt + lateLimitMs) {
@@ -74,14 +82,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
             return
         }
 
-        val plan = ClassReminderPlan(
-            key = key,
-            title = intent.getStringExtra(ClassReminderScheduler.EXTRA_TITLE).orEmpty(),
-            subtitle = intent.getStringExtra(ClassReminderScheduler.EXTRA_SUBTITLE).orEmpty(),
-            startAt = startAt,
-            notifyAt = startAt - prefs.classReminderLeadMinutes * 60_000L,
-            isConflict = intent.getBooleanExtra(ClassReminderScheduler.EXTRA_CONFLICT, false),
-        )
+        val plan = buildReminderPlan(intent, key, startAt, prefs, kind)
 
         // 去重：只有"没提醒过这一节"才弹。换课表/改设置重排后可能同一节排两次闹钟。
         val lastKey = runCatchingCancellable { store.classReminderLastKey() }.getOrNull()
@@ -104,4 +105,44 @@ class ClassReminderReceiver : BroadcastReceiver() {
     private companion object {
         const val TAG = "ClassReminderReceiver"
     }
+}
+
+private fun com.zzupocket.app.domain.UiPrefs.anyReminderEnabled(): Boolean =
+    classReminderEnabled || examReminderEnabled
+
+/** 旧版本排下的闹钟没有 EXTRA_KIND：考试 key 固定以 "exam|" 开头，据此兼容推断。 */
+private fun reminderKindOf(intent: Intent, key: String): ReminderKind =
+    intent.getStringExtra(ClassReminderScheduler.EXTRA_KIND)
+        ?.let { runCatching { ReminderKind.valueOf(it) }.getOrNull() }
+        ?: if (key.startsWith("exam|")) ReminderKind.EXAM else ReminderKind.COURSE
+
+private fun kindEnabled(
+    kind: ReminderKind,
+    prefs: com.zzupocket.app.domain.UiPrefs,
+): Boolean = when (kind) {
+    ReminderKind.COURSE -> prefs.classReminderEnabled
+    ReminderKind.EXAM -> prefs.examReminderEnabled
+}
+
+private fun buildReminderPlan(
+    intent: Intent,
+    key: String,
+    startAt: Long,
+    prefs: com.zzupocket.app.domain.UiPrefs,
+    kind: ReminderKind,
+): ClassReminderPlan {
+    val lead = if (kind == ReminderKind.EXAM) {
+        prefs.examReminderLeadMinutes
+    } else {
+        prefs.classReminderLeadMinutes
+    }
+    return ClassReminderPlan(
+        key = key,
+        title = intent.getStringExtra(ClassReminderScheduler.EXTRA_TITLE).orEmpty(),
+        subtitle = intent.getStringExtra(ClassReminderScheduler.EXTRA_SUBTITLE).orEmpty(),
+        startAt = startAt,
+        notifyAt = startAt - lead * 60_000L,
+        isConflict = intent.getBooleanExtra(ClassReminderScheduler.EXTRA_CONFLICT, false),
+        kind = kind,
+    )
 }

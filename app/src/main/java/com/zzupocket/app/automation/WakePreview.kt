@@ -2,6 +2,7 @@ package com.zzupocket.app.automation
 
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.data.repo.TodayTimetable
+import com.zzupocket.app.domain.WakeDayPart
 import com.zzupocket.app.domain.WakeTier
 import kotlinx.coroutines.flow.first
 import java.time.Instant
@@ -54,6 +55,43 @@ object WakePreview {
         return out
     }
 
+    /** 考试日闹铃预览（给设置页显示「下次考试日几点响」）。 */
+    data class ExamWakePreview(
+        val date: java.time.LocalDate,
+        val wakeMinute: Int,
+        val examTitle: String,
+        val examStartText: String,
+        val leadMinutes: Int,
+    )
+
+    /** 下一次会响的考试日闹铃；没有已排定考试或提前量已过返回 null。 */
+    suspend fun nextExamWake(now: Long = System.currentTimeMillis()): ExamWakePreview? {
+        val prefs = AppGraph.uiPrefsStore.flow.first()
+        val exams = AppGraph.examRepository.cachedExams()
+        val zone = ZoneId.systemDefault()
+        val lead = prefs.examWakeLeadMinutes.coerceIn(0, 180)
+        return exams.mapNotNull { exam ->
+            val date = exam.date ?: return@mapNotNull null
+            val start = exam.startTime ?: return@mapNotNull null
+            val startMin = start.hour * 60 + start.minute
+            val wakeMinute = (startMin - lead).coerceIn(0, 1439)
+            val wakeAt = WakePlanner.epochOf(date, wakeMinute, zone)
+            if (wakeAt <= now) return@mapNotNull null
+            val startAt = date.atTime(start).atZone(zone).toInstant().toEpochMilli()
+            if (startAt <= now) return@mapNotNull null
+            ExamWakePreview(
+                date = date,
+                wakeMinute = wakeMinute,
+                examTitle = exam.displayTitle,
+                examStartText = formatExamStart(exam.startTime),
+                leadMinutes = lead,
+            ) to wakeAt
+        }.minByOrNull { it.second }?.first
+    }
+
+    private fun formatExamStart(t: java.time.LocalTime?): String =
+        t?.let { "%02d:%02d".format(it.hour, it.minute) }.orEmpty()
+
     /** 三个时段里最早的那次起床；未来两周都没有就返回 null。 */
     suspend fun describe(): String? {
         val prefs = AppGraph.uiPrefsStore.flow.first()
@@ -63,6 +101,20 @@ object WakePreview {
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+
+        fun describeNext(plans: Map<WakeDayPart, WakePlanner.Plan>): String? {
+            val next = plans.values.filter { it.wakeAt > now }.minByOrNull { it.wakeAt } ?: return null
+            val whenText = Instant.ofEpochMilli(next.wakeAt).atZone(zone)
+            val label = when {
+                next.fromExam -> "考试日"
+                next.tier != null -> "${next.part.label} · 最早课在${next.tier.label}"
+                else -> next.part.label
+            }
+            val cls = if (next.title.isNotBlank()) " · ${next.title}" else ""
+            return "${whenText.monthValue}月${whenText.dayOfMonth}日 " +
+                "${"%02d:%02d".format(whenText.hour, whenText.minute)} 起床（$label$cls）"
+        }
+
         for (offset in 0 until 14) {
             val date = today.plusDays(offset.toLong())
             val sessions = TodayTimetable.sessionsOn(repo, AppGraph.uiPrefsStore, date)
@@ -76,16 +128,27 @@ object WakePreview {
                 examLeadMinutes = prefs.examWakeLeadMinutes,
                 zone = zone,
             )
-            val next = plans.values.filter { it.wakeAt > now }.minByOrNull { it.wakeAt } ?: continue
-            val whenText = Instant.ofEpochMilli(next.wakeAt).atZone(zone)
-            val label = when {
-                next.fromExam -> "考试日"
-                next.tier != null -> "${next.part.label} · 最早课在${next.tier.label}"
-                else -> next.part.label
+            describeNext(plans)?.let { return it }
+        }
+        // 与调度器同一口径：考试可能落在 14 天窗口外，这里也要补看
+        if (prefs.examWakeEnabled) {
+            val extraDates = exams.mapNotNull { it.date }
+                .filter { it.isAfter(today.plusDays(13)) }
+                .distinct()
+                .sorted()
+            for (date in extraDates) {
+                val plans = WakePlanner.plansFor(
+                    date = date,
+                    sessions = emptyList(),
+                    exams = exams,
+                    periods = periods,
+                    tiers = prefs.wakeTierSettings,
+                    examWakeEnabled = true,
+                    examLeadMinutes = prefs.examWakeLeadMinutes,
+                    zone = zone,
+                )
+                describeNext(plans)?.let { return it }
             }
-            val cls = if (next.title.isNotBlank()) " · ${next.title}" else ""
-            return "${whenText.monthValue}月${whenText.dayOfMonth}日 " +
-                "${"%02d:%02d".format(whenText.hour, whenText.minute)} 起床（$label$cls）"
         }
         return null
     }

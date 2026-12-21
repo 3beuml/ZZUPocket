@@ -78,6 +78,8 @@ class UiPrefsStore(context: Context) {
             classReminderLeadMinutes = p[KEY_CLASS_REMINDER_LEAD]?.takeIf { it in 1..60 } ?: 15,
             classReminderLateMinutes = p[KEY_CLASS_REMINDER_LATE]?.takeIf { it in 0..60 } ?: 5,
         examReminderEnabled = p[KEY_EXAM_REMINDER_ENABLED] ?: false,
+        examReminderLeadMinutes = p[KEY_EXAM_REMINDER_LEAD]?.takeIf { it in 1..180 } ?: 60,
+        examReminderDayBeforeMinute = p[KEY_EXAM_REMINDER_DAY_BEFORE]?.takeIf { it in 0..1439 } ?: 1200,
         wakeTierSettings = readWakeTiers(p),
         examWakeEnabled = p[KEY_EXAM_WAKE_ENABLED] ?: false,
         examWakeLeadMinutes = p[KEY_EXAM_WAKE_LEAD]?.takeIf { it in 0..180 } ?: 60,
@@ -191,6 +193,12 @@ class UiPrefsStore(context: Context) {
     suspend fun setClassReminderEnabled(v: Boolean) = store.edit { p -> p[KEY_CLASS_REMINDER_ENABLED] = v }
 
     suspend fun setExamReminderEnabled(v: Boolean) = store.edit { p -> p[KEY_EXAM_REMINDER_ENABLED] = v }
+    suspend fun setExamReminderLeadMinutes(v: Int) = store.edit { p ->
+        p[KEY_EXAM_REMINDER_LEAD] = v.coerceIn(1, 180)
+    }
+    suspend fun setExamReminderDayBeforeMinute(v: Int) = store.edit { p ->
+        p[KEY_EXAM_REMINDER_DAY_BEFORE] = v.coerceIn(0, 1439)
+    }
 
     // ── 起床闹钟 / 免打扰（automation）─────────────────────────────────
     suspend fun setWakeTierEnabled(tier: WakeTier, v: Boolean) = store.edit { p ->
@@ -418,6 +426,8 @@ class UiPrefsStore(context: Context) {
         val KEY_CLASS_REMINDER_LATE = intPreferencesKey("class_reminder_late_minutes")
         val KEY_CLASS_REMINDER_LAST_KEY = stringPreferencesKey("class_reminder_last_key")
         val KEY_EXAM_REMINDER_ENABLED = booleanPreferencesKey("exam_reminder_enabled")
+        val KEY_EXAM_REMINDER_LEAD = intPreferencesKey("exam_reminder_lead_minutes")
+        val KEY_EXAM_REMINDER_DAY_BEFORE = intPreferencesKey("exam_reminder_day_before_minute")
         val KEY_DEVELOPER_MODE = booleanPreferencesKey("developer_mode_enabled")
 
         // 起床闹钟 / 免打扰（每个档位各自一对键）

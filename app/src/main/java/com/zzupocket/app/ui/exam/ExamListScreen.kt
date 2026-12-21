@@ -43,6 +43,13 @@ import com.zzupocket.app.core.runCatchingCancellable
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
+/** 考试安排更新后：考试日闹铃与考试提醒都按新日期/时刻重排。 */
+private fun rescheduleAfterExamRefresh() {
+    val ctx = AppGraph.appContextOrNull() ?: return
+    com.zzupocket.app.reminder.ClassReminderScheduler.rescheduleAsync(ctx)
+    com.zzupocket.app.automation.AutomationScheduler.rescheduleAsync(ctx)
+}
+
 /**
  * 考试安排页（「更多 → 考试安排」的落点）。
  *
@@ -77,6 +84,7 @@ fun ExamListScreen(
             }
             val fresh = AppGraph.examRepository.refresh(force = force)
             exams = fresh
+            rescheduleAfterExamRefresh()
         }.onFailure { cause ->
             // 失败统一走可解释卡片：有缓存时是灰底提示（并告知数据截至何时），无缓存时是主失败卡。
             failure = cause.toPageFailure(dataAsOf = cachedAt)
