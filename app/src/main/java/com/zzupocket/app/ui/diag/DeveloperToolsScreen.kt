@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
  *
  * 自检区段引用了 26 个 ViewModel 状态字段与 10 个方法。物理搬迁要改 1000+ 行、
  * 极易漏改（这个项目刚在考试场次的字段名上吃过"静默错"的亏）。
- * 用 [DiagnosticsScreen] 的 `probeOnly` 参数分流，行为等价、风险为零。
+ * 用 [DiagnosticsScreen] 的 [DiagMode.PROBES] 模式分流，行为等价、风险为零。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

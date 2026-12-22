@@ -29,6 +29,7 @@ import com.zzupocket.app.domain.Session
 import com.zzupocket.app.domain.conflictDisplayKey
 import com.zzupocket.app.domain.scheduleBlocks
 import com.zzupocket.app.ui.theme.ZZUPocketTheme
+import com.zzupocket.app.ui.today.TodayActions
 import com.zzupocket.app.ui.today.TodayCardViewModel
 import com.zzupocket.app.ui.today.TodayScreen
 import com.zzupocket.app.ui.today.TodayTimelineViewModel
@@ -105,7 +106,11 @@ class TodayConflictUiTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale())) {
                 ZZUPocketTheme(darkMode = dark(), preset = ThemePreset.AMBER) {
-                    TodayScreen({}, {}, onOpenSchedule, {}, {}, vm = today, timelineVm = timeline, cardVm = card)
+                    TodayScreen(
+                        onOpenLogin = {},
+                        actions = TodayActions(onOpenSchedule = onOpenSchedule),
+                        vm = today, timelineVm = timeline, cardVm = card,
+                    )
                 }
             }
         }

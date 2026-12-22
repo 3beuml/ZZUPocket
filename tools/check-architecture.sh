@@ -12,6 +12,8 @@
 #            （纯数据模型，由 AppGraph.loadWidgetSnapshot() 产出）；builder / sources /
 #            仓库实现类一律留在 data 层，ui 不准直连。
 #
+#   样式字面量只减不增：ui 里写死的颜色 / 透明度 / 阴影不许再新增，形态数值走 ui/theme/AppStyle.kt。
+#
 # 本脚本被 CI 调用（见 .github/workflows/ci.yml），也可本地手动运行：
 #   bash tools/check-architecture.sh
 #
@@ -147,17 +149,45 @@ report() { # $1=标题 $2=内容
 
 report "架构违规：domain 层反向依赖了 data/ui ——" "$domain_bad"
 report "架构违规：data 层反向依赖了 ui ——" "$data_bad"
-report "架构违规：core 层反向依赖了 domain/data/ui ——" "$core_bad"
+#
+# 7) 样式字面量只减不增（风格系统的地基，2026-12-20）
+#
+# 圆角、透明度、描边、阴影这些"形态"决定以后统一走 ui/theme/AppStyle.kt 的 tokens：
+# 基础容器（GlassCard / FloatingDock）读 tokens，功能页面只用 MaterialTheme 和组件。
+# 现有页面里还散着一批写死的值（课表、图书馆、时间轴…），一次全换风险大、也看不出差别，
+# 所以这里只守"不要再新增"：每清掉一处，就把下面的基线减一。
+#
+# 匹配代码行（先去掉注释）里的：颜色字面量、纯白纯黑、透明度覆写、阴影。
+# 例外是"本来就该写数值"的地方：tokens 本身与两个基础容器、配色算法、壁纸图层（给图片加遮罩）。
+# 路径分隔符在 Windows 上可能是反斜杠，所以匹配时两种都认。
+STYLE_ALLOW='ui[\\/](theme[\\/](AppStyle|AppTokens|MaterialYouScheme)|components[\\/](GlassCard|FloatingDock)|schedule[\\/]WallpaperLayers)\.kt:'
+STYLE_BASELINE=45
+style_hits=$(grep -rnE 'Color\(0x|Color\.(White|Black)|\.copy\(alpha|\.shadow\(' "$SRC/ui" --include='*.kt' 2>/dev/null \
+  | tr -d '\r' \
+  | grep -vE ':[0-9]+: *(//|\*)' \
+  | sed -E 's://.*::' \
+  | grep -vE "$STYLE_ALLOW" \
+  || true)
+style_count=$(printf '%s\n' "$style_hits" | grep -c . || true)
+style_extra=""
+if [[ $style_count -gt $STYLE_BASELINE ]]; then
+  style_extra="现有 $style_count 处、基线 $STYLE_BASELINE 处。新增的形态数值请写进 ui/theme/AppStyle.kt，或先把旧的那处换成 tokens：
+$style_hits"
+fi
+
+report "架构违规：core 层反向依赖了 data/ui ——" "$core_bad"
 report "架构违规：ui 层直连了 data 的内部实现包（应经 AppGraph 或 domain 模型）——" "$ui_bad"
 report "日志违规：src/main 出现裸 Log.*（只进 logcat，用户导不出）—— 改用 AppLog" "$log_bad"
 report "小组件渲染违规：Renderer 直连 AppGraph/Repository/旧 WidgetData（应只读 WidgetSnapshot）——" "$render_bad"
 report "架构违规：研究生课表 gms 实现细节泄漏到边界外（应只经 GradSchedulePort / 领域常量）——" "$gms_impl_bad"
+report "样式字面量新增了 ——" "$style_extra"
 
 if [[ $fail -eq 0 ]]; then
   echo "✅ 分层依赖方向检查通过（core → domain → data → ui 单向，ui 不碰 data 实现包）"
   echo "✅ 日志出口检查通过（业务日志统一走 AppLog）"
   echo "✅ 小组件渲染边界检查通过（4 个 Renderer 只读 WidgetSnapshot，不碰 Repository）"
   echo "✅ 研究生课表可替换边界检查通过（gms 实现只在 data/gms 与 AppGraph 绑定点）"
+  echo "✅ 样式字面量未新增（$style_count/$STYLE_BASELINE，只减不增）"
 fi
 
 exit $fail

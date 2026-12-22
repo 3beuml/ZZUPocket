@@ -15,24 +15,24 @@ object AppRoutes {
     const val CAMPUS = "campus"
 
     /**
-     * 底栏第三格的两个候选 tab（「更多 → 界面 → 底栏第三格」三选一）。
+     * 底栏第三格的两个候选 tab（「设置 → 显示与界面 → 底栏第三格」三选一）。
      *
      * 默认 [FOCUS]；选 [NEWS] 时资讯雷达进底栏；选「隐藏」时两个都不在底栏。
-     * 不在底栏时仍可从「更多」进入（见下面的 *_FROM_MORE 路由）。
+     * 不在底栏时仍可从首页功能宫格进入（见下面的 *_FROM_MORE 路由）。
      */
     const val FOCUS = "focus"
     const val NEWS = "news_radar"
 
     /**
-     * 「更多」里的固定入口：与上面的 tab **共用页面**，但作为普通子页压栈。
+     * 「设置」页原来的固定入口：与上面的 tab **共用页面**，但作为普通子页压栈。
      *
      * 为什么不用 tab 路由本身：底栏选中态是按当前路由算的，push 同名 tab 路由会让
-     * 底栏亮起第三格（或凭空出现）；用独立路由则底栏保持隐藏，返回直接回到「更多」。
+     * 底栏亮起第三格（或凭空出现）；用独立路由则底栏保持隐藏，返回直接回到首页。
      */
     const val FOCUS_FROM_MORE = "focus_from_more"
     const val NEWS_FROM_MORE = "news_radar_from_more"
 
-    /** 「更多」里的子页（不是 tab，进去之后底部导航栏会隐藏） */
+    /** 从首页功能宫格进入的子页（不是 tab，进去之后底部导航栏会隐藏） */
     const val ELECTRICITY = "electricity"
     const val CARD = "campus_card"
 

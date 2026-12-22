@@ -68,4 +68,15 @@ class RollingLogSanitizeTest {
         assertTrue(out.contains("2233"))
         assertTrue(out.contains("28133"))
     }
+
+    @Test
+    fun `完整房间 ID 抹掉房号 留下楼栋和层级`() {
+        // 完整 ID 的最后一段能定位到具体宿舍（99-16--31-101 = 主校区某号楼某层的 101）；
+        // 排查"哪个片区的接口不对"只用到前面的楼栋和层级
+        val out = RollingLog.sanitize("照明房间号：99-16--31-101 空调房间号：106-3--215-305")
+        assertFalse("不能残留房号", out.contains("31-101"))
+        assertFalse(out.contains("215-305"))
+        assertTrue(out.contains("99-16--31-***"))
+        assertTrue(out.contains("106-3--215-***"))
+    }
 }

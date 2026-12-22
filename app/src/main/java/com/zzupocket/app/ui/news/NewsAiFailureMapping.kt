@@ -1,5 +1,7 @@
 package com.zzupocket.app.ui.news
 
+import com.zzupocket.app.core.NavPaths
+
 import com.zzupocket.app.core.FailureAction
 import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.core.FailurePresentation
@@ -52,7 +54,7 @@ private fun offlineAiPresentation(detail: String?): FailurePresentation = Failur
     reason = "手机处于离线状态（飞行模式，或没有可用的 Wi-Fi / 移动数据），暂时无法调用 AI 服务。",
     action = FailureAction.OPEN_NETWORK_SETTINGS,
     actionLabel = "打开网络设置",
-    why = "AI 摘要需要联网调用你在「更多 → AI 提供商」里配置的第三方服务；离线时请求发不出去。",
+    why = "AI 摘要需要联网调用你配置的第三方 AI 服务；离线时请求发不出去。",
     whatToDo = "打开 Wi-Fi 或移动数据，确认能上网后回到本页点「重新生成」或重试。",
     dataAsOf = null,
     showDataAsOf = false,
@@ -73,9 +75,9 @@ private fun aiConfigPresentation(failure: AiFailure, detail: String?): FailurePr
         reason = reason,
         action = FailureAction.OPEN_AI_SETTINGS,
         actionLabel = "去检查 AI 配置",
-        why = "AI 摘要由你在「更多 → AI 提供商」里配置的第三方服务生成；Key 无效、余额不足、模型无权限或 Base URL 不对时，" +
+        why = "AI 摘要由你配置的第三方 AI 服务生成；Key 无效、余额不足、模型无权限或 Base URL 不对时，" +
             "请求会被服务商拒绝，单纯重试通常没用。",
-        whatToDo = "点上方按钮到「更多 → AI 提供商」检查 API Key、Base URL 和模型名称（以及账户余额 / 额度）；" +
+        whatToDo = "点上方按钮到「${NavPaths.AI_PROVIDER}」检查 API Key、Base URL 和模型名称（以及账户余额 / 额度）；" +
             "改好后回到资讯页重新生成。",
         dataAsOf = null,
         showDataAsOf = false,
@@ -89,8 +91,8 @@ private fun aiNetworkPresentation(detail: String?): FailurePresentation = Failur
     reason = "手机能上网，但连不上你配置的 AI 服务地址：可能是 Base URL 不对、服务商临时不可用，或当前网络访问不了它。",
     action = FailureAction.RETRY,
     actionLabel = "重试",
-    why = "AI 请求从手机直连你在「更多 → AI 提供商」里配置的服务地址；地址不对、服务商故障或网络限制都会连不上。",
-    whatToDo = "先点重试；如果反复失败，到「更多 → AI 提供商」检查 Base URL 是否正确，或换一个网络 / 服务商再试。",
+    why = "AI 请求从手机直连你配置的服务地址；地址不对、服务商故障或网络限制都会连不上。",
+    whatToDo = "先点重试；如果反复失败，到「${NavPaths.AI_PROVIDER}」检查 Base URL 是否正确，或换一个网络 / 服务商再试。",
     dataAsOf = null,
     showDataAsOf = false,
     detail = detail,
@@ -103,7 +105,7 @@ private fun aiRateLimitPresentation(detail: String?): FailurePresentation = Fail
     action = FailureAction.RETRY,
     actionLabel = "稍后重试",
     why = "AI 服务商对调用频率或账户额度有限制；短时间连续生成会触发限流。",
-    whatToDo = "等一会儿再点重试；如果一直提示额度用尽，可到「更多 → AI 提供商」检查账户余额或换一个服务商。",
+    whatToDo = "等一会儿再点重试；如果一直提示额度用尽，可到「${NavPaths.AI_PROVIDER}」检查账户余额或换一个服务商。",
     dataAsOf = null,
     showDataAsOf = false,
     detail = detail,
@@ -132,7 +134,7 @@ private fun aiResponsePresentation(detail: String?): FailurePresentation = Failu
     action = FailureAction.RETRY,
     actionLabel = "重试",
     why = "AI 接口的返回格式和预期不一致，或模型这次没有输出任何内容。",
-    whatToDo = "点重试重新生成；如果反复出现，可到「更多 → AI 提供商」换一个模型或服务商。",
+    whatToDo = "点重试重新生成；如果反复出现，可到「${NavPaths.AI_PROVIDER}」换一个模型或服务商。",
     dataAsOf = null,
     showDataAsOf = false,
     detail = detail,
@@ -145,7 +147,7 @@ private fun aiUnknownPresentation(cause: Throwable, detail: String?): FailurePre
     action = FailureAction.RETRY,
     actionLabel = "重试",
     why = "请求没有落到已知的配置、网络、限流或服务端错误分类里；原始信息放在展开区。",
-    whatToDo = "先点重试；如果反复出现，可到「更多 → AI 提供商」测试连通性，或到「更多 → 诊断」导出日志反馈。",
+    whatToDo = "先点重试；如果反复出现，可到「${NavPaths.AI_PROVIDER}」测试连通性，或到「${NavPaths.FEEDBACK}」导出日志反馈。",
     dataAsOf = null,
     showDataAsOf = false,
     detail = detail ?: cause.javaClass.simpleName.takeIf { it.isNotBlank() },

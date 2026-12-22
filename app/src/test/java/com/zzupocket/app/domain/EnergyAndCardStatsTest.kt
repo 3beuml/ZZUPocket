@@ -4,9 +4,11 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EnergyStatsTest {
@@ -43,18 +45,41 @@ class EnergyStatsTest {
     }
 
     @Test
-    fun `差值归到后一次读数所在的那一天`() {
+    fun `跨午夜的差值按时间比例拆到两天`() {
+        // 23:00 → 次日 01:00 用了 1 度：前后各 1 小时，各 0.5 度。
+        // 以前是整笔记在后一次读数那一天（3/1 拿到 0、3/2 拿到 1）
         val samples = listOf(s(at(1, 23), 50.0), s(at(2, 1), 49.0))
         val daily = EnergyStats.daily(samples, zone)
-        assertEquals(null, daily[LocalDate.of(2025, 3, 1)])
-        assertEquals(1.0, daily[LocalDate.of(2025, 3, 2)] ?: 0.0, 0.0001)
+        assertEquals(0.5, daily[LocalDate.of(2025, 3, 1)] ?: 0.0, 0.0001)
+        assertEquals(0.5, daily[LocalDate.of(2025, 3, 2)] ?: 0.0, 0.0001)
     }
 
     @Test
-    fun `跨天采样被标成估算`() {
+    fun `跨好几天的差值按各天时长拆分`() {
+        // 3/1 08:00 → 3/3 20:00 共 60 小时用了 12 度：16h / 24h / 20h
+        val samples = listOf(s(at(1, 8), 50.0), s(at(3, 20), 38.0))
+        val daily = EnergyStats.daily(samples, zone)
+        assertEquals(3.2, daily[LocalDate.of(2025, 3, 1)] ?: 0.0, 0.0001)
+        assertEquals(4.8, daily[LocalDate.of(2025, 3, 2)] ?: 0.0, 0.0001)
+        assertEquals(4.0, daily[LocalDate.of(2025, 3, 3)] ?: 0.0, 0.0001)
+    }
+
+    @Test
+    fun `间隔长的跨天采样 跨到的每一天都标成估算`() {
+        // 23:00 → 次日 07:00，8 小时：两天各自的数都是按比例推出来的
+        val samples = listOf(s(at(1, 23), 50.0), s(at(2, 7), 49.0))
+        assertEquals(
+            setOf(LocalDate.of(2025, 3, 1), LocalDate.of(2025, 3, 2)),
+            EnergyStats.estimatedDays(samples, zone),
+        )
+    }
+
+    @Test
+    fun `短间隔跨午夜不算估算`() {
+        // 23:00 → 次日 01:00 只有 2 小时：按比例拆出来的数基本就是实抄。
+        // 以前"跨天就标"，而 4 小时一采几乎天天跨午夜，结果天天都是估算
         val samples = listOf(s(at(1, 23), 50.0), s(at(2, 1), 49.0))
-        val estimated = EnergyStats.estimatedDays(samples, zone)
-        assertEquals(setOf(LocalDate.of(2025, 3, 2)), estimated)
+        assertEquals(emptySet<LocalDate>(), EnergyStats.estimatedDays(samples, zone))
     }
 
     @Test
@@ -89,13 +114,24 @@ class EnergyStatsTest {
     }
 
     @Test
-    fun `日均只算有数据的天`() {
-        val daily = mapOf(
-            LocalDate.of(2025, 3, 1) to DayUsage(light = 2.0, ac = 2.0),
-            LocalDate.of(2025, 3, 2) to DayUsage(light = 3.0, ac = 3.0),
-            LocalDate.of(2025, 3, 3) to DayUsage(), // 没数据，不参与平均
-        )
-        assertEquals(5.0, EnergyStats.averageDaily(daily), 0.0001)
+    fun `日均按采样覆盖的时间折算 不数天数`() {
+        // 12 小时用 2 度 = 4 度/天
+        val halfDay = listOf(s(at(2, 8), 50.0), s(at(2, 20), 48.0))
+        assertEquals(4.0, EnergyStats.usageRatePerDay(halfDay), 0.0001)
+        // 之后 12 小时没动：2 度 ÷ 1 天
+        val wholeDay = halfDay + s(at(3, 8), 48.0)
+        assertEquals(2.0, EnergyStats.usageRatePerDay(wholeDay), 0.0001)
+        // 不足两次读数
+        assertEquals(0.0, EnergyStats.usageRatePerDay(listOf(s(at(2, 8), 50.0))), 0.0001)
+    }
+
+    @Test
+    fun `合计日均是两路速率相加`() {
+        val light = listOf(s(at(2, 8), 50.0), s(at(2, 20), 48.0)) // 12 小时 2 度 → 4 度/天
+        val ac = listOf(s(at(2, 8), 60.0), s(at(2, 20), 54.0)) // 12 小时 6 度 → 12 度/天
+        assertEquals(16.0, EnergyStats.combinedDailyRate(light, ac), 0.0001)
+        // 一路没有读数时不拖累合计（不能把两路的用量和时长分别加总再相除）
+        assertEquals(4.0, EnergyStats.combinedDailyRate(light, emptyList()), 0.0001)
     }
 
     @Test
@@ -126,7 +162,7 @@ class EnergyStatsTest {
         assertEquals(25.0, EnergyStats.daysLeftFor(100.0, ac, today = today)!!, 0.0001)
 
         // 曾经的错误算法（合计日均 6 度去除照明）会算出 16.7 天 —— 明确钉住它不该出现
-        val merged = EnergyStats.averageDaily(EnergyStats.mergeDaily(light, ac))
+        val merged = EnergyStats.combinedDailyRate(light, ac)
         assertEquals(6.0, merged, 0.0001)
         assertNotEquals(
             EnergyStats.daysLeft(100.0, merged)!!,
@@ -144,8 +180,51 @@ class EnergyStatsTest {
             s(at(19, 8), 10.0), s(at(19, 20), 9.0),
             s(at(20, 8), 9.0), s(at(20, 20), 8.0),
         )
-        // 窗口内只有 2 天有用量：1 + 1 = 2，日均 1.0（不是把 100 度摊进来）
-        assertEquals(1.0, EnergyStats.recentDailyAverage(samples, today = today), 0.0001)
+        // 窗口内 36 小时用了 2 度（12 小时 1 度 + 12 小时没动 + 12 小时 1 度），
+        // 日均 = 2 ÷ 1.5 天（不是把 100 度摊进来）
+        assertEquals(4.0 / 3.0, EnergyStats.recentDailyAverage(samples, today = today), 0.0001)
+    }
+
+    @Test
+    fun `两天没打开App 日均不会翻倍`() {
+        val today = LocalDate.of(2025, 3, 7)
+        // 3/5 08:00 → 3/7 08:00 用了 6 度：两天各 3 度
+        val samples = listOf(s(at(5, 8), 50.0), s(at(7, 8), 44.0))
+        // 以前"数有用电的天"会把 6 度全算在 3/7 一天，日均 6 度/天、可用天数少一半
+        assertEquals(3.0, EnergyStats.recentDailyAverage(samples, today = today), 0.0001)
+        assertEquals(10.0, EnergyStats.daysLeftFor(30.0, samples, today = today)!!, 0.0001)
+    }
+
+    @Test
+    fun `充值的那段区间不参与折算`() {
+        val today = LocalDate.of(2025, 3, 2)
+        // 08:00 → 12:00 充了 50 度（这段时间用了多少无从得知，整段丢掉）→ 22:00 用掉 5 度
+        val samples = listOf(s(at(2, 8), 50.0), s(at(2, 12), 100.0), s(at(2, 22), 95.0))
+        assertEquals(12.0, EnergyStats.recentDailyAverage(samples, today = today), 0.0001)
+    }
+
+    @Test
+    fun `几天没用电会把日均拉低`() {
+        val today = LocalDate.of(2025, 3, 7)
+        // 前面整整一天没动（50 → 50），之后 12 小时用 2 度：2 度 ÷ 1.5 天
+        val samples = listOf(s(at(6, 8), 50.0), s(at(7, 8), 50.0), s(at(7, 20), 48.0))
+        assertEquals(4.0 / 3.0, EnergyStats.recentDailyAverage(samples, today = today), 0.0001)
+    }
+
+    @Test
+    fun `采样稀疏时_还能用几天标成估算`() {
+        val today = LocalDate.of(2025, 3, 7)
+        // 整个窗口只有一次 24 小时的区间：数字是推的
+        val sparse = listOf(s(at(6, 8), 50.0), s(at(7, 8), 48.0))
+        assertTrue(EnergyStats.daysLeftIsEstimated(sparse, today = today))
+        // 每 4 小时一次，依据够密，不算估算
+        val start = LocalDateTime.of(2025, 3, 5, 0, 0).atZone(zone).toInstant().toEpochMilli()
+        val dense = (0..12).map { i -> s(start + i * 4L * 3600_000L, 50.0 - 0.5 * i) }
+        assertFalse(EnergyStats.daysLeftIsEstimated(dense, today = today))
+        // 中间只断过一次（8 小时）：密的部分仍占多数，不算估算
+        assertFalse(EnergyStats.daysLeftIsEstimated(dense.filterIndexed { i, _ -> i != 5 }, today = today))
+        // 没有可计入的区间：连天数都没有，谈不上估算
+        assertFalse(EnergyStats.daysLeftIsEstimated(listOf(s(at(7, 8), 50.0)), today = today))
     }
 
     @Test
@@ -173,6 +252,22 @@ class EnergyStatsTest {
     @Test
     fun `度数换算成电费`() {
         assertEquals(5.68, EnergyStats.cost(10.0, 0.568), 0.0001)
+    }
+
+    // ── 欠费 / 偏低：电费页、首页电费卡、桌面小组件共用同一套词 ──────────────
+    // 以前电费页在欠费时写「还能用 0.0 天」，首页和小组件写「已欠费」。
+
+    @Test
+    fun `余额为负是欠费 低于阈值是偏低 正常或不显示的不警示`() {
+        assertEquals(EnergyAlertLevel.ARREARS, energyAlertLevel(-3.2))
+        assertEquals(EnergyAlertLevel.LOW, energyAlertLevel(9.99))
+        assertEquals(EnergyAlertLevel.NORMAL, energyAlertLevel(EnergyStats.LOW_KWH))
+        assertEquals(EnergyAlertLevel.NORMAL, energyAlertLevel(228.0))
+        assertEquals("没有读数不能说成欠费", EnergyAlertLevel.NORMAL, energyAlertLevel(null))
+        assertEquals("已欠费", EnergyAlertLevel.ARREARS.label)
+        assertEquals("电量偏低", EnergyAlertLevel.LOW.label)
+        assertTrue(EnergyAlertLevel.ARREARS.alerts())
+        assertFalse(EnergyAlertLevel.NORMAL.alerts())
     }
 }
 

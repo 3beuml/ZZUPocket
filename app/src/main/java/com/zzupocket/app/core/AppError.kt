@@ -37,6 +37,15 @@ sealed class AppError(message: String, cause: Throwable? = null) : Exception(mes
     /** 服务端明确返回业务错误（code != 0） */
     class Server(val code: Int, message: String) : AppError(message)
 
+    /**
+     * 学校服务**按业务规则拒绝**了这次请求：HTTP 是成功的，但响应里 `success=false`，
+     * 原因写在 [message] 里（没有绑定房间、房间号不存在、账号没开通…）。
+     *
+     * 和 [Server]（状态码 / 业务码）、[Parse]（结构变了）分开：这不是故障，重试和重新登录都没用，
+     * 界面要**原样转述学校给的原因**，而不是「接口改版」或「稍后重试」。
+     */
+    class Business(message: String) : AppError(message)
+
     /** 账号或密码错误 */
     class BadCredentials(message: String = "学号或密码错误") : AppError(message)
 

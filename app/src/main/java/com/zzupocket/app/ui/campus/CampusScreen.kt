@@ -22,23 +22,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.ChargingStation
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.filled.EventSeat
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.SettingsInputAntenna
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -83,81 +75,51 @@ import com.zzupocket.app.core.AppVersion
 import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UpdatePhase
 import com.zzupocket.app.domain.formatMinuteOfDay
-import com.zzupocket.app.domain.summaryLine
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.LocalShowDescriptions
+import com.zzupocket.app.ui.components.maskStudentId
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
 import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.launch
 
 /**
- * 「校园」= 分组入口页（空教室已按需求从「课表」移到这里）。
+ * 「设置」页：只放账号与设置（2026-12-20 由「更多」改名并重组）。
  *
- * 只放用户功能入口；开发期的接口自检收在「登录状态」页里，且只在 debug 包显示。
+ * 重组前这一页 20 行里只有 8 行是功能入口，其余 12 行是设置和应用管理，而且入口行和原地生效的
+ * 开关长得一模一样。现在功能入口全部挪到首页的功能宫格（教室占用、图书馆、考试安排、学习记录、
+ * 资讯雷达、充电桩、电费、校园卡），这一页按四组排：
+ *   账号（置顶）→ 账号与登录 → 通知与提醒 → 显示与界面 → 应用。
+ * 单个功能自己的设置留在功能页：课表页的课程表设置、电费页的房间与电价、资讯雷达的 AI 提供商。
+ *
+ * 这一页没有自己的 ViewModel：登录态、偏好都直接读 AppGraph，并在 ON_RESUME 时重读。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CampusScreen(
-    onOpenLogin: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    /** 更多 → 网关认证：学校统一身份验证网关的状态与手动兜底 */
-    onOpenGateway: () -> Unit = {},
-    onOpenElectricity: () -> Unit = {},
-    onOpenCard: () -> Unit = {},
-    onOpenRooms: () -> Unit = {},
-    onOpenLibrary: () -> Unit = {},
-    /** 更多 → 考试安排：平时也能查（考试数据本身就只在考前三四周才由教务发布） */
-    onOpenExams: () -> Unit = {},
-    /** 充电桩：用系统浏览器打开第三方站点（见 core.ExternalLinks.CHARGE_PILE） */
-    onOpenCharge: () -> Unit = {},
-    /** 「更多」里的固定入口：资讯雷达 / 学习记录。底栏第三格怎么选都不影响它们。 */
-    onOpenNews: () -> Unit = {},
-    onOpenFocus: () -> Unit = {},
-    onOpenClassReminder: () -> Unit = {},
-    /** 更多 → 通知与提醒 → 闹铃：按最早一节课叫起床（上午 / 下午 / 晚上 + 考试日） */
-    onOpenAutomation: () -> Unit = {},
-    onOpenAiProvider: () -> Unit = {},
-    onOpenAbout: () -> Unit = {},
-    onOpenAppearance: () -> Unit = {},
-    onOpenWidgetSettings: () -> Unit = {},
-    /**
-     * 更多 → 开发者工具（仅开发者模式开启后可见）。
-     *
-     * 开启方式：**这一页页脚的版本号连点 7 次**（也保留关于页的同款入口）。
-     * 放在「更多」而不是只有关于页：
-     *  - 版本号是"应用元信息"，把它放在应用列表页脚语义正确；
-     *  - 开发者工具的定位是"应用级功能入口"，与账号/网关同级更符合它的用法。
-     */
-    onOpenDeveloperTools: () -> Unit = {},
-) {
+fun CampusScreen(actions: SettingsActions) {
     var loggedIn by remember { mutableStateOf(AppGraph.authRepository.isLoggedIn()) }
+    // 顶部账号条要显示的账号标识：优先学号（脱敏），没有就退回"已登录"。
+    // 只读本地，不发网络；登录态变化时跟着重读。
+    var accountLabel by remember { mutableStateOf<String?>(null) }
+    // 登录态什么时候到期：令牌里的 exp。同样只读本地，不发网络。
+    var loginExpiresAt by remember { mutableStateOf<Long?>(null) }
+    // 回到这一页的次数：学号要跟着它重读。已登录时也能从账号页「重新登录」换一个账号，
+    // 那时 loggedIn 一直是 true —— 只盯着登录态，账号条会一直显示上一个账号。
+    var resumeCount by remember { mutableIntStateOf(0) }
     // 从登录页返回时重新读一次：这一页没有自己的 ViewModel，否则会一直显示"登录 / 切换账号"
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         loggedIn = AppGraph.authRepository.isLoggedIn()
+        loginExpiresAt = AppGraph.authRepository.casTokenExpiresAt()
+        resumeCount++
     }
-
-    // 考试入口的副标题：只读本地缓存（不发网络），拿不到就显示空态。
-    // 这一页没有 ViewModel，按 loggedIn 同款方式在 ON_RESUME 时刷新。
-    var examSummary by remember { mutableStateOf("暂无考试安排") }
-    LaunchedEffect(loggedIn) {
-        examSummary = runCatchingCancellable {
-            val exams = AppGraph.examRepository.cachedExams()
-            exams.summaryLine(java.time.LocalDateTime.now())
-        }.getOrDefault("暂无考试安排")
-    }
-
-    // 顶部状态条要显示的账号标识：优先学号（脱敏），没有就退回"已登录"。
-    // 只读本地，不发网络；登录态变化时跟着重读。
-    var accountLabel by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(loggedIn) {
+    LaunchedEffect(loggedIn, resumeCount) {
         accountLabel = if (!loggedIn) {
             null
         } else {
             runCatchingCancellable { AppGraph.scheduleRepository.settingsAccount() }
                 .getOrNull()
                 ?.takeIf { it.isNotBlank() }
-                ?.let { maskAccount(it) }
+                ?.let { maskStudentId(it) }
         }
     }
 
@@ -184,7 +146,7 @@ fun CampusScreen(
     var showUpdateDialog by remember { mutableStateOf(false) }
 
     // ── 页脚版本号连点 → 开发者模式 ──────────────────────────────────
-    // 与关于页同一套交互（连点 7 次），但放在「更多」页页脚：版本号是应用元信息，
+    // 与关于页同一套交互（连点 7 次），但放在「设置」页页脚：版本号是应用元信息，
     // 放应用列表页脚语义正确，也让「开发者工具」能作为页面里的普通条目出现。
     val developerMode = prefs.developerModeEnabled
     var versionTapCount by remember { mutableIntStateOf(0) }
@@ -209,7 +171,7 @@ fun CampusScreen(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("更多") }) },
+        topBar = { TopAppBar(title = { Text("设置") }) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -219,30 +181,22 @@ fun CampusScreen(
                 // 悬浮 dock 是覆盖层：垫出尾部余量，末尾条目能完整滚出胶囊
                 .padding(bottom = DOCK_CLEARANCE),
         ) {
-            // ── 顶部账号状态条（2026-12-12）─────────────────────────────
-            // 原来要知道"登没登录"必须点进「账号」页。这里一条横条就答完了，
-            // 也让下面的「账号」入口不再需要承担"状态展示"的职责。
+            // ── 账号（置顶）：这一页首先回答"我是谁、登录还有效吗" ──────────
+            // 一条横条答完"登没登录"，点进去才是账号页（退出登录、研究生教务）。
             AccountStatusBar(
                 loggedIn = loggedIn,
                 account = accountLabel,
-                onOpen = if (loggedIn) onOpenDiagnostics else onOpenLogin,
+                expiresAt = loginExpiresAt,
+                onOpen = if (loggedIn) actions.onOpenAccount else actions.onOpenLogin,
             )
 
-            GroupTitle("账号与同步")
+            GroupTitle("账号与登录")
             EntryCard {
-                // 「账号」条目已删除：顶部状态条已经是账号入口（显示学号 + 登录态 + 点击进入），
-                // 再列一条同样跳 onOpenDiagnostics 的条目是重复。
                 Entry(
                     Icons.Filled.VpnKey,
                     "网关认证",
                     "学校统一身份验证的状态与手动处理",
-                    onOpenGateway,
-                )
-                Entry(
-                    Icons.Filled.AutoAwesome,
-                    "AI 提供商",
-                    "资讯摘要 · DeepSeek 或兼容接口",
-                    onOpenAiProvider,
+                    actions.onOpenGateway,
                 )
             }
 
@@ -261,13 +215,13 @@ fun CampusScreen(
                                 "与考前 ${prefs.examReminderLeadMinutes} 分钟"
                         else -> "上课前与考试前弹通知（默认关）"
                     },
-                    onOpenClassReminder,
+                    actions.onOpenClassReminder,
                 )
                 Entry(
                     Icons.Filled.Alarm,
                     "闹铃",
                     "上午 · 下午 · 晚上按最早一节课叫起床",
-                    onOpenAutomation,
+                    actions.onOpenAutomation,
                 )
                 // 勿扰 / 静音共用一个特殊权限，不值得单开一页：开启时先弹窗要授权
                 ListItem(
@@ -325,44 +279,16 @@ fun CampusScreen(
                 )
             }
 
-            GroupTitle("学习")
-            EntryCard {
-                Entry(Icons.Filled.MeetingRoom, "教室占用", "按楼查空教室", onOpenRooms)
-                Entry(Icons.Filled.EventSeat, "图书馆座位预约", "学校原版网页", onOpenLibrary)
-                // 考试安排：考试是季节性需求（期末周才密集），所以这里做成**永久入口**
-                // ——低流量页面上的一个入口成本极低，保证「想查什么时候考试」时永远找得到；
-                // 课表页那边则只让它在临考时浮现，不占日常的顶栏。
-                Entry(Icons.AutoMirrored.Filled.EventNote, "考试安排", examSummary, onOpenExams)
-                // 学习记录与资讯雷达：底栏可能显示它们（第三格三选一），
-                // 但用户可能选「不显示」，所以这里必须保住这两个固定门。
-                Entry(Icons.Filled.Timer, "学习记录", "学习时长与统计", onOpenFocus)
-            }
-
-            // 资讯雷达单独成组：它是「读资讯」而不是「学习工具」，
-            // 和课表/空教室/图书馆放一起语义不搭。
-            GroupTitle("资讯")
-            EntryCard {
-                Entry(Icons.Filled.Radar, "资讯雷达", "五个公开栏目 · 关注主题", onOpenNews)
-            }
-
-            GroupTitle("生活服务")
-            EntryCard {
-                Entry(Icons.Filled.Bolt, "电费", "照明 + 空调用量", onOpenElectricity)
-                Entry(Icons.Filled.CreditCard, "校园卡", "余额与流水", onOpenCard)
-                // 充电桩：**外链**，用系统浏览器打开第三方站点。
-                // 首页也有一行入口，但首页模块可隐藏，这里是永远在的保底入口。
-                Entry(
-                    Icons.Filled.ChargingStation,
-                    "充电桩空位",
-                    "第三方站点 · 浏览器打开",
-                    onOpenCharge,
-                )
-            }
-
-            // 「外观」与「界面」合并：两组各只有 1 项和 2 项，分开是过度分组。
+            // 小组件是"界面上显示什么"的一部分：从「应用」组挪到这里，和配色、底栏放一起
             GroupTitle("显示与界面")
             EntryCard {
-                Entry(Icons.Filled.Palette, "配色与深色模式", "配色与深浅色", onOpenAppearance)
+                Entry(Icons.Filled.Palette, "配色与深色模式", "配色与深浅色", actions.onOpenAppearance)
+                Entry(
+                    Icons.Filled.SettingsInputAntenna,
+                    "小组件设置",
+                    "时间 / 地点 / 行样式 · 各桌面组件",
+                    actions.onOpenWidgetSettings,
+                )
             }
             EntryCard {
                 ListItem(
@@ -387,7 +313,7 @@ fun CampusScreen(
                     supportingContent = if (prefs.showDescriptions) {
                         {
                             DescriptionText(
-                                "记录 / 资讯雷达 / 不显示；两者的入口在「更多」里始终保留",
+                                "记录 / 资讯雷达 / 不显示；两者在首页功能宫格里始终有入口",
                             )
                         }
                     } else {
@@ -424,16 +350,9 @@ fun CampusScreen(
                 }
             }
 
-            // 「小组件」与「系统」都是"应用自身"的事，合并成「应用」一组。
-            // 「关于」也收到这里：它是应用元信息，放在「账号」组里不合语义。
+            // 「关于」「反馈与诊断」都是"应用自身"的事，和检测更新一起归到「应用」一组
             GroupTitle("应用")
             EntryCard {
-                Entry(
-                    Icons.Filled.SettingsInputAntenna,
-                    "小组件设置",
-                    "时间 / 地点 / 行样式 · 各桌面组件",
-                    onOpenWidgetSettings,
-                )
                 // 有新 release 时副标题直接给出结论 + 图标红点；否则留一句"手动检查"的引导。
                 Entry(
                     Icons.Filled.SystemUpdate,
@@ -448,8 +367,15 @@ fun CampusScreen(
                     alwaysShowSubtitle = true,
                     badge = showDot,
                 )
-                // 开发者模式入口在关于页里（连点版本号 7 次）
-                Entry(Icons.Filled.Info, "关于", "数据来源、隐私与致谢", onOpenAbout)
+                // 普通用户也能进的反馈入口：导出诊断日志、看登录状态详情、清除本地数据。
+                // 以前日志导出只在开发者工具里，失败提示写着"导出日志反馈"却走不通。
+                Entry(
+                    Icons.Filled.Feedback,
+                    "反馈与诊断",
+                    "导出日志 · 登录状态详情 · 清除本地数据",
+                    actions.onOpenFeedback,
+                )
+                Entry(Icons.Filled.Info, "关于", "数据来源、隐私与致谢", actions.onOpenAbout)
                 // 开发者工具：**只在开发者模式开启后出现**，与上面的条目同级。
                 // 不开时这一行完全不存在，普通用户看不到任何痕迹。
                 if (developerMode) {
@@ -457,7 +383,7 @@ fun CampusScreen(
                         Icons.Filled.BugReport,
                         "开发者工具",
                         "接口自检 · 诊断输出 · 危险操作",
-                        onOpenDeveloperTools,
+                        actions.onOpenDeveloperTools,
                     )
                 }
             }
@@ -536,7 +462,7 @@ fun CampusScreen(
     }
 }
 
-/** 更多页里需要「勿扰访问权限」的两个独立开关，决定授权弹窗确认后打开哪一个 */
+/** 设置页里需要「勿扰访问权限」的两个独立开关，决定授权弹窗确认后打开哪一个 */
 private enum class AutomationPermissionTarget { DND, MUTE }
 
 /** 分段按钮的短标签：与底栏 tab 文案对齐（记录 / 资讯雷达），第三项是隐藏 */
@@ -769,32 +695,24 @@ private fun UpdateCheckDialog(
 private const val DEVELOPER_TAP_COUNT = 7
 
 /**
- * 学号脱敏：保留首 4 位与末 2 位（如 `2024****01`）。
+ * 「设置」页顶部的账号条（置顶）。
  *
- * 「更多」页顶部状态条用。不显示完整学号：这一页经常被人从旁边看到，
+ * 一条横条回答"我是谁、登录还有效吗"：账号、登录态、什么时候到期。点进去才是账号页
+ * （退出登录、研究生教务）。不显示完整学号：这一页经常被人从旁边看到，
  * 而状态条只需要回答"是不是我自己的账号"。
- */
-private fun maskAccount(raw: String): String {
-    val t = raw.trim()
-    return when {
-        t.length >= 8 -> t.take(4) + "****" + t.takeLast(2)
-        t.length >= 4 -> t.take(2) + "****"
-        else -> t
-    }
-}
-
-/**
- * 「更多」页顶部的账号状态条。
- *
- * 存在意义：原来判断"登没登录"必须点进「账号」页。一条横条把这件事前置，
- * 同时把「账号」入口的副标题从"状态展示"里解放出来。
  */
 @Composable
 private fun AccountStatusBar(
     loggedIn: Boolean,
+    /** 脱敏学号；null = 本机没记下学号，退回"已登录" */
     account: String?,
+    /** 登录令牌的到期时间（毫秒）；null = 读不到到期时间 */
+    expiresAt: Long?,
     onOpen: () -> Unit,
 ) {
+    // 到期提示：只剩没几天就提醒一句（令牌约一个月一过期，过期后要重新登录一次）
+    val daysLeft = expiresAt?.let { ((it - System.currentTimeMillis()) / DAY_MS).toInt() }
+    val expiring = loggedIn && daysLeft != null && daysLeft in 0..EXPIRING_SOON_DAYS
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -822,9 +740,13 @@ private fun AccountStatusBar(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = if (loggedIn) "点这里查看账号与数据" else "点这里登录统一身份认证",
+                    text = accountSubtitle(loggedIn, expiresAt, daysLeft),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (expiring) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
             Icon(
@@ -835,3 +757,45 @@ private fun AccountStatusBar(
         }
     }
 }
+
+/** 登录还剩几天（含）时，账号条改成提醒 */
+private const val EXPIRING_SOON_DAYS = 2
+
+private const val DAY_MS = 24 * 60 * 60 * 1000L
+
+/**
+ * 账号条第二行：没登录 → 去登录；登录了 → 什么时候到期（快到期时改成提醒）。
+ * 纯函数，单测直接钉文案。
+ */
+internal fun accountSubtitle(loggedIn: Boolean, expiresAt: Long?, daysLeft: Int?): String = when {
+    !loggedIn -> "点这里登录统一身份认证"
+    expiresAt == null -> "点这里管理账号与本地数据"
+    daysLeft != null && daysLeft in 0..EXPIRING_SOON_DAYS ->
+        if (daysLeft <= 0) "登录今天过期 · 点这里重新登录" else "登录将在 $daysLeft 天后过期 · 点这里重新登录"
+    else -> "登录有效至 ${java.text.SimpleDateFormat(EXPIRY_PATTERN, java.util.Locale.getDefault()).format(java.util.Date(expiresAt))} · 点这里管理账号"
+}
+
+internal const val EXPIRY_PATTERN = "M月d日 HH:mm"
+
+/** 「设置」页各个条目点了去哪儿（导航层 AppNav 提供） */
+data class SettingsActions(
+    val onOpenLogin: () -> Unit,
+    /** 顶部账号条：登录后进账号页（学号、登录态、退出登录、研究生教务） */
+    val onOpenAccount: () -> Unit,
+    /** 设置 → 应用 → 反馈与诊断：导出日志、登录状态详情、清除本地数据 */
+    val onOpenFeedback: () -> Unit,
+    /** 设置 → 账号与登录 → 网关认证：学校统一身份验证网关的状态与手动兜底 */
+    val onOpenGateway: () -> Unit = {},
+    /** 设置 → 通知与提醒 → 课程与考试提醒 */
+    val onOpenClassReminder: () -> Unit = {},
+    /** 设置 → 通知与提醒 → 闹铃：按最早一节课叫起床（上午 / 下午 / 晚上 + 考试日） */
+    val onOpenAutomation: () -> Unit = {},
+    val onOpenAbout: () -> Unit = {},
+    val onOpenAppearance: () -> Unit = {},
+    val onOpenWidgetSettings: () -> Unit = {},
+    /**
+     * 设置 → 应用 → 开发者工具（仅开发者模式开启后可见）。
+     * 开启方式：**这一页页脚的版本号连点 7 次**（也保留关于页的同款入口）。
+     */
+    val onOpenDeveloperTools: () -> Unit = {},
+)

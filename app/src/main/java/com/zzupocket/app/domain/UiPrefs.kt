@@ -52,7 +52,7 @@ enum class DarkContrast { STANDARD, MEDIUM, HIGH }
  *
  * 记录与资讯雷达都是完整功能，但不必都占底栏：默认保留记录（和 0.36.x 一致），
  * 想看资讯的可以换成资讯雷达，或者都不要（底栏收成三格）。两者不被选中时仍然能
- * 从「更多」进入，所以 [NONE] 不会把任何功能藏死。
+ * 从首页功能宫格进入，所以 [NONE] 不会把任何功能藏死。
  */
 enum class DockThirdSlot {
     FOCUS,

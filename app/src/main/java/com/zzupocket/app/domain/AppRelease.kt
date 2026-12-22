@@ -8,7 +8,7 @@ package com.zzupocket.app.domain
  *  · [pageUrl] —— release 页（浏览器兜底入口）；
  *  · [downloadUrl] —— assets 里第一个 .apk 的直链（走 GitHub 的 CDN，校园网直连不保证）。
  *
- * 它是 ui 直接渲染的展示模型（"更多"页的更新弹窗），所以放领域层，
+ * 它是 ui 直接渲染的展示模型（"设置"页的更新弹窗），所以放领域层，
  * 不让界面为了一个类型注解去 import data.update。
  */
 data class AppRelease(

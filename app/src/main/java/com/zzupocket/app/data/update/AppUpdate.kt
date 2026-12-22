@@ -91,7 +91,7 @@ object AppReleaseClient {
 }
 
 /**
- * 检测更新的进程内状态中心：更多页入口、弹窗、dock 角标共享同一份。
+ * 检测更新的进程内状态中心：设置页入口、弹窗、dock 角标共享同一份。
  *
  *  · 开屏静默查一次（[checkSilently]，失败无声，红点不误报也不打扰）；
  *  · 手动查（[checkExplicit]）给弹窗完整的 Checking→结论 状态；

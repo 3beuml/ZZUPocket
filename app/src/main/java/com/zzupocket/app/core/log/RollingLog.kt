@@ -18,7 +18,8 @@ import java.util.Locale
  * ## 边界（重要）
  *
  * - **只写本机**，不联网、不上传；由用户主动在设置里导出。
- * - **写盘前强制脱敏**：令牌、cookie、Authorization、学号、手机号、房间号一律抹掉。
+ * - **写盘前强制脱敏**：令牌、cookie、Authorization、学号、手机号一律抹掉；
+ *   完整房间 ID 只抹房号（楼栋和层级留着排查用）。
  *   脱敏做在这一层而不是调用方，是为了将来加日志时不会漏。
  * - 单个文件上限 [MAX_BYTES]，超过就轮转，最多保留 [MAX_FILES] 个，总占用可控。
  * - 超过 [RETENTION_DAYS] 天自动清空。
@@ -190,6 +191,9 @@ object RollingLog {
         out = out.replace(Regex("\\b20\\d{10}\\b"), "***学号***")
         // 11 位手机号
         out = out.replace(Regex("\\b1[3-9]\\d{9}\\b"), "***手机号***")
+        // 完整房间 ID（area-building--level-room，如 99-16--31-101）：最后一段能定位到具体宿舍，抹掉；
+        // 楼栋和层级留着 —— 排查"哪个片区的接口不对"靠它们。老版本的短房间号（纯数字）不受影响
+        out = out.replace(Regex("(\\d+-\\d+--\\d+-)\\d+"), "$1***")
         return out
     }
 }

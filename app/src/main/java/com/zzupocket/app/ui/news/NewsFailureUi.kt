@@ -1,5 +1,7 @@
 package com.zzupocket.app.ui.news
 
+import com.zzupocket.app.core.NavPaths
+
 import com.zzupocket.app.core.AppError
 import com.zzupocket.app.core.FailureAction
 import com.zzupocket.app.core.FailureKind
@@ -94,7 +96,7 @@ private fun allFailedPresentation(
             title = "资讯加载失败",
             reason = "这次没能从学校资讯栏目读到内容，可能是网络波动或学校页面临时异常；通常不是你的账号问题。",
             why = "资讯来自学校官网公开栏目页；请求或解析出现意外时，就会一条也读不到。",
-            whatToDo = "先点重试；如果反复出现，可稍后再试，或到「更多 → 诊断」导出日志反馈。",
+            whatToDo = "先点重试；如果反复出现，可稍后再试，或到「${NavPaths.FEEDBACK}」导出日志反馈。",
             note = note,
             detail = base.detail ?: detail,
         )
@@ -129,7 +131,7 @@ private fun noContentPresentation(
         action = FailureAction.RETRY,
         actionLabel = "重试",
         why = "App 从学校官网的资讯栏目页提取标题和链接；如果栏目暂时为空、页面改版或返回了异常内容，就会一条都读不到。",
-        whatToDo = "先点重试；如果反复出现，可稍后再试，或到「更多 → 诊断」导出日志反馈。",
+        whatToDo = "先点重试；如果反复出现，可稍后再试，或到「${NavPaths.FEEDBACK}」导出日志反馈。",
         dataAsOf = dataAsOf,
         detail = detail,
         note = parts.joinToString("；").takeIf { it.isNotEmpty() },

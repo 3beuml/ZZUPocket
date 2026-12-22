@@ -34,7 +34,7 @@ import com.zzupocket.app.ui.widget.Widgets
 import kotlinx.coroutines.launch
 
 /**
- * 「更多 → 小组件设置」：桌面各小组件显示内容的集中调整页。
+ * 「设置 → 显示与界面 → 小组件设置」：桌面各小组件显示内容的集中调整页。
  *
  * 每个开关写入后立即 `Widgets.refreshAll` 重画所有组件——设置页就摆在用户眼前，
  * "改了没变化"比多一次重画更伤。所有项都是显示层偏好：原始课表数据不动，

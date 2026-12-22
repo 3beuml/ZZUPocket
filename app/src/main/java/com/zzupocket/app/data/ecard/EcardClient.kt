@@ -265,11 +265,42 @@ class EcardClient(
             if (!it.isSuccessful) throw AppError.Server(it.code, "电量查询失败（HTTP ${it.code}）")
             it.body?.string().orEmpty()
         }
-        val env = try {
-            json.decodeFromString<AccountEnvelope>(text)
-        } catch (e: Exception) {
-            throw AppError.Parse("电量响应无法解析（顶层字段：${topLevelKeys(text)}）", e)
-        }
+        parseRemainingKwh(text)
+    }
+
+    /**
+     * 从电量查询的响应里取剩余电量（度）。纯函数，单测直接喂响应文本。
+     *
+     * 按这个顺序判断：
+     *  1. `success` 明确为 false = 学校拒绝这次查询（没绑定房间、房间号不存在…），原因在 `message` 里。
+     *     原样抛 [AppError.Business]。以前不检查它，一路走到第 3 步，用户看到的是
+     *     「学校接口返回了看不懂的数据」—— 把学校的业务拒绝说成了接口改版。
+     *  2. `templateList` 里 `code == "quantity"` 的那一项。欠费时学校返回负数，照常返回。
+     *  3. 其余都是结构不符（[AppError.Parse]），报错里写清缺的是哪一层。
+     */
+    internal fun parseRemainingKwh(text: String): Double {
+        val env = decodeAccountEnvelope(text)
+        if (env.success == false) throw rejectedBySchool(env.message)
+        val raw = quantityRaw(env, text)
+        return raw.toDoubleOrNull() ?: throw AppError.Parse("quantity 不是数字：$raw")
+    }
+
+    private fun decodeAccountEnvelope(text: String): AccountEnvelope = try {
+        json.decodeFromString<AccountEnvelope>(text)
+    } catch (e: Exception) {
+        throw AppError.Parse("电量响应无法解析（顶层字段：${topLevelKeys(text)}）", e)
+    }
+
+    /** 学校拒绝时的错误：原因原样带上，没给原因就直说 */
+    private fun rejectedBySchool(message: String?): AppError.Business {
+        val reason = message?.trim().orEmpty()
+        return AppError.Business(
+            if (reason.isEmpty()) "学校没有返回电量，也没有说明原因。" else "学校没有返回电量：$reason",
+        )
+    }
+
+    /** `templateList` 里 `code == "quantity"` 那一项的原始值（还没转成数字） */
+    private fun quantityRaw(env: AccountEnvelope, text: String): String {
         val templates = env.resultData?.templateList.orEmpty()
         val template = templates.firstOrNull { it.code == "quantity" }
             ?: throw AppError.Parse(
@@ -278,8 +309,11 @@ class EcardClient(
                     "templateList 条数：${templates.size}；" +
                     "响应片段：${text.take(320)}",
             )
-        template.value?.content?.toDoubleOrNull()
-            ?: throw AppError.Parse("quantity 不是数字：${template.value?.content}")
+        return template.value?.content ?: throw AppError.Parse(
+            "电量响应里 quantity 没有值。" +
+                "templateList 各项 code：${templates.mapNotNull { it.code }.joinToString(",")}；" +
+                "响应片段：${text.take(320)}",
+        )
     }
 
     /**

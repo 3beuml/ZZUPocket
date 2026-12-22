@@ -51,7 +51,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
 /**
- * 网关认证管理页（更多 → 网关认证）。
+ * 网关认证管理页（设置 → 账号与登录 → 网关认证）。
  *
  * 背景：学校调整了教务系统的访问方式，新增统一身份验证；会话过期会拦下所有教务
  * 请求（详见 [NoxGatewayClient]）。app 已能在有凭据时自动认证，这里提供：

@@ -43,7 +43,7 @@ import com.zzupocket.app.data.ai.AiProviderConfig
 import com.zzupocket.app.ui.components.GlassCard
 
 /**
- * 更多 → 账号 → AI 提供商。
+ * 资讯雷达页右上角的设置图标 → AI 提供商。
  *
  * 这里只配置 OpenAI 兼容的摘要服务；不会自动调用，也不经过项目后端。
  */

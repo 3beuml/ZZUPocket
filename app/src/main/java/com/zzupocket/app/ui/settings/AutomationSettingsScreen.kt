@@ -61,7 +61,7 @@ import com.zzupocket.app.core.runCatchingCancellable
 import kotlinx.coroutines.launch
 
 /**
- * 「更多 → 通知与提醒 → 闹铃」。
+ * 「设置 → 通知与提醒 → 闹铃」。
  *
  * 两块：起床闹钟（上午 / 下午 / 晚上三组，五档独立开关与时刻）与考试日。
  * 全部默认关闭；改动后立刻重排闹钟。时刻选择用系统自带的 TimePickerDialog。

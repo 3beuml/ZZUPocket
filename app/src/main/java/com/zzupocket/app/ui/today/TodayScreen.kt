@@ -20,13 +20,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.ChargingStation
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.MeetingRoom
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -67,7 +64,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.domain.EnergyStats
+import com.zzupocket.app.domain.energyAlertLevel
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -87,14 +84,7 @@ private val TIME_FMT = SimpleDateFormat("HH:mm", Locale.getDefault())
 @Composable
 fun TodayScreen(
     onOpenLogin: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    onOpenSchedule: () -> Unit,
-    onOpenElectricity: () -> Unit,
-    onOpenCard: () -> Unit,
-    onOpenLibrary: () -> Unit = {},
-    onOpenRooms: () -> Unit = {},
-    /** 充电桩：用系统浏览器打开第三方站点（见 TODAY_MODULE_CHARGE 的注释） */
-    onOpenCharge: () -> Unit = {},
+    actions: TodayActions,
     vm: TodayViewModel = viewModel(),
     timelineVm: TodayTimelineViewModel = viewModel(),
     cardVm: TodayCardViewModel = viewModel(),
@@ -128,8 +118,9 @@ fun TodayScreen(
                     IconButton(onClick = { showModuleEditor = true }) {
                         Icon(Icons.Filled.Tune, contentDescription = "自定义首页模块")
                     }
-                    IconButton(onClick = onOpenDiagnostics) {
-                        Icon(Icons.Filled.MoreHoriz, contentDescription = "登录状态")
+                    // 这一格进的是「账号」页（不是「更多」菜单）：图标用账号头像，读屏描述跟着页面名走
+                    IconButton(onClick = actions.onOpenDiagnostics) {
+                        Icon(Icons.Filled.AccountCircle, contentDescription = "账号")
                     }
                 },
             )
@@ -159,42 +150,31 @@ fun TodayScreen(
                 when (moduleId) {
                     TodayModules.TODAY_MODULE_TIMELINE ->
                         // ① 今天的时间轴：上课 / 已完成的专注（课间空档不画，见 TodayTimelineCard 的注释）
-                        TodayTimelineCard(state = timeline, onOpenSchedule = onOpenSchedule)
+                        TodayTimelineCard(state = timeline, onOpenSchedule = actions.onOpenSchedule)
 
                     TodayModules.TODAY_MODULE_SCHEDULE ->
                         // ② 今天的日程：自己在课表里加的（没有就不显示这张卡）
                         TodayCustomScheduleCard(
                             entries = timeline.customEntries,
-                            onOpenSchedule = onOpenSchedule,
+                            onOpenSchedule = actions.onOpenSchedule,
                         )
 
-                    TodayModules.TODAY_MODULE_LIBRARY ->
-                        // ②.5 快速入口（和非学习页同款的一行式）：
-                        LibraryEntryCard(
-                            icon = Icons.Filled.LocalLibrary,
-                            title = "图书馆 · 座位预约",
-                            subtitle = "学校原版网页",
-                            onOpen = onOpenLibrary,
-                        )
-
-                    TodayModules.TODAY_MODULE_ROOMS ->
-                        LibraryEntryCard(
-                            icon = Icons.Filled.MeetingRoom,
-                            title = "空教室查询",
-                            subtitle = "按楼看每间教室哪节有课",
-                            onOpen = onOpenRooms,
-                        )
-
-                    TodayModules.TODAY_MODULE_CHARGE ->
-                        // 充电桩：**外链**，用系统浏览器打开。不在 App 内 WebView 打开是刻意的：
-                        // 那是第三方站点（zzucharge.cn），站点本身可能随时改版/失效，
-                        // 用浏览器打开能让用户看到完整站点、也能自己判断安全性；
-                        // App 侧只提供入口，不承担渲染与数据准确性。
-                        LibraryEntryCard(
-                            icon = Icons.Filled.ChargingStation,
-                            title = "充电桩空位",
-                            subtitle = "第三方站点 · 浏览器打开",
-                            onOpen = onOpenCharge,
+                    TodayModules.TODAY_MODULE_GRID ->
+                        // ①.5 功能宫格：全 App 功能入口的总入口，固定显示。
+                        // 原来这里是三行单独的快速入口（图书馆 / 空教室 / 充电桩），现在并成一张两行四列的宫格。
+                        // 充电桩是**外链**，用系统浏览器打开第三方站点：不在 App 内 WebView 打开是刻意的 ——
+                        // 那是第三方站点，可能随时改版/失效，App 侧只提供入口，不承担渲染与数据准确性。
+                        FeatureGrid(
+                            actions = FeatureGridActions(
+                                onOpenRooms = actions.onOpenRooms,
+                                onOpenLibrary = actions.onOpenLibrary,
+                                onOpenExams = actions.onOpenExams,
+                                onOpenFocus = actions.onOpenFocus,
+                                onOpenNews = actions.onOpenNews,
+                                onOpenCharge = actions.onOpenCharge,
+                                onOpenElectricity = actions.onOpenElectricity,
+                                onOpenCard = actions.onOpenCard,
+                            ),
                         )
 
                     TodayModules.TODAY_MODULE_ELECTRICITY ->
@@ -203,12 +183,12 @@ fun TodayScreen(
                             state = state,
                             onRefresh = vm::refresh,
                             onOpenLogin = onOpenLogin,
-                            onOpen = onOpenElectricity,
+                            onOpen = actions.onOpenElectricity,
                         )
 
                     TodayModules.TODAY_MODULE_CARD ->
                         // ④ 校园卡：余额 + 今日消费
-                        TodayCardBalanceCard(state = card, onOpen = onOpenCard)
+                        TodayCardBalanceCard(state = card, onOpen = actions.onOpenCard)
                 }
             }
 
@@ -230,9 +210,28 @@ fun TodayScreen(
     }
 }
 
+/** 首页各个入口的去向（导航层 AppNav 提供） */
+data class TodayActions(
+    /** 顶栏右上角的账号入口（进「账号」页：登录态、重新登录、退出登录、研究生教务） */
+    val onOpenDiagnostics: () -> Unit = {},
+    val onOpenSchedule: () -> Unit = {},
+    val onOpenElectricity: () -> Unit = {},
+    val onOpenCard: () -> Unit = {},
+    val onOpenLibrary: () -> Unit = {},
+    val onOpenRooms: () -> Unit = {},
+    /** 充电桩：用系统浏览器打开第三方站点（宫格里的入口，见 FeatureGrid） */
+    val onOpenCharge: () -> Unit = {},
+    /** 功能宫格里的另外三个入口：考试安排、学习记录、资讯雷达（设置页只放账号与设置） */
+    val onOpenExams: () -> Unit = {},
+    val onOpenFocus: () -> Unit = {},
+    val onOpenNews: () -> Unit = {},
+)
+
 /**
  * 首页模块自定义编辑器（issue #19）：每行一个模块——可见开关 + 上/下移按钮。
- * 时间轴固定可见（首页的核心），只能调序。
+ *
+ * 固定模块（今天的时间轴、功能宫格）恒显示在页面最前，不出现在这个列表里；
+ * 列表里的是可隐藏、可调序的模块。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -242,7 +241,11 @@ private fun TodayModuleEditorSheet(
     onSave: (order: List<String>, hidden: Set<String>) -> Unit,
 ) {
     // 本地编辑态：确认时才落盘
-    val items = remember(layout) { mutableStateListOf<Pair<String, Boolean>>().apply { addAll(layout) } }
+    val items = remember(layout) {
+        mutableStateListOf<Pair<String, Boolean>>().apply {
+            addAll(layout.filter { it.first !in TodayModules.PINNED })
+        }
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -254,7 +257,7 @@ private fun TodayModuleEditorSheet(
         ) {
             Text("自定义首页模块", style = MaterialTheme.typography.titleLarge)
             Text(
-                "「今天的时间轴」是首页核心，始终显示；其余模块可隐藏、可调序。",
+                "「今天的时间轴」和「功能宫格」始终显示在页面最前；下面的模块可隐藏、可调序。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
@@ -264,17 +267,12 @@ private fun TodayModuleEditorSheet(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 可见开关（时间轴没有）
-                    if (id in TodayModules.HIDEABLE) {
-                        Checkbox(
-                            checked = visible,
-                            onCheckedChange = { v ->
-                                items[index] = id to v
-                            },
-                        )
-                    } else {
-                        Spacer(Modifier.width(48.dp))
-                    }
+                    Checkbox(
+                        checked = visible,
+                        onCheckedChange = { v ->
+                            items[index] = id to v
+                        },
+                    )
                     Text(
                         TodayModules.LABELS[id].orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
@@ -285,25 +283,32 @@ private fun TodayModuleEditorSheet(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    // 上移/下移（时间轴恒在第一，不给它按钮）
-                    if (index > 1) {
+                    if (index > 0) {
                         IconButton(onClick = {
-                            if (index > 1) items.move(index, index - 1)
+                            if (index > 0) items.move(index, index - 1)
                         }) {
                             Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "上移")
                         }
                     } else {
                         Spacer(Modifier.width(48.dp))
                     }
-                    if (index > 0 && index < items.size - 1) {
+                    if (index < items.size - 1) {
                         IconButton(onClick = { items.move(index, index + 1) }) {
                             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "下移")
                         }
+                    } else {
+                        Spacer(Modifier.width(48.dp))
                     }
                 }
             }
             Button(
-                onClick = { onSave(items.map { it.first }, items.filter { !it.second }.map { it.first }.toSet()) },
+                // 存盘时把固定模块写回顺序表的开头：顺序表自洽，不依赖解析时再钉一遍
+                onClick = {
+                    onSave(
+                        TodayModules.PINNED + items.map { it.first },
+                        items.filter { !it.second }.map { it.first }.toSet(),
+                    )
+                },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) { Text("保存") }
         }
@@ -485,15 +490,10 @@ private fun MeterRow(icon: ImageVector, label: String, meter: MeterUi) {
                 style = MaterialTheme.typography.headlineSmall,
             )
             Spacer(Modifier.width(8.dp))
-            if (meter.kwh < 0) {
+            // 「已欠费」「电量偏低」与电费页、桌面小组件是同一个词（energyAlertLevel）
+            energyAlertLevel(meter.kwh).takeIf { it.alerts() }?.let { alert ->
                 Text(
-                    "已欠费",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            } else if (meter.kwh < EnergyStats.LOW_KWH) {
-                Text(
-                    "电量偏低",
+                    alert.label,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -504,45 +504,6 @@ private fun MeterRow(icon: ImageVector, label: String, meter: MeterUi) {
 
 private fun formatKwh(v: Double): String =
     if (v == v.toLong().toDouble()) v.toLong().toString() else String.format(Locale.US, "%.2f", v)
-
-/**
- * 快速入口卡（今天页）：一行紧凑卡，「更多」页 Entry 的首页变体。不做多余装饰。
- */
-@Composable
-private fun LibraryEntryCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onOpen: () -> Unit,
-) {
-    GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
-            )
-        }
-    }
-}
 
 /**
  * 7 天用电迷你柱：照明（主色）在上、空调（第三色）在下，双色堆叠、无轴无标签。
