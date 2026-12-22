@@ -3,7 +3,9 @@ package com.zzupocket.app.ui.focus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -29,11 +31,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.dp
 import com.zzupocket.app.domain.FocusRecord
+import com.zzupocket.app.domain.FocusAggregates
 import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.ui.components.GlassCard
+import com.zzupocket.app.ui.components.SubjectDot
+import com.zzupocket.app.ui.theme.AppTokens
+import androidx.compose.ui.graphics.Color
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -60,6 +71,7 @@ internal fun TodayCard(ui: FocusUiState, onManual: () -> Unit) {
                 StatCell("净学习", FocusStats.humanDuration(todayNet), Modifier.weight(1f))
                 StatCell("本周", FocusStats.humanDuration(ui.summary.week.seconds), Modifier.weight(1f))
             }
+            TodaySubjectBreakdown(ui)
             Text(
                 text = "本月净学习 ${FocusStats.humanDuration(ui.summary.month.seconds)}",
                 style = MaterialTheme.typography.bodySmall,
@@ -70,6 +82,62 @@ internal fun TodayCard(ui: FocusUiState, onManual: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * 今日各科迷你分布：总净学习下的各科占比条（与统计页同一聚合口径）。
+ * 只列有记录的科目，最多 5 行；没有记录时不渲染。
+ */
+@Composable
+private fun TodaySubjectBreakdown(ui: FocusUiState) {
+    val zone = remember { FocusStats.zone() }
+    val today = remember { FocusStats.dayKey(System.currentTimeMillis(), zone) }
+    val rows = remember(ui.todayRecords, ui.tags, today) {
+        val from = FocusStats.dayStart(today, zone)
+        val to = FocusStats.dayEnd(today, zone)
+        FocusAggregates.dailyByTag(ui.todayRecords, from, to, zone).firstOrNull()?.cells.orEmpty()
+    }
+    if (rows.isEmpty()) return
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val tagColor = ui.tags.associate { it.id to it.colorArgb }
+    val tagIdByName = ui.tags.associate { it.name to it.id }
+    val total = rows.sumOf { it.totals.seconds }.coerceAtLeast(1)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        rows.take(5).forEachIndexed { index, cell ->
+            val id = cell.tagId ?: tagIdByName[cell.tagName]
+            val explicit = id?.let { tagColor[it] } ?: 0
+            val color = if (explicit != 0) Color(explicit) else AppTokens.fallbackSubjectColor(id, index, dark)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SubjectDot(color, size = 8)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = cell.tagName.ifBlank { FocusStats.UNTAGGED },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = FocusStats.humanDuration(cell.totals.seconds),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth((cell.totals.seconds.toFloat() / total).coerceIn(0.02f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(color),
+                )
+            }
         }
     }
 }

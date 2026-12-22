@@ -1,12 +1,18 @@
 package com.zzupocket.app.ui.focus
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,9 +31,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.zzupocket.app.domain.FocusTag
 import com.zzupocket.app.domain.Phase
+import com.zzupocket.app.ui.components.SubjectDot
+import com.zzupocket.app.ui.theme.AppTokens
+import com.zzupocket.app.ui.theme.rememberEffectiveDark
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -39,6 +52,8 @@ internal fun TagSection(
     onManage: () -> Unit,
 ) {
     val tags = ui.tags.map { it.name }
+    val tagByName = ui.tags.associateBy { it.name }
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     // 课名候选默认收起：一次性铺 30 个芯片只会让人找不到重点
     var showCourseNames by remember { mutableStateOf(false) }
     // 休息中不提供换科目（4.7）：引擎的 changeSubject 会直接忽略，chip 也就跟着置灰，
@@ -84,11 +99,17 @@ internal fun TagSection(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             tags.forEach { name ->
+                val tag = tagByName[name]
+                val color = when {
+                    tag != null && tag.colorArgb != 0 -> Color(tag.colorArgb)
+                    else -> AppTokens.fallbackSubjectColor(tag?.id, tags.indexOf(name), dark)
+                }
                 FilterChip(
                     selected = currentName == name,
                     onClick = { onPick(name) },
                     enabled = chipsEnabled,
                     label = { Text(name) },
+                    leadingIcon = { SubjectDot(color, size = 8) },
                 )
             }
             // 选中的是课名（不在标签表里）时也画出来，否则看不出自己选了什么
@@ -160,62 +181,24 @@ internal fun TagManageDialog(
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
     onDismiss: () -> Unit,
+    onSetColor: (Long, Int) -> Unit = { _, _ -> },
 ) {
-    var editingId by remember { mutableStateOf<Long?>(null) }
-    var editingText by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var pendingDelete by remember { mutableStateOf<FocusTag?>(null) }
+    var colorTarget by remember { mutableStateOf<FocusTag?>(null) }
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("管理标签") },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (tags.isEmpty()) {
-                    Text("还没有标签，先新建一个。", style = MaterialTheme.typography.bodyMedium)
-                }
-                tags.forEach { tag ->
-                    if (editingId == tag.id) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = editingText,
-                                onValueChange = { editingText = it.take(16) },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = {
-                                    onRename(tag.id, editingText)
-                                    editingId = null
-                                },
-                                enabled = editingText.trim().isNotEmpty(),
-                            ) { Text("保存") }
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = tag.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = {
-                                editingId = tag.id
-                                editingText = tag.name
-                            }) { Text("改名") }
-                            TextButton(onClick = { pendingDelete = tag }) {
-                                Text("删除", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
+    TagManageDialogBody(
+        tags = tags,
+        dark = dark,
+        editing = editing,
+        onEditingChange = { editing = it },
+        actions = TagManageCallbacks(
+            onRename = onRename,
+            onPickColor = { colorTarget = it },
+            onAskDelete = { pendingDelete = it },
+            onDismiss = onDismiss,
+        ),
     )
 
     pendingDelete?.let { tag ->
@@ -240,6 +223,168 @@ internal fun TagManageDialog(
             },
         )
     }
+
+    colorTarget?.let { tag ->
+        TagColorDialog(
+            tag = tag,
+            dark = dark,
+            onSetColor = onSetColor,
+            onDismiss = { colorTarget = null },
+        )
+    }
+}
+
+/** 标签管理的回调集合（打包后避免超长参数列表）。 */
+private data class TagManageCallbacks(
+    val onRename: (Long, String) -> Unit,
+    val onPickColor: (FocusTag) -> Unit,
+    val onAskDelete: (FocusTag) -> Unit,
+    val onDismiss: () -> Unit,
+)
+
+@Composable
+private fun TagManageDialogBody(
+    tags: List<FocusTag>,
+    dark: Boolean,
+    editing: Pair<Long, String>?,
+    onEditingChange: (Pair<Long, String>?) -> Unit,
+    actions: TagManageCallbacks,
+) {
+    AlertDialog(
+        onDismissRequest = actions.onDismiss,
+        title = { Text("管理标签") },
+        text = {
+            TagManageList(
+                tags = tags,
+                dark = dark,
+                editing = editing,
+                onEditingChange = onEditingChange,
+                actions = actions,
+            )
+        },
+        confirmButton = { TextButton(onClick = actions.onDismiss) { Text("完成") } },
+    )
+}
+
+/** 标签管理列表：改名 / 删除 / 点色块改颜色。从 [TagManageDialog] 拆出以控制方法长度。 */
+@Composable
+private fun TagManageList(
+    tags: List<FocusTag>,
+    dark: Boolean,
+    editing: Pair<Long, String>?,
+    onEditingChange: (Pair<Long, String>?) -> Unit,
+    actions: TagManageCallbacks,
+) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (tags.isEmpty()) {
+            Text("还没有标签，先新建一个。", style = MaterialTheme.typography.bodyMedium)
+        }
+        tags.forEach { tag ->
+            if (editing?.first == tag.id) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedTextField(
+                        value = editing.second,
+                        onValueChange = { onEditingChange(tag.id to it.take(16)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            if (editing.second.trim().isNotEmpty()) actions.onRename(tag.id, editing.second)
+                            onEditingChange(null)
+                        },
+                        enabled = editing.second.trim().isNotEmpty(),
+                    ) { Text("保存") }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val color = if (tag.colorArgb != 0) {
+                        Color(tag.colorArgb)
+                    } else {
+                        AppTokens.fallbackSubjectColor(tag.id, tags.indexOf(tag), dark)
+                    }
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(color)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .clickable { actions.onPickColor(tag) },
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = tag.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { onEditingChange(tag.id to tag.name) }) { Text("改名") }
+                    TextButton(onClick = { actions.onAskDelete(tag) }) {
+                        Text("删除", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 科目标签颜色选择：色块 + 跟随主题色。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagColorDialog(
+    tag: FocusTag,
+    dark: Boolean,
+    onSetColor: (Long, Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择颜色 · ${tag.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "点色块即可设置；不选则跟随主题色。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AppTokens.subjectPalette(dark).forEach { c ->
+                        val selected = tag.colorArgb != 0 && tag.colorArgb == c.toArgb()
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(c)
+                                .border(
+                                    width = if (selected) 3.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = CircleShape,
+                                )
+                                .clickable {
+                                    onSetColor(tag.id, c.toArgb())
+                                    onDismiss()
+                                },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSetColor(tag.id, 0)
+                onDismiss()
+            }) { Text("跟随主题色") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 // ── 今日统计 ──────────────────────────────────────────────────────────────

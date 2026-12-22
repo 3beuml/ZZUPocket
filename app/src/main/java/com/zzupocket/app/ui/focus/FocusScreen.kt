@@ -345,6 +345,7 @@ fun FocusScreen(
             tags = ui.tags,
             onRename = vm::renameTag,
             onDelete = vm::archiveTag,
+            onSetColor = vm::setTagColor,
             onDismiss = { showManageTags = false },
         )
     }

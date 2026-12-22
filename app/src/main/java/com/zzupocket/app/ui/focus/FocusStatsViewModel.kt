@@ -21,12 +21,8 @@ class FocusStatsViewModel(
     focusRepository: FocusRepository = AppGraph.focusRepository,
 ) : ViewModel() {
 
-    private val since = FocusStats.dayStart(
-        FocusStats.dayKey(System.currentTimeMillis()).minusDays(400),
-    )
-
     val records: StateFlow<List<FocusRecord>> = focusRepository
-        .observeRecords(since)
+        .observeAllRecords()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** 标签表当前名：B4 口径按 tagId 聚合后，用它把显示名映射成最新名字 */

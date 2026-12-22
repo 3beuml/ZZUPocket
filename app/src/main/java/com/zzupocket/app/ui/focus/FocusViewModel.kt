@@ -64,12 +64,8 @@ class FocusViewModel(
     /** 本学期的课名，排在候选列表最前面（其余学期的放在后面） */
     private val semesterCourseNames = MutableStateFlow<List<String>>(emptyList())
 
-    /** 统计要往前看多久：热力图最久 53 周，多留一点余量 */
-    private val recordsSince = FocusStats.dayStart(
-        FocusStats.dayKey(System.currentTimeMillis()).minusDays(400),
-    )
-
-    private val records = repo.observeRecords(recordsSince)
+    /** 全库记录：累计/周/月/年统计不能只算最近 400 天。 */
+    private val records = repo.observeAllRecords()
 
     val state: StateFlow<FocusUiState> = combine(
         engine.state,
@@ -182,6 +178,7 @@ class FocusViewModel(
 
     fun renameTag(id: Long, newName: String) = viewModelScope.launch { repo.renameTag(id, newName) }
     fun archiveTag(id: Long) = viewModelScope.launch { repo.archiveTag(id) }
+    fun setTagColor(id: Long, colorArgb: Int) = viewModelScope.launch { repo.setTagColor(id, colorArgb) }
 
     // ── 设置 ────────────────────────────────────────────────────────────
 

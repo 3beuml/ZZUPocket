@@ -136,6 +136,10 @@ class FocusRepository(private val db: AppDatabase) {
 
     suspend fun records(): List<FocusRecord> = sessionDao.all().map { it.toRecord() }
 
+    /** 全库记录流：学习统计与计时页汇总不再受 400 天窗口限制。 */
+    fun observeAllRecords(): Flow<List<FocusRecord>> =
+        sessionDao.observeAll().map { list -> list.map { it.toRecord() } }
+
     suspend fun recordsSince(sinceMs: Long): List<FocusRecord> =
         sessionDao.since(sinceMs).map { it.toRecord() }
 

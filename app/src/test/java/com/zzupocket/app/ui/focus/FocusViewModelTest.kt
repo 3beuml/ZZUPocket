@@ -78,7 +78,7 @@ class FocusViewModelTest : com.zzupocket.app.ViewModelTestBase() {
         coEvery { repo.ensureDefaultTags() } returns emptyList()
         coEvery { repo.tags() } returns emptyList()
         every { repo.observeTags() } returns flowOf(emptyList())
-        every { repo.observeRecords(any()) } returns flowOf(emptyList())
+        every { repo.observeAllRecords() } returns flowOf(emptyList())
 
         val scheduleRepo = mockk<ScheduleRepository>(relaxed = true)
         coEvery { scheduleRepo.currentSemester() } returns null

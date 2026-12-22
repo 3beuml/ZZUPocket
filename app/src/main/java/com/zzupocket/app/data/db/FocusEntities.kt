@@ -138,6 +138,10 @@ interface FocusSessionDao {
     @Query("SELECT * FROM focus_sessions ORDER BY startedAt DESC")
     suspend fun all(): List<FocusSessionEntity>
 
+    /** 全库观察（学习统计/计时页汇总用）：不做 400 天截断，历史记录都参与统计。 */
+    @Query("SELECT * FROM focus_sessions ORDER BY startedAt DESC")
+    fun observeAll(): Flow<List<FocusSessionEntity>>
+
     /**
      * 某窗口内的学习段数（不分 completed、含补录）。只用来给新记录编 `sequenceInDay`
      * （"当天第几段"）。A2 之前这里带 `completed = 1`，正计时下新记录的序号恒为 1。
