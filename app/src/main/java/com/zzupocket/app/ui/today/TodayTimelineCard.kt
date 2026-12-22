@@ -137,7 +137,7 @@ class TodayTimelineViewModel(
             .getOrDefault(emptyList())
             .filter { it.phase == Phase.FOCUS }
 
-        // 每门课今天已经专注了多少（番茄钟计时时会把课程写进 contextRef）
+        // 每门课今天已经专注了多少（从课表开始记录时会把课程写进 contextRef）
         val focusByRef = records.filter { it.contextRef.isNotBlank() }
             .groupBy { it.contextRef }
             .mapValues { (_, list) -> list.sumOf { it.actualSeconds } }
@@ -150,10 +150,9 @@ class TodayTimelineViewModel(
             .filter { it.source == SOURCE_PLAN }
             .mapNotNull { session -> courseEntry(session, periods, null, focusByRef) }
             .sortedBy { it.startMin }
-        val focusEntries = records
-            .map { record -> focusEntry(record) }
-            .filter { it.endMin > it.startMin }
-            .sortedBy { it.startMin }
+        // 学习时长只在顶部摘要与课程行的「已记录 X」里展示；不再把每段学习作为独立条目铺进课程时间轴。
+        // 正计时下 completed 恒为 false，过去逐段画出来还会被误标成「中断」，也不再画。
+        val focusEntries = emptyList<TimelineEntry>()
 
         // 明天第一节：今天没课或今天的课都上完时预告。两种情况都用同款行样式，
         // 不再用"明天 08:00《…》"一行字 —— 那种一行字和上面课的格式对不上，不直观
@@ -223,28 +222,13 @@ class TodayTimelineViewModel(
         )
     }
 
-    private fun focusEntry(record: com.zzupocket.app.domain.FocusRecord): TimelineEntry {
-        val start = TodayTimeline.minuteOfEpoch(record.startedAt)
-        val rawEnd = TodayTimeline.minuteOfEpoch(maxOf(record.endedAt, record.startedAt))
-        // 跨零点（凌晨那一段）时把终点夹到当天末尾，避免出现负数长度
-        val end = if (rawEnd <= start) minOf(1440, start + (record.actualSeconds / 60).coerceAtLeast(1)) else rawEnd
-        return TimelineEntry(
-            kind = TimelineKind.FOCUS,
-            startMin = start,
-            endMin = end,
-            title = record.tagName.ifBlank { "学习" },
-            subtitle = FocusStats.humanDuration(record.actualSeconds) +
-                if (record.completed) "" else " · 中断",
-        )
-    }
-
     private companion object {
         val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("M 月 d 日 EEEE", Locale.CHINA)
     }
 }
 
 /**
- * 「今天」页的时间轴卡片：把**上课 / 已完成的专注**画在同一根轴上。点一下跳到课表。
+ * 「今天」页的时间轴卡片：把**上课**画在轴上，学习时长只保留顶部摘要与课程行的「已记录」。
  *
  * 刻意不画"课间空档"那一行（见 `load()` 里的说明）：今天页只该回答
  * "我今天有什么课、已经专注了什么"，不替用户安排空档怎么用。
@@ -324,7 +308,7 @@ fun TodayTimelineCard(
                         "今天的 ${state.finishedCourseCount} 节课已上完"
                     state.finishedCourseCount > 0 ->
                         "今天的课都上完了"
-                    else -> "今天没有课，也没有学习记录"
+                    else -> "今天没有课"
                 }
                 Text(
                     text = emptyText,

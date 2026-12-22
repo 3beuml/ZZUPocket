@@ -95,6 +95,7 @@ import com.zzupocket.app.ui.library.LibraryScreen
 import com.zzupocket.app.ui.diag.DiagnosticsScreen
 import com.zzupocket.app.ui.focus.FocusScreen
 import com.zzupocket.app.ui.focus.FocusStatsScreen
+import com.zzupocket.app.ui.focus.FocusRecordsScreen
 import com.zzupocket.app.ui.login.LoginScreen
 import com.zzupocket.app.ui.schedule.BackgroundCropScreen
 import com.zzupocket.app.ui.schedule.CourseOverviewScreen
@@ -140,6 +141,7 @@ private const val ROUTE_PROBES = "developer_probes"
 private const val ROUTE_OVERVIEW = "course_overview"
 private const val ROUTE_DISPLAY = "display_settings"
 private const val ROUTE_FOCUS_STATS = "focus_stats"
+private const val ROUTE_FOCUS_RECORDS = "focus_records"
 private const val ROUTE_BG_CROP = "background_crop"
 private const val ROUTE_ROOMS = "room_occupancy"
 
@@ -459,7 +461,13 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     )
                 }
                 composable(ROUTE_FOCUS_STATS) {
-                    FocusStatsScreen(onBack = { navController.popBackStack() })
+                    FocusStatsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenRecords = { navController.navigate(ROUTE_FOCUS_RECORDS) },
+                    )
+                }
+                composable(ROUTE_FOCUS_RECORDS) {
+                    FocusRecordsScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ROUTE_ELECTRICITY) {
                     ElectricityScreen(onBack = { navController.popBackStack() })

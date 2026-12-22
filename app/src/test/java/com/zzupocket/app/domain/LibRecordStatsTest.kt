@@ -49,6 +49,7 @@ class LibRecordStatsTest {
         assertEquals("已结束", record.statusName)
         assertEquals("2026-10-29 13:49:34 ~ 2026-10-29 22:30:00", record.range)
         assertEquals("2026-10-29 14:01:35", record.signInTime)
+        assertEquals("15:47", record.signOutTime)
         assertEquals(LocalDate.of(2026, 10, 29), record.day)
     }
 
@@ -145,4 +146,67 @@ class LibRecordStatsTest {
         day = day?.let(LocalDate::parse),
         raw = buildJsonObject { put("x", "y") },
     )
+
+    private fun seat(
+        status: String = "已结束",
+        signIn: String? = "2026-10-29 14:01:35",
+        signOut: String? = "15:47",
+    ): LibRecord = LibRecord(
+        title = "t",
+        kind = "普通座位",
+        statusName = status,
+        range = null,
+        signInTime = signIn,
+        signOutTime = signOut,
+        day = LocalDate.of(2026, 10, 29),
+        raw = buildJsonObject { put("x", "y") },
+    )
+
+    @Test
+    fun `在馆时长等于签离减签到`() {
+        // 14:01:35 → 15:47 = 105 分钟 25 秒，按整分钟取 105
+        assertEquals(105, LibRecordStats.presenceMinutes(seat()))
+    }
+
+    @Test
+    fun `未签到未签离违约都不计入在馆时长`() {
+        assertNull(LibRecordStats.presenceMinutes(seat(signIn = null)))
+        assertNull(LibRecordStats.presenceMinutes(seat(signOut = null)))
+        assertNull(LibRecordStats.presenceMinutes(seat(status = "违约")))
+        assertNull(LibRecordStats.presenceMinutes(seat(signOut = "abc")))
+    }
+
+    @Test
+    fun `签离早于签到按次日跨午夜处理`() {
+        // 23:30 签到，01:00 签离 → 次日，90 分钟
+        val r = seat(signIn = "2026-10-29 23:30:00", signOut = "01:00")
+        assertEquals(90, LibRecordStats.presenceMinutes(r))
+    }
+
+    @Test
+    fun `在馆时长按签到日聚合且同天多次累加`() {
+        val records = listOf(
+            seat(signIn = "2026-10-29 14:01:35", signOut = "15:47"),
+            seat(signIn = "2026-10-29 18:00:00", signOut = "19:00"),
+            seat(signIn = "2026-10-28 09:00:00", signOut = "11:00"),
+            seat(signIn = null),
+        )
+        val byDay = LibRecordStats.presenceMinutesByDay(records)
+        assertEquals(105 + 60, byDay[LocalDate.of(2026, 10, 29)])
+        assertEquals(120, byDay[LocalDate.of(2026, 10, 28)])
+        assertEquals(2, byDay.size)
+    }
+
+    @Test
+    fun `在馆时长分档按分钟边界`() {
+        assertEquals(0, LibRecordStats.durationTier(0))
+        assertEquals(1, LibRecordStats.durationTier(1))
+        assertEquals(1, LibRecordStats.durationTier(59))
+        assertEquals(2, LibRecordStats.durationTier(60))
+        assertEquals(2, LibRecordStats.durationTier(119))
+        assertEquals(3, LibRecordStats.durationTier(120))
+        assertEquals(3, LibRecordStats.durationTier(239))
+        assertEquals(4, LibRecordStats.durationTier(240))
+        assertEquals(4, LibRecordStats.durationTier(999))
+    }
 }

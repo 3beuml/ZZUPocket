@@ -2,6 +2,9 @@ package com.zzupocket.app.domain
 
 import com.zzupocket.app.core.LibRecordParse
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 
@@ -27,6 +30,8 @@ data class LibRecord(
     val range: String?,
     /** 签到时间（座位记录；空 = 未签到） */
     val signInTime: String?,
+    /** 签离时间（座位记录；形如 "15:47"，空 = 未签离） */
+    val signOutTime: String? = null,
     /** 热力图聚合日（解析不出 = null，不进图） */
     val day: LocalDate?,
     /** 原始条目（详情展开/未来扩展用） */
@@ -43,6 +48,7 @@ data class LibRecord(
                 statusName = text(raw, "status_name").orEmpty(),
                 range = LibRecordParse.rangeText(raw),
                 signInTime = text(raw, "signInTime")?.takeIf { it.isNotBlank() },
+                signOutTime = text(raw, "signOutTime")?.takeIf { it.isNotBlank() },
                 day = LibRecordParse.firstReservationDay(raw),
                 raw = raw,
             )
@@ -58,6 +64,7 @@ data class LibRecord(
                 statusName = text(raw, "status_name").orEmpty(),
                 range = LibRecordParse.rangeText(raw),
                 signInTime = null,
+                signOutTime = null,
                 day = LibRecordParse.firstReservationDay(raw),
                 raw = raw,
             )
@@ -72,6 +79,10 @@ data class LibRecord(
  * 记录的纯统计：全是函数、不碰 Android，可以直接单测。
  */
 object LibRecordStats {
+
+    private val dateTimeFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    private val dateTimeNoSecFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 
     /**
      * 热力图分档（预约次数）：0 次 / 1 次 / 2 次 / 3 次 / 4+ 次。
@@ -89,6 +100,65 @@ object LibRecordStats {
     fun countsByDay(records: List<LibRecord>): Map<LocalDate, Int> =
         records.mapNotNull { it.day }.groupingBy { it }.eachCount()
 
+    /**
+     * 一条座位记录的「实际在馆分钟数」= 签离 − 签到。
+     *
+     * - 未签到（signInTime 为空/解析不出）→ null，不计入；
+     * - 未签离（signOutTime 为空/解析不出）→ null，不猜结束时间；
+     * - 违约/异常状态 → null；
+     * - signOutTime 只有 HH:mm：拼到签到日期上；若早于签到时刻按次日（跨午夜）处理。
+     * 只认签到与签离；空间预约没有这两个字段，返回 null。
+     */
+    fun presenceMinutes(record: LibRecord): Int? {
+        val status = record.statusName
+        if (status.contains("违约") || status.contains("异常")) return null
+        val signIn = parseDateTime(record.signInTime) ?: return null
+        val out = parseTime(record.signOutTime) ?: return null
+        var outDateTime = signIn.toLocalDate().atTime(out)
+        if (!outDateTime.isAfter(signIn)) outDateTime = outDateTime.plusDays(1)
+        val minutes = java.time.Duration.between(signIn, outDateTime).toMinutes()
+        return if (minutes > 0) minutes.toInt() else null
+    }
+
+    /**
+     * 按天聚合在馆分钟数：一条记录按其**签到日期**归属（跨午夜也归签到日）。
+     * 只统计能算出 [presenceMinutes] 的记录；同一天多次在馆累加。
+     */
+    fun presenceMinutesByDay(records: List<LibRecord>): Map<LocalDate, Int> {
+        val out = LinkedHashMap<LocalDate, Int>()
+        records.forEach { r ->
+            val minutes = presenceMinutes(r) ?: return@forEach
+            val signIn = parseDateTime(r.signInTime) ?: return@forEach
+            val day = signIn.toLocalDate()
+            out[day] = (out[day] ?: 0) + minutes
+        }
+        return out
+    }
+
+    /**
+     * 在馆时长分档（分钟）：0 / 不到 1 小时 / 1–2 小时 / 2–4 小时 / 4 小时以上。
+     * 与 [FocusHeatmap] 的 0..4 强度档位同形状。
+     */
+    fun durationTier(minutes: Int): Int = when {
+        minutes <= 0 -> 0
+        minutes < 60 -> 1
+        minutes < 120 -> 2
+        minutes < 240 -> 3
+        else -> 4
+    }
+
+    /** 在馆分钟数 → 展示文案："1 小时 20 分" / "45 分钟" / "0 分钟"。 */
+    fun formatMinutes(minutes: Int): String {
+        if (minutes <= 0) return "0 分钟"
+        val h = minutes / 60
+        val m = minutes % 60
+        return when {
+            h > 0 && m > 0 -> "$h 小时 $m 分"
+            h > 0 -> "$h 小时"
+            else -> "$m 分钟"
+        }
+    }
+
     /** 连续有预约的天数（从今天往前数；今天没约就返回 0，与番茄钟口径一致） */
     fun streak(counts: Map<LocalDate, Int>, today: LocalDate): Int {
         var day = today
@@ -98,5 +168,20 @@ object LibRecordStats {
             day = day.minusDays(1)
         }
         return n
+    }
+
+    private fun parseDateTime(text: String?): LocalDateTime? {
+        val t = text?.trim().orEmpty()
+        if (t.isEmpty()) return null
+        runCatching { return LocalDateTime.parse(t, dateTimeFmt) }
+        runCatching { return LocalDateTime.parse(t, dateTimeNoSecFmt) }
+        return null
+    }
+
+    private fun parseTime(text: String?): LocalTime? {
+        val t = text?.trim().orEmpty()
+        if (t.isEmpty()) return null
+        runCatching { return LocalTime.parse(t, timeFmt) }
+        return null
     }
 }

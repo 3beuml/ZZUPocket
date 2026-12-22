@@ -19,4 +19,7 @@ data class LibRecordsSnapshot(
 ) {
     /** 热力图数据：按天聚合的预约次数 */
     val countsByDay: Map<LocalDate, Int> by lazy { LibRecordStats.countsByDay(records) }
+
+    /** 在馆时长热力图数据：按签到日聚合的在馆分钟数（只计签到且签离的记录） */
+    val minutesByDay: Map<LocalDate, Int> by lazy { LibRecordStats.presenceMinutesByDay(records) }
 }
