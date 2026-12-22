@@ -7,10 +7,10 @@ import com.zzupocket.app.domain.FocusTag
 import com.zzupocket.app.domain.Phase
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -18,13 +18,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 
 /**
  * [FocusStatsViewModel] 的纯 JVM 单测。
@@ -104,25 +101,21 @@ class FocusStatsViewModelTest : com.zzupocket.app.ViewModelTestBase() {
     }
 
     /**
-     * 查询下界是「今天往前 400 天」——统计页支持年视图，窗口必须够宽。
-     * 这条防止将来重构把窗口改小，导致年统计静默缺数据。
-     *
-     * `stateIn` 是 lazy 的：构造 VM 时就会调用 `observeRecords(since)` 取 Flow，
-     * 所以不用订阅也能捕获到参数。
+     * 统计必须基于全库：不再用 400 天窗口截断历史（P0 修复）。
+     * 这条防止将来重构把窗口改回去，导致累计/年统计静默缺数据。
      */
     @Test
-    fun `查询窗口覆盖 400 天以上`() = runTest(dispatcher) {
-        val sinceSlot = slot<Long>()
+    fun `统计记录来自全库而不是 400 天窗口`() = runTest(dispatcher) {
         val repo = mockk<FocusRepository>(relaxed = true)
-        every { repo.observeRecords(capture(sinceSlot)) } returns flowOf(emptyList())
+        every { repo.observeAllRecords() } returns flowOf(listOf(record(1L, LocalDate.now().minusDays(500))))
         every { repo.observeTags() } returns flowOf(emptyList())
 
-        makeVm(repo)
+        val vm = makeVm(repo)
+        val job = launch { vm.records.collect {} }
         advanceUntilIdle()
 
-        assertTrue("应捕获到 since 参数", sinceSlot.isCaptured)
-        val cutoff = Instant.ofEpochMilli(sinceSlot.captured).atZone(ZoneId.systemDefault()).toLocalDate()
-        val daysBack = ChronoUnit.DAYS.between(cutoff, LocalDate.now())
-        assertTrue("统计窗口应覆盖 400 天，实际 $daysBack 天", daysBack >= 399)
+        assertEquals(1, vm.records.value.size)
+        job.cancel()
+        io.mockk.verify(exactly = 0) { repo.observeRecords(any()) }
     }
 }
