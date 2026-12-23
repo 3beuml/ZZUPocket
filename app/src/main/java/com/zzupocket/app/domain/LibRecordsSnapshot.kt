@@ -16,6 +16,11 @@ data class LibRecordsSnapshot(
     val fetchedAt: Long,
     /** true = 这份是本地缓存（当时拉取成功过），不是这次现拉的 */
     val fromCache: Boolean = false,
+    /**
+     * 这次拉取是否把学校端的历史拿全了（分页全部成功且未到上限）。
+     * false = 还有更早的记录没拉到（某个接口失败/翻页被截断），界面要如实提示。
+     */
+    val complete: Boolean = true,
 ) {
     /** 热力图数据：按天聚合的预约次数 */
     val countsByDay: Map<LocalDate, Int> by lazy { LibRecordStats.countsByDay(records) }

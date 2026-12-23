@@ -44,29 +44,39 @@ class LibClient(
         val data: JsonElement? = null,
     )
 
-    /** 一页列表 */
-    data class Page(val total: Int = 0, val items: List<JsonObject> = emptyList())
+    /**
+     * 一页列表。
+     *
+     * 响应里除了 `total` 还带 `current_page` / `last_page`（H5 的列表就是按这两个字段判断
+     * 还有没有下一页）；后端没回时保持 null，由调用方按 total 兜底。
+     */
+    data class Page(
+        val total: Int = 0,
+        val items: List<JsonObject> = emptyList(),
+        val currentPage: Int? = null,
+        val lastPage: Int? = null,
+    )
 
     // ── 记录接口 ────────────────────────────────────────────────────────
 
     /** 座位预约记录。[type] = 普通座位 [TYPE_SEAT_NORMAL] / 研习 [TYPE_SEAT_STUDY] / 考研 [TYPE_SEAT_EXAM] */
-    suspend fun seatRecords(type: String, page: Int = 0, limit: Int = 50): Page =
+    suspend fun seatRecords(type: String, page: Int = 1, limit: Int = 50): Page =
         records("/v4/member/seat", """{"type":"$type","page":$page,"limit":$limit}""")
 
     /** 座位违约记录（未签到 / 未签离等，累计 3 次停权 7 天） */
-    suspend fun seatReneges(type: String, page: Int = 0, limit: Int = 50): Page =
+    suspend fun seatReneges(type: String, page: Int = 1, limit: Int = 50): Page =
         records("/v4/member/seatRenege", """{"type":"$type","page":$page,"limit":$limit}""")
 
-    /** 空间（研讨间）预约记录；`type` 的可选值待真机 dump（先发 1 看真实回包） */
-    suspend fun seminarRecords(page: Int = 0, limit: Int = 50): Page =
-        records("/v4/seminar/books", """{"type":"1","page":$page,"limit":$limit}""")
+    /** 空间（研讨间）预约记录；`type` 1 = 普通空间、2 = 大型空间（来自 H5 的菜单配置）。 */
+    suspend fun seminarRecords(type: String = "1", page: Int = 1, limit: Int = 50): Page =
+        records("/v4/seminar/books", """{"type":"$type","page":$page,"limit":$limit}""")
 
-    /** 空间违约记录 */
-    suspend fun seminarReneges(page: Int = 0, limit: Int = 50): Page =
-        records("/v4/seminar/reneges", """{"type":"1","page":$page,"limit":$limit}""")
+    /** 空间违约记录；`type` 同 [seminarRecords]。 */
+    suspend fun seminarReneges(type: String = "1", page: Int = 1, limit: Int = 50): Page =
+        records("/v4/seminar/reneges", """{"type":"$type","page":$page,"limit":$limit}""")
 
     /** 待处理预约（座位记录页顶部的"我的预约"横条，含候补） */
-    suspend fun spacePending(page: Int = 0, limit: Int = 50): Page =
+    suspend fun spacePending(page: Int = 1, limit: Int = 50): Page =
         records("/v4/space/my_wait", """{"page":$page,"limit":$limit}""")
 
     /**
@@ -127,7 +137,9 @@ class LibClient(
         val items = (payload["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
         val total = (payload["total"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
             ?: items.size
-        return Page(total = total, items = items)
+        val currentPage = (payload["current_page"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+        val lastPage = (payload["last_page"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+        return Page(total = total, items = items, currentPage = currentPage, lastPage = lastPage)
     }
 
     private fun topLevelKeys(json_text: String): String = try {
