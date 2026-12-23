@@ -110,17 +110,7 @@ class LibRecordStatsTest {
     }
 
     @Test
-    fun `热力图分档是次数口径`() {
-        assertEquals(0, LibRecordStats.heatTier(0))
-        assertEquals(1, LibRecordStats.heatTier(1))
-        assertEquals(2, LibRecordStats.heatTier(2))
-        assertEquals(3, LibRecordStats.heatTier(3))
-        assertEquals(4, LibRecordStats.heatTier(4))
-        assertEquals(4, LibRecordStats.heatTier(9))
-    }
-
-    @Test
-    fun `按天聚合与连续天数`() {
+    fun `按天聚合预约次数`() {
         val records = listOf(
             record("2026-10-29"),
             record("2026-10-29"), // 同日两次
@@ -131,10 +121,6 @@ class LibRecordStatsTest {
         assertEquals(2, counts[LocalDate.of(2026, 10, 29)])
         assertEquals(1, counts[LocalDate.of(2026, 10, 28)])
         assertEquals(2, counts.size)
-        // 从 10-29 往前数：29 有、28 有、27 没有
-        assertEquals(2, LibRecordStats.streak(counts, LocalDate.of(2026, 10, 29)))
-        // 今天没约 → 0
-        assertEquals(0, LibRecordStats.streak(counts, LocalDate.of(2026, 10, 30)))
     }
 
     private fun record(day: String?): LibRecord = LibRecord(

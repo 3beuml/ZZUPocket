@@ -84,18 +84,6 @@ object LibRecordStats {
     private val dateTimeNoSecFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 
-    /**
-     * 热力图分档（预约次数）：0 次 / 1 次 / 2 次 / 3 次 / 4+ 次。
-     * 与番茄钟的"秒数分档"同形状（0..4），直接喂 [FocusHeatmap]。
-     */
-    fun heatTier(count: Int): Int = when {
-        count <= 0 -> 0
-        count == 1 -> 1
-        count == 2 -> 2
-        count == 3 -> 3
-        else -> 4
-    }
-
     /** 按天聚合预约次数（day 为 null 的丢弃 —— 解析不出的日期不该画进图） */
     fun countsByDay(records: List<LibRecord>): Map<LocalDate, Int> =
         records.mapNotNull { it.day }.groupingBy { it }.eachCount()
@@ -157,17 +145,6 @@ object LibRecordStats {
             h > 0 -> "$h 小时"
             else -> "$m 分钟"
         }
-    }
-
-    /** 连续有预约的天数（从今天往前数；今天没约就返回 0，与番茄钟口径一致） */
-    fun streak(counts: Map<LocalDate, Int>, today: LocalDate): Int {
-        var day = today
-        var n = 0
-        while ((counts[day] ?: 0) > 0) {
-            n++
-            day = day.minusDays(1)
-        }
-        return n
     }
 
     private fun parseDateTime(text: String?): LocalDateTime? {

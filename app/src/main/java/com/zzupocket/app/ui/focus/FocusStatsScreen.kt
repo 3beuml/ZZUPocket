@@ -71,6 +71,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.domain.FocusAggregates
 import com.zzupocket.app.domain.FocusCsv
 import com.zzupocket.app.domain.FocusHeatmap
+import com.zzupocket.app.domain.FocusRecordList
 import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.FocusTag
@@ -183,9 +184,7 @@ fun FocusStatsScreen(
                 FocusStats.dayStart(first, zone) to FocusStats.dayEnd(today, zone)
             }
             StatsPeriod.CUSTOM -> {
-                val start = minOf(customStart, customEnd)
-                val end = maxOf(customStart, customEnd)
-                FocusStats.dayStart(start, zone) to FocusStats.dayStart(end.plusDays(1), zone)
+                FocusRecordList.customRangeWindow(customStart, customEnd, zone)
             }
         }
     }
