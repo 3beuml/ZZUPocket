@@ -89,6 +89,7 @@ import com.zzupocket.app.ui.campus.CampusScreen
 import com.zzupocket.app.ui.campus.CardScreen
 import com.zzupocket.app.ui.campus.ElectricityScreen
 import com.zzupocket.app.ui.campus.RoomScreen
+import com.zzupocket.app.ui.campus.RoomVisitScreen
 import com.zzupocket.app.ui.campus.SettingsActions
 import com.zzupocket.app.ui.diag.DiagMode
 import com.zzupocket.app.ui.library.LibRecordsScreen
@@ -145,6 +146,7 @@ private const val ROUTE_FOCUS_STATS = "focus_stats"
 private const val ROUTE_FOCUS_RECORDS = "focus_records"
 private const val ROUTE_BG_CROP = "background_crop"
 private const val ROUTE_ROOMS = "room_occupancy"
+private const val ROUTE_ROOM_VISITS = "room_visits"
 
 /** 设置 → 账号与登录 → 网关认证（学校统一身份验证的管理页） */
 private const val ROUTE_GATEWAY = "gateway_auth"
@@ -484,9 +486,13 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 composable(ROUTE_ROOMS) {
                     RoomScreen(
                         onBack = { navController.popBackStack() },
+                        onOpenVisitInsights = { navController.navigate(ROUTE_ROOM_VISITS) },
                         // 网关认证提示 → 补录密码入口（老用户已登录且无登出功能，这是唯一能到登录表单的路）
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
                     )
+                }
+                composable(ROUTE_ROOM_VISITS) {
+                    RoomVisitScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ROUTE_LIBRARY) {
                     LibraryScreen(

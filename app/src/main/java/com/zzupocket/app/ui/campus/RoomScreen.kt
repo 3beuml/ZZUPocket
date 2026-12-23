@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -50,6 +51,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,6 +65,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +87,7 @@ import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.ROOM_SNAPSHOT_COMPLETE_MIN_ROOMS
 import com.zzupocket.app.domain.RoomRow
 import com.zzupocket.app.domain.RoomSnapshotSummary
+import com.zzupocket.app.domain.RoomVisitNames
 import com.zzupocket.app.ui.components.DescriptionText
 import com.zzupocket.app.ui.components.FailureCard
 import com.zzupocket.app.ui.components.HintText
@@ -107,11 +114,15 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun RoomScreen(
     onBack: () -> Unit,
+    /** 顶栏「我的空教室」入口（到访统计独立页） */
+    onOpenVisitInsights: () -> Unit = {},
     /** 网关认证提示的"去补录密码"入口（已登录老用户没有登出功能，靠它才能到登录表单） */
     onOpenLogin: () -> Unit = {},
     vm: RoomViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    // 到访 VM 在函数体内取：点教室号时记一笔、弹撤销提示；统计与修改在独立页（RoomVisitScreen）
+    val visitVm: RoomVisitViewModel = viewModel()
     val listState = rememberLazyListState()
     val currentUnit = vm.currentUnitNo()
     // 节次分界（两节连排/时段）从 periods 推导：表头和数据行共用一份，行列不错位
@@ -120,7 +131,25 @@ fun RoomScreen(
     val shouldLoadMore by remember { derivedLoadMore(listState) }
     LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) vm.loadMore() }
 
+    // 到访记录的撤销/提示：Snackbar（「已记下 … · 撤销」）
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        visitVm.undo.collect { undo ->
+            val result = snackbarHostState.showSnackbar(
+                message = undo.message,
+                actionLabel = "撤销",
+                withDismissAction = false,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) visitVm.applyUndo(undo)
+        }
+    }
+    LaunchedEffect(Unit) {
+        visitVm.message.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("教室占用") },
@@ -130,6 +159,10 @@ fun RoomScreen(
                     }
                 },
                 actions = {
+                    // 「我的空教室」：到访统计 + 到访记录（修改/删除），独立页；放刷新旁边好找
+                    IconButton(onClick = onOpenVisitInsights) {
+                        Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = "我的空教室")
+                    }
                     IconButton(onClick = vm::refresh) {
                         if (state.loading) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -253,9 +286,13 @@ fun RoomScreen(
                 )
             }
 
-            UnitHeaderRow(state.periods, unitMarks, currentUnit)
-
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+                // 节次表头：吸顶，滚到下面也知道每列是第几节（背景遮住滚过的行）
+                stickyHeader(key = "unit-header") {
+                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                        UnitHeaderRow(state.periods, unitMarks, currentUnit)
+                    }
+                }
                 state.groups.forEach { (buildingName, rooms) ->
                     item(key = "b-$buildingName") { BuildingHeader(buildingName, rooms.size) }
                     items(rooms, key = { "r-${it.id}" }) { room ->
@@ -264,6 +301,14 @@ fun RoomScreen(
                             unitMarks = unitMarks,
                             currentUnit = currentUnit,
                             onLongPress = { vm.openRaw(room) },
+                            onRecord = {
+                                visitVm.record(
+                                    date = state.date,
+                                    roomId = room.id,
+                                    label = RoomVisitNames.label(room.buildingName, room.code),
+                                    building = RoomVisitNames.building(room.buildingName),
+                                )
+                            },
                         )
                     }
                 }
