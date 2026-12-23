@@ -274,7 +274,7 @@ object AppGraph {
 
     val focusPrefsStore: FocusPrefsStore by lazy { FocusPrefsStore(appContext, json) }
 
-    /** 恢复前自动快照的本地目录（App 私有 filesDir/focus_backup_auto，不进云备份）。 */
+    /** 恢复前自动快照的本地目录（App 私有 filesDir/focus_backup_auto，已在备份规则中排除）。 */
     val focusAutoBackupStore: FocusAutoBackupStore by lazy {
         FocusAutoBackupStore(java.io.File(appContext.filesDir, "focus_backup_auto"))
     }

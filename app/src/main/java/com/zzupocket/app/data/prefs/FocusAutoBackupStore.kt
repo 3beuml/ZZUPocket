@@ -12,8 +12,9 @@ import java.time.format.DateTimeFormatter
  * （`filesDir/focus_backup_auto/`），最多保留 [MAX_KEEP] 份；用户可以在备份页
  * 选任意一份再走一次「校验 → 确认 → 恢复」回滚回去。
  *
- * 与用户主动导出的备份（SAF 文件）分开：这里不经过系统文件选择器、不进云备份、
- * 只在本机；文件名带毫秒时间戳避免同一秒内互相覆盖。
+ * 与用户主动导出的备份（SAF 文件）分开：这里不经过系统文件选择器、只在本机；
+ * 该目录已在 backup_rules.xml / data_extraction_rules.xml 里排除，不进系统云备份或换机迁移。
+ * 文件名带毫秒时间戳避免同一秒内互相覆盖。
  */
 class FocusAutoBackupStore(
     private val dir: File,

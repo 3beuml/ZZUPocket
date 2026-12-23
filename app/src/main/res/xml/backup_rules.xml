@@ -4,4 +4,6 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="secure_prefs.xml" />
     <exclude domain="sharedpref" path="ai_provider_prefs.xml" />
+    <!-- 恢复前自动快照只作本机安全垫，不跟系统备份/换机走（见 FocusAutoBackupStore）。 -->
+    <exclude domain="file" path="focus_backup_auto/" />
 </full-backup-content>
