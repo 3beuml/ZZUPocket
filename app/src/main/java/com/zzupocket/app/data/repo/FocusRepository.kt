@@ -7,7 +7,9 @@ import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.FocusTag
+import com.zzupocket.app.domain.FocusBackup
 import com.zzupocket.app.domain.Phase
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -72,6 +74,7 @@ class FocusRepository(private val db: AppDatabase) {
 
     private val tagDao = db.focusTagDao()
     private val sessionDao = db.focusSessionDao()
+    private val backupDao = db.focusBackupDao()
 
     // ── 标签 ────────────────────────────────────────────────────────────
 
@@ -341,6 +344,86 @@ class FocusRepository(private val db: AppDatabase) {
             n++
         }
         return n
+    }
+
+    // ── 本地版本化备份/恢复（P2-A） ──────────────────────────────────────
+
+    /** 当前全部学习记录 → 备份 DTO（标签含排序/创建时间，记录含全部字段）。 */
+    suspend fun exportBackup(
+        exportedAt: Long,
+        appVersion: String,
+        zoneId: String,
+    ): FocusBackup.FocusBackupData = FocusBackup.build(
+        exportedAt = exportedAt,
+        appVersion = appVersion,
+        zoneId = zoneId,
+        tags = backupDao.allTags().map { FocusBackup.TagBackup(it.id, it.name, it.colorArgb, it.archived, it.sortOrder, it.createdAt) },
+        records = backupDao.allSessions().map {
+            FocusBackup.RecordBackup(
+                id = it.id,
+                tagId = it.tagId,
+                tagName = it.tagName,
+                phase = it.phase,
+                startedAt = it.startedAt,
+                endedAt = it.endedAt,
+                plannedSeconds = it.plannedSeconds,
+                actualSeconds = it.actualSeconds,
+                completed = it.completed,
+                sequenceInDay = it.sequenceInDay,
+                note = it.note,
+                contextRef = it.contextRef,
+                placeKind = it.placeKind,
+                placeDetail = it.placeDetail,
+                isBackfilled = it.isBackfilled,
+                pausedTotalMs = it.pausedTotalMs,
+            )
+        },
+    )
+
+    /**
+     * 用备份整体替换学习记录与标签（单事务：要么全成功，要么原数据不动）。
+     * 调用方负责先校验、先保留当前数据快照；这里只做写入。
+     */
+    suspend fun restoreBackup(data: FocusBackup.FocusBackupData) {
+        require(FocusBackup.validate(data)) { "invalid backup" }
+        db.withTransaction {
+            backupDao.deleteSessions()
+            backupDao.deleteTags()
+            backupDao.insertTags(
+                data.tags.map {
+                    FocusTagEntity(
+                        id = it.id,
+                        name = it.name,
+                        colorArgb = it.colorArgb,
+                        archived = it.archived,
+                        sortOrder = it.sortOrder,
+                        createdAt = it.createdAt,
+                    )
+                },
+            )
+            backupDao.insertSessions(
+                data.records.map {
+                    FocusSessionEntity(
+                        id = it.id,
+                        tagId = it.tagId,
+                        tagName = it.tagName,
+                        phase = it.phase,
+                        startedAt = it.startedAt,
+                        endedAt = it.endedAt,
+                        plannedSeconds = it.plannedSeconds,
+                        actualSeconds = it.actualSeconds,
+                        completed = it.completed,
+                        sequenceInDay = it.sequenceInDay,
+                        note = it.note,
+                        contextRef = it.contextRef,
+                        placeKind = it.placeKind,
+                        placeDetail = it.placeDetail,
+                        isBackfilled = it.isBackfilled,
+                        pausedTotalMs = it.pausedTotalMs,
+                    )
+                },
+            )
+        }
     }
 
     companion object {

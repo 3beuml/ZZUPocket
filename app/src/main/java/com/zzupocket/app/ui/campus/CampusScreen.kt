@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Info
@@ -353,6 +354,12 @@ fun CampusScreen(actions: SettingsActions) {
             // 「关于」「反馈与诊断」都是"应用自身"的事，和检测更新一起归到「应用」一组
             GroupTitle("应用")
             EntryCard {
+                Entry(
+                    Icons.Filled.Backup,
+                    "学习记录备份",
+                    "导出/恢复 JSON · 换机或卸载前保存",
+                    actions.onOpenFocusBackup,
+                )
                 // 有新 release 时副标题直接给出结论 + 图标红点；否则留一句"手动检查"的引导。
                 Entry(
                     Icons.Filled.SystemUpdate,
@@ -793,6 +800,8 @@ data class SettingsActions(
     val onOpenAbout: () -> Unit = {},
     val onOpenAppearance: () -> Unit = {},
     val onOpenWidgetSettings: () -> Unit = {},
+    /** 设置 → 应用 → 学习记录备份：本地版本化 JSON 导出/恢复 */
+    val onOpenFocusBackup: () -> Unit = {},
     /**
      * 设置 → 应用 → 开发者工具（仅开发者模式开启后可见）。
      * 开启方式：**这一页页脚的版本号连点 7 次**（也保留关于页的同款入口）。

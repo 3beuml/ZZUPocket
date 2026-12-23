@@ -156,6 +156,7 @@ private const val ROUTE_LIBRARY = "library_web"
 private const val ROUTE_LIB_RECORDS = "library_records"
 private const val ROUTE_ABOUT = "about"
 private const val ROUTE_APPEARANCE = "appearance"
+private const val ROUTE_FOCUS_BACKUP = "focus_backup"
 private const val ROUTE_WIDGET_SETTINGS = "widget_settings"
 private const val ROUTE_AI_PROVIDER = "ai_provider"
 private const val ROUTE_CLASS_REMINDER = "class_reminder"
@@ -363,6 +364,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
                         onOpenAppearance = { navController.navigate(ROUTE_APPEARANCE) },
                         onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
+                        onOpenFocusBackup = { navController.navigate(ROUTE_FOCUS_BACKUP) },
                         // 开发者模式下「设置」页才显示这个入口；路由本身始终注册
                         onOpenDeveloperTools = { navController.navigate(ROUTE_DEV_TOOLS) },
                         ),
@@ -376,6 +378,9 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 }
                 composable(ROUTE_APPEARANCE) {
                     AppearanceScreen(onBack = { navController.popBackStack() })
+                }
+                composable(ROUTE_FOCUS_BACKUP) {
+                    com.zzupocket.app.ui.settings.FocusBackupScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ROUTE_WIDGET_SETTINGS) {
                     WidgetSettingsScreen(onBack = { navController.popBackStack() })

@@ -192,6 +192,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun periodDao(): PeriodDao
     abstract fun focusTagDao(): FocusTagDao
     abstract fun focusSessionDao(): FocusSessionDao
+    abstract fun focusBackupDao(): FocusBackupDao
     abstract fun cardTransactionDao(): CardTransactionDao
     abstract fun timetableSyncDao(): TimetableSyncDao
     abstract fun roomOccupancyDao(): RoomOccupancyDao
