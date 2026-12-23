@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zzupocket.app.domain.FocusRecord
+import com.zzupocket.app.domain.FocusRecordList
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.ui.components.GlassCard
@@ -114,17 +115,9 @@ private fun RecordsTimeline(
     onPickRecord: (Long) -> Unit,
 ) {
     var subjectFilter by remember { mutableStateOf<String?>(null) }
-    val subjects = remember(records) {
-        records.filter { it.phase == Phase.FOCUS }
-            .map { it.tagName.ifBlank { FocusStats.UNTAGGED } }
-            .distinct()
-            .sorted()
-    }
+    val subjects = remember(records) { FocusRecordList.subjects(records) }
     val grouped = remember(records, subjectFilter, fmt.zone) {
-        records.filter { it.phase == Phase.FOCUS }
-            .filter { subjectFilter == null || it.tagName.ifBlank { FocusStats.UNTAGGED } == subjectFilter }
-            .groupBy { FocusStats.dayKey(it.startedAt, fmt.zone) }
-            .toSortedMap(compareByDescending { it })
+        FocusRecordList.groupByDay(FocusRecordList.filterBySubject(records, subjectFilter), fmt.zone)
     }
     RecordsTimelineContent(
         padding = padding,
@@ -205,7 +198,7 @@ private fun RecordsDayGroup(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
-            list.sortedByDescending { it.startedAt }.forEach { record ->
+            list.forEach { record ->
                 RecordRow(
                     record = record,
                     fmt = fmt,
