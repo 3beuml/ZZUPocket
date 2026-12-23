@@ -27,4 +27,7 @@ data class LibRecordsSnapshot(
 
     /** 在馆时长热力图数据：按签到日聚合的在馆分钟数（只计签到且签离的记录） */
     val minutesByDay: Map<LocalDate, Int> by lazy { LibRecordStats.presenceMinutesByDay(records) }
+
+    /** 在馆习惯聚合（时段 / 星期 / 常去区域），口径同 [minutesByDay] */
+    val insights: LibVisitInsights.Insights by lazy { LibVisitInsights.build(records) }
 }
