@@ -317,7 +317,8 @@ private fun RecordsEmptyCard(showReneges: Boolean) {
 @Composable
 private fun RecordsFooter(snap: LibRecordsSnapshot) {
     Text(
-        text = "共 ${snap.records.size} 条预约、${snap.reneges.size} 条违约 · 数据来自图书馆预约系统",
+        text = "共 ${snap.records.size} 条预约、${snap.reneges.size} 条违约 · 数据来自图书馆预约系统" +
+            if (snap.complete) "" else " · 本次没有拉全，还有更早的记录没取到，点右上角刷新重试",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp),

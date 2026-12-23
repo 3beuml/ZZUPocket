@@ -60,6 +60,22 @@ class LibClientTest {
     }
 
     @Test
+    fun `分页字段 current_page 与 last_page 能解出`() {
+        val text = """{"code":0,"data":{"data":[{"id":"1"}],"total":25,"current_page":2,"last_page":3}}"""
+        val page = client.parsePage(text)
+        assertEquals(25, page?.total)
+        assertEquals(2, page?.currentPage)
+        assertEquals(3, page?.lastPage)
+    }
+
+    @Test
+    fun `没有分页字段时 current_page 与 last_page 为 null`() {
+        val page = client.parsePage("""{"code":0,"data":{"data":[{"id":"1"}],"total":1}}""")
+        assertNull(page?.currentPage)
+        assertNull(page?.lastPage)
+    }
+
+    @Test
     fun `会话失效 10001 抛需要重新登录`() {
         val text = """{"code":10001,"message":"您尚未登录","data":[]}"""
         val error = runCatching { client.parsePage(text) }.exceptionOrNull()
