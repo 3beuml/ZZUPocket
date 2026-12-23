@@ -31,11 +31,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zzupocket.app.data.prefs.FocusAutoBackupStore
 import com.zzupocket.app.domain.FocusBackup
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.theme.AppTokens
@@ -48,8 +50,8 @@ import java.time.format.DateTimeFormatter
  * 学习记录 · 本地备份与恢复（P2-A）。
  *
  * 导出的 JSON 包含全部科目标签与全部学习记录（含补录/暂停/地点/备注/颜色/归档）。
- * 恢复是整体替换：先解析校验、再让用户确认；确认后先在内存里保留当前数据快照，
- * 再在单事务里写入——失败时原数据不动。不涉及云同步、不需要账号。
+ * 恢复是整体替换：先解析校验、再让用户确认；确认后先把当前数据快照落盘到 App 私有目录
+ * （最多保留 5 份），再在单事务里写入——失败时原数据不动。不涉及云同步、不需要账号。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,6 +93,12 @@ fun FocusBackupScreen(
         ) {
             BackupExportCard(busy = ui.busy, modifier = Modifier.fillMaxWidth().padding(top = AppTokens.SpaceTiny), onExport = files.export)
             BackupImportCard(busy = ui.busy, modifier = Modifier.fillMaxWidth(), onImport = files.import)
+            AutoSnapshotCard(
+                snapshots = ui.autoSnapshots,
+                busy = ui.busy,
+                modifier = Modifier.fillMaxWidth(),
+                onPick = { name -> vm.parseAutoSnapshotForRestore(name) },
+            )
             Text(
                 "CSV 导出（学习统计页右上角）只用于表格分析，不包含科目标签的完整属性，不能用来恢复。",
                 style = MaterialTheme.typography.labelSmall,
@@ -100,7 +108,13 @@ fun FocusBackupScreen(
     }
 
     ui.pendingRestore?.let { data ->
-        RestoreConfirmDialog(data = data, busy = ui.busy, onConfirm = { vm.confirmRestore() }, onDismiss = { vm.cancelRestore() })
+        RestoreConfirmDialog(
+            data = data,
+            fromAutoSnapshot = ui.lastRestoreLabel,
+            busy = ui.busy,
+            onConfirm = { vm.confirmRestore() },
+            onDismiss = { vm.cancelRestore() },
+        )
     }
 }
 
@@ -198,9 +212,59 @@ private fun BackupImportCard(busy: Boolean, modifier: Modifier = Modifier, onImp
     }
 }
 
+/** 本机「恢复前自动快照」列表：每次确认恢复前自动写一份，可点任意一份回滚。 */
+@Composable
+private fun AutoSnapshotCard(
+    snapshots: List<FocusAutoBackupStore.Snapshot>,
+    busy: Boolean,
+    modifier: Modifier = Modifier,
+    onPick: (String) -> Unit,
+) {
+    val fmt = remember { DateTimeFormatter.ofPattern("M月d日 HH:mm:ss") }
+    GlassCard(modifier) {
+        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
+            Text("恢复前自动快照（本机）", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                "每次确认恢复前，会自动把当时的学习记录和标签存一份在这里，最多保留 5 份。点任意一份可以回滚。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (snapshots.isEmpty()) {
+                Text(
+                    "还没有自动快照。第一次确认恢复时会生成。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                snapshots.forEach { snap ->
+                    OutlinedButton(
+                        onClick = { onPick(snap.name) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text(
+                                text = Instant.ofEpochMilli(snap.savedAt).atZone(ZoneId.systemDefault()).format(fmt),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = "${snap.name} · ${snap.sizeBytes / 1024} KB",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RestoreConfirmDialog(
     data: FocusBackup.FocusBackupData,
+    fromAutoSnapshot: String?,
     busy: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -211,7 +275,14 @@ private fun RestoreConfirmDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("备份包含 ${data.records.size} 条学习记录、${data.tags.size} 个科目。")
-                Text("恢复会替换当前的学习记录和标签。恢复前会自动在内存中保留当前数据的快照，失败时原数据不动。")
+                if (fromAutoSnapshot != null) {
+                    Text(
+                        "来源：本机自动快照 $fromAutoSnapshot",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text("恢复会替换当前的学习记录和标签。恢复前会自动在本机保留一份当前数据快照（最多 5 份），失败时原数据不动。")
                 Text(
                     "导出时间：${Instant.ofEpochMilli(data.exportedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}",
                     style = MaterialTheme.typography.bodySmall,
