@@ -18,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PomodoroClock
 
@@ -216,6 +219,104 @@ internal fun Controls(
         }
     }
 }
+
+/**
+ * 计时中的「本次设置」折叠区：时长 / 到点提醒 / 地点 / 到点轻震收在一起，
+ * 默认只显示一行摘要（时长 · 提醒 · 地点 · 轻震）。展开后是原来的各选项行，行为不变。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TimerSettingsSection(
+    ui: FocusUiState,
+    expanded: Boolean,
+    actions: TimerSettingsActions,
+) {
+    val onToggle = actions.onToggle
+    val onPickDuration = actions.onPickDuration
+    val onPickAlert = actions.onPickAlert
+    val onPickPlace = actions.onPickPlace
+    val onAddCustomPlace = actions.onAddCustomPlace
+    val onRemoveCustomPlace = actions.onRemoveCustomPlace
+    val onVibrateChange = actions.onVibrateChange
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "本次设置",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onToggle) {
+                Text(if (expanded) "收起" else "修改")
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Text(
+            text = timerSettingsSummary(ui),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (expanded) {
+            TimerSettingsOptions(ui, actions)
+        }
+    }
+}
+
+/** 折叠时的摘要行：时长 · 提醒 · 地点 · 轻震。 */
+private fun timerSettingsSummary(ui: FocusUiState): String {
+    val duration = if (ui.timer.endless) "不限" else "${ui.timer.snapshot.plannedSeconds / 60} 分钟"
+    val alert = if (ui.timer.endless) "静音" else if (ui.timer.snapshot.endAlertSound) "响一声" else "静音"
+    val place = ui.timer.snapshot.placeKind.ifBlank { "地点未记" }
+    val vibrate = if (ui.prefs.vibrateOnDone) "轻震开" else "轻震关"
+    return "$duration · $alert · $place · $vibrate"
+}
+
+/** 展开后的各选项行：时长 / 提醒 / 地点 / 轻震。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimerSettingsOptions(ui: FocusUiState, actions: TimerSettingsActions) {
+    DurationOptionsRow(
+        endless = ui.timer.endless,
+        plannedMinutes = if (ui.timer.endless) null else ui.timer.snapshot.plannedSeconds / 60,
+        onPick = actions.onPickDuration,
+    )
+    if (!ui.timer.endless) {
+        EndAlertRow(
+            current = ui.timer.snapshot.endAlertSound,
+            onPick = actions.onPickAlert,
+        )
+    }
+    if (ui.timer.phase == Phase.FOCUS) {
+        PlaceOptionsRow(
+            currentKind = ui.timer.snapshot.placeKind,
+            currentDetail = ui.timer.snapshot.placeDetail,
+            defaults = DEFAULT_PLACE_KINDS,
+            customs = ui.prefs.customPlaceKinds,
+            onPick = actions.onPickPlace,
+            onAddCustom = actions.onAddCustomPlace,
+            onRemoveCustom = actions.onRemoveCustomPlace,
+        )
+    }
+    VibrateOnDoneRow(enabled = ui.prefs.vibrateOnDone, onChange = actions.onVibrateChange)
+}
+
+/** 「本次设置」折叠区的回调集合（打包后避免超长参数列表）。 */
+internal data class TimerSettingsActions(
+    val onToggle: () -> Unit,
+    val onPickDuration: (Int?) -> Unit,
+    val onPickAlert: (Boolean) -> Unit,
+    val onPickPlace: (String, String) -> Unit,
+    val onAddCustomPlace: (String) -> Unit,
+    val onRemoveCustomPlace: (String) -> Unit,
+    val onVibrateChange: (Boolean) -> Unit,
+)
 
 /** 通知权限被拒时的常驻提示：计时照常，只是通知栏看不到进度（4.6）。 */
 

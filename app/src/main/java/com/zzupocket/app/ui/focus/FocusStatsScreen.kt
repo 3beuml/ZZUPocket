@@ -26,7 +26,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,15 +88,16 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** 统计周期（P0）：日 / 周 / 月 / 年 / 全部。 */
+/** 统计周期：日 / 周 / 月 / 年 / 全部 / 自定义日期范围。 */
 enum class StatsPeriod(val label: String) {
-    DAY("日"), WEEK("周"), MONTH("月"), YEAR("年"), ALL("全部"),
+    DAY("日"), WEEK("周"), MONTH("月"), YEAR("年"), ALL("全部"), CUSTOM("自定"),
 }
 
 /** 环形图的一个切片：科目名、净秒数、颜色。 */
@@ -102,6 +107,7 @@ private data class SubjectSlice(val name: String, val seconds: Int, val color: C
 @Composable
 fun FocusStatsScreen(
     onBack: () -> Unit,
+    onOpenRecords: () -> Unit = {},
     vm: FocusStatsViewModel = viewModel(),
     focusVm: FocusViewModel = viewModel(),
 ) {
@@ -114,6 +120,11 @@ fun FocusStatsScreen(
 
     var period by remember { mutableStateOf(StatsPeriod.WEEK) }
     var anchor by remember { mutableStateOf(today) }
+    // 自定义范围：默认最近 7 天（含今天）；只在 period == CUSTOM 时生效。
+    var customStart by remember { mutableStateOf(today.minusDays(6)) }
+    var customEnd by remember { mutableStateOf(today) }
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
     var selectedBucketStart by remember { mutableStateOf<LocalDate?>(null) }
     var heatDay by remember { mutableStateOf<LocalDate?>(null) }
     var showTable by remember { mutableStateOf(false) }
@@ -151,7 +162,7 @@ fun FocusStatsScreen(
     }
 
     // 当前周期的起止（[from, to)）。ALL 从最早记录那天到今天结束，不做 400 天截断。
-    val window = remember(period, anchor, today, records, zone) {
+    val window = remember(period, anchor, customStart, customEnd, today, records, zone) {
         when (period) {
             StatsPeriod.DAY -> FocusStats.dayStart(anchor, zone) to FocusStats.dayEnd(anchor, zone)
             StatsPeriod.WEEK -> {
@@ -169,6 +180,11 @@ fun FocusStatsScreen(
             StatsPeriod.ALL -> {
                 val first = FocusAggregates.firstFocusDay(records, zone) ?: today
                 FocusStats.dayStart(first, zone) to FocusStats.dayEnd(today, zone)
+            }
+            StatsPeriod.CUSTOM -> {
+                val start = minOf(customStart, customEnd)
+                val end = maxOf(customStart, customEnd)
+                FocusStats.dayStart(start, zone) to FocusStats.dayStart(end.plusDays(1), zone)
             }
         }
     }
@@ -233,6 +249,9 @@ fun FocusStatsScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onOpenRecords) {
+                        Icon(Icons.Filled.History, contentDescription = "全部学习记录")
+                    }
                     IconButton(onClick = { showExportDialog = true }) {
                         Icon(Icons.Filled.FileDownload, contentDescription = "导出 CSV")
                     }
@@ -251,8 +270,21 @@ fun FocusStatsScreen(
             Spacer(Modifier.height(AppTokens.SpaceTiny))
 
             // 周期切换
-            PeriodTabs(period) { period = it }
-            if (period != StatsPeriod.ALL) {
+            PeriodTabs(period) { picked ->
+                period = picked
+                if (picked == StatsPeriod.CUSTOM) {
+                    customStart = minOf(customStart, customEnd)
+                    customEnd = maxOf(customStart, customEnd)
+                }
+            }
+            if (period == StatsPeriod.CUSTOM) {
+                CustomRangeRow(
+                    start = customStart,
+                    end = customEnd,
+                    onPickStart = { showStartPicker = true },
+                    onPickEnd = { showEndPicker = true },
+                )
+            } else if (period != StatsPeriod.ALL) {
                 PeriodNavigator(
                     period = period,
                     anchor = anchor,
@@ -263,7 +295,7 @@ fun FocusStatsScreen(
                             StatsPeriod.WEEK -> anchor.plusWeeks(delta.toLong())
                             StatsPeriod.MONTH -> anchor.plusMonths(delta.toLong())
                             StatsPeriod.YEAR -> anchor.plusYears(delta.toLong())
-                            StatsPeriod.ALL -> anchor
+                            StatsPeriod.ALL, StatsPeriod.CUSTOM -> anchor
                         }
                     },
                     onToday = { anchor = today },
@@ -421,6 +453,29 @@ fun FocusStatsScreen(
             showExportDialog = false
         }
     }
+
+    if (showStartPicker) {
+        DayPickerDialog(
+            initial = customStart,
+            onDismiss = { showStartPicker = false },
+            onPick = { picked ->
+                customStart = picked
+                if (picked.isAfter(customEnd)) customEnd = picked
+                showStartPicker = false
+            },
+        )
+    }
+    if (showEndPicker) {
+        DayPickerDialog(
+            initial = customEnd,
+            onDismiss = { showEndPicker = false },
+            onPick = { picked ->
+                customEnd = picked
+                if (picked.isBefore(customStart)) customStart = picked
+                showEndPicker = false
+            },
+        )
+    }
 }
 
 // ── 周期导航 ───────────────────────────────────────────────────────────────
@@ -459,6 +514,7 @@ private fun PeriodNavigator(
             StatsPeriod.MONTH -> "${anchor.year}年${anchor.monthValue}月"
             StatsPeriod.YEAR -> "${anchor.year}年"
             StatsPeriod.ALL -> ""
+            StatsPeriod.CUSTOM -> ""
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -478,6 +534,50 @@ private fun PeriodNavigator(
             TextButton(onClick = onToday) { Text("今天") }
         }
     }
+}
+
+/** 自定义范围的起止日期行。 */
+@Composable
+private fun CustomRangeRow(
+    start: LocalDate,
+    end: LocalDate,
+    onPickStart: () -> Unit,
+    onPickEnd: () -> Unit,
+) {
+    val fmt = remember { DateTimeFormatter.ofPattern("M月d日") }
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        TextButton(onClick = onPickStart) { Text(start.format(fmt)) }
+        Text("至", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onPickEnd) { Text(end.format(fmt)) }
+    }
+}
+
+/** 单日选择弹窗（M3 DatePicker）。返回本地日期（按 UTC 解析 DatePicker 的毫秒值，与补录日期选择一致）。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayPickerDialog(
+    initial: LocalDate,
+    onDismiss: () -> Unit,
+    onPick: (LocalDate) -> Unit,
+) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = initial.toEpochDay() * 86_400_000L,
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { ms ->
+                    onPick(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate())
+                } ?: onDismiss()
+            }) { Text("确定") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    ) { DatePicker(state = state) }
 }
 
 // ── 学科环形图 ─────────────────────────────────────────────────────────────

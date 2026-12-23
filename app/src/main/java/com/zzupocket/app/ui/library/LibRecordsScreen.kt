@@ -62,9 +62,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 图书馆「我的预约记录」（原生）：座位 + 空间 + 违约，顶部打卡热力图按天聚合预约次数。
+ * 图书馆「我的预约记录」（原生）：座位 + 空间 + 违约，顶部热力图按天聚合在馆时长（签到→签离）。
  *
- * 设计对齐"番茄钟 → 学习统计"页：GlassCard + FocusHeatmap（同一组件，分档换成次数）。
+ * 设计对齐"番茄钟 → 学习统计"页：GlassCard + FocusHeatmap（同一组件，分档换成在馆时长）。
  * 数据进页面现拉（v1 不落库）：6 个请求串行 ~2 秒，够快；会话过期给出"去图书馆页"指引
  * （WebView 打开会自动完成登录并抓回 token，用户无感）。
  */
@@ -199,7 +199,7 @@ private fun RecordsBody(
 ) {
     val snap = state.snapshot ?: return
     val list = if (state.showReneges) snap.reneges else snap.records
-    val counts = snap.countsByDay
+    val minutes = snap.minutesByDay
     val today = remember { LocalDate.now() }
 
     LazyColumn(
@@ -227,7 +227,7 @@ private fun RecordsBody(
     }
 }
 
-/** 预约热力图卡片（与学习统计页同款）。 */
+/** 在馆时长热力图卡片（与学习统计页同款组件，指标换成在馆分钟数）。 */
 @Composable
 private fun RecordsHeatmapCard(
     state: LibRecordsState,
@@ -235,36 +235,44 @@ private fun RecordsHeatmapCard(
     today: LocalDate,
     onSelectDay: (LocalDate?) -> Unit,
 ) {
-    val counts = snap.countsByDay
+    val minutes = snap.minutesByDay
     GlassCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "预约热力图",
+                text = "在馆时长热力图",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             FocusHeatmap(
-                secondsByDay = counts,
+                secondsByDay = minutes,
                 today = today,
                 selectedDay = state.selectedDay,
                 onDayClick = { day -> onSelectDay(if (day == state.selectedDay) null else day) },
-                tierOf = LibRecordStats::heatTier,
+                tierOf = LibRecordStats::durationTier,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             state.selectedDay?.let { day ->
+                val mins = minutes[day] ?: 0
+                val times = snap.countsByDay[day] ?: 0
                 Text(
-                    text = "${day.format(DateTimeFormatter.ISO_LOCAL_DATE)}：预约 ${counts[day] ?: 0} 次",
+                    text = "${day.format(DateTimeFormatter.ISO_LOCAL_DATE)}：在馆 ${LibRecordStats.formatMinutes(mins)} · 预约 $times 次",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
             HeatmapLegend(
                 Modifier.padding(horizontal = 16.dp),
-                unitText = "1 格 = 1 次预约",
+                unitText = "颜色越深，在馆越久（签到→签离）",
+            )
+            Text(
+                text = "按签到日统计；未签到、未签离或违约的记录不计入。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
     }

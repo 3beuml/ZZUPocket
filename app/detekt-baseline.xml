@@ -37,7 +37,7 @@
     <ID>CyclomaticComplexMethod:ErrorMessages.kt$fun Throwable.toUserMessage(): String</ID>
     <ID>CyclomaticComplexMethod:FocusEditDialogs.kt$@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable internal fun ManualRecordDialog( onDismiss: () -&gt; Unit, onConfirm: (startedAt: Long, endedAt: Long) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:FocusScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun FocusScreen( onOpenStats: () -&gt; Unit = {}, vm: FocusViewModel = viewModel(), )</ID>
-    <ID>CyclomaticComplexMethod:FocusStatsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun FocusStatsScreen( onBack: () -&gt; Unit, vm: FocusStatsViewModel = viewModel(), focusVm: FocusViewModel = viewModel(), )</ID>
+    <ID>CyclomaticComplexMethod:FocusStatsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun FocusStatsScreen( onBack: () -&gt; Unit, onOpenRecords: () -&gt; Unit = {}, vm: FocusStatsViewModel = viewModel(), focusVm: FocusViewModel = viewModel(), )</ID>
     <ID>CyclomaticComplexMethod:GatewayAuthScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun GatewayAuthScreen( onBack: () -&gt; Unit, onOpenLogin: () -&gt; Unit, vm: GatewayAuthViewModel = androidx.lifecycle.viewmodel.compose.viewModel(), )</ID>
     <ID>CyclomaticComplexMethod:GmsProbe.kt$GmsProbe$fun shapeOf(text: String): List&lt;String&gt;</ID>
     <ID>CyclomaticComplexMethod:GmsProbe.kt$GmsProbe.Recorder$fun report(): String</ID>
@@ -123,7 +123,7 @@
     <ID>LongMethod:ExamWeekBanner.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ExamListSheet( title: String, exams: List&lt;Exam&gt;, onDismiss: () -&gt; Unit, highlightKey: String? = null, onExamClick: (Exam) -&gt; Unit = {}, )</ID>
     <ID>LongMethod:FocusEditDialogs.kt$@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable internal fun ManualRecordDialog( onDismiss: () -&gt; Unit, onConfirm: (startedAt: Long, endedAt: Long) -&gt; Unit, )</ID>
     <ID>LongMethod:FocusScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun FocusScreen( onOpenStats: () -&gt; Unit = {}, vm: FocusViewModel = viewModel(), )</ID>
-    <ID>LongMethod:FocusStatsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun FocusStatsScreen( onBack: () -&gt; Unit, vm: FocusStatsViewModel = viewModel(), focusVm: FocusViewModel = viewModel(), )</ID>
+    <ID>LongMethod:FocusStatsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun FocusStatsScreen( onBack: () -&gt; Unit, onOpenRecords: () -&gt; Unit = {}, vm: FocusStatsViewModel = viewModel(), focusVm: FocusViewModel = viewModel(), )</ID>
     <ID>LongMethod:GatewayAuthScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun GatewayAuthScreen( onBack: () -&gt; Unit, onOpenLogin: () -&gt; Unit, vm: GatewayAuthViewModel = androidx.lifecycle.viewmodel.compose.viewModel(), )</ID>
     <ID>LongMethod:GmsProbeDialog.kt$@SuppressLint("SetJavaScriptEnabled") @Composable fun GmsProbeDialog( onDismiss: () -&gt; Unit, onReport: (String) -&gt; Unit, /** true = 当登录器用（课表页进来），false = 当自检用（诊断页进来） */ loginMode: Boolean = false, )</ID>
     <ID>LongMethod:Heatmap.kt$@Composable fun FocusHeatmap( secondsByDay: Map&lt;LocalDate, Int&gt;, today: LocalDate, modifier: Modifier = Modifier, weeks: Int = FocusHeatmap.DEFAULT_WEEKS, selectedDay: LocalDate? = null, onDayClick: ((LocalDate) -&gt; Unit)? = null, tierOf: (Int) -&gt; Int = FocusStats::heatTier, )</ID>

@@ -123,6 +123,7 @@ fun FocusScreen(
     var showCountdownManager by remember { mutableStateOf(false) }
     var editingRecordId by remember { mutableStateOf<Long?>(null) }
     var forgotDismissed by remember { mutableStateOf(false) }
+    var settingsExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(ui.timer.forgotStop) { if (!ui.timer.forgotStop) forgotDismissed = false }
 
     // 通知栏「换科目」→ 拉起本页并展开选择器（4.7）
@@ -255,40 +256,29 @@ fun FocusScreen(
             }
 
             if (!ui.timer.idle) {
-                // 点开始才出现（D19）；先以默认（不限）开跑，中途可调（分叉 C）
-                DurationOptionsRow(
-                    endless = ui.timer.endless,
-                    plannedMinutes = if (ui.timer.endless) null else ui.timer.snapshot.plannedSeconds / 60,
-                    onPick = vm::setDuration,
+                TimerSettingsSection(
+                    ui = ui,
+                    expanded = settingsExpanded,
+                    actions = TimerSettingsActions(
+                        onToggle = { settingsExpanded = !settingsExpanded },
+                        onPickDuration = vm::setDuration,
+                        onPickAlert = vm::setEndAlertSound,
+                        onPickPlace = vm::changePlace,
+                        onAddCustomPlace = vm::addCustomPlaceKind,
+                        onRemoveCustomPlace = vm::removeCustomPlaceKind,
+                        onVibrateChange = vm::setVibrateOnDone,
+                    ),
                 )
-                // A1b：删掉了「到点后：停住/进休息」这一行。休息段只由"进休息"产生，
-                // 那条路径随阶段机一起删了，所以这里没有可选项——到点行为固定为"停住"
-                // （只提示一次、计时继续走），这正是记录器需要的语义。
-                if (!ui.timer.endless) {
-                    EndAlertRow(
-                        current = ui.timer.snapshot.endAlertSound,
-                        onPick = vm::setEndAlertSound,
-                    )
-                }
-                if (ui.timer.phase == Phase.FOCUS) {
-                    PlaceOptionsRow(
-                        currentKind = ui.timer.snapshot.placeKind,
-                        currentDetail = ui.timer.snapshot.placeDetail,
-                        defaults = DEFAULT_PLACE_KINDS,
-                        customs = ui.prefs.customPlaceKinds,
-                        onPick = vm::changePlace,
-                        onAddCustom = vm::addCustomPlaceKind,
-                        onRemoveCustom = vm::removeCustomPlaceKind,
-                    )
-                }
             }
 
-            // 到点轻震：原来在「计时设置」对话框里，对话框随番茄设置一起删了，
-            // 但它是记录器还在用的正规设置，挪到这里常驻。
-            VibrateOnDoneRow(
-                enabled = ui.prefs.vibrateOnDone,
-                onChange = vm::setVibrateOnDone,
-            )
+            // 空闲态没有“本次设置”：时长/提醒/地点只在计时中才有意义。
+            // 到点轻震是常驻偏好，空闲时仍单独一行显示。
+            if (ui.timer.idle) {
+                VibrateOnDoneRow(
+                    enabled = ui.prefs.vibrateOnDone,
+                    onChange = vm::setVibrateOnDone,
+                )
+            }
 
             TagSection(
                 ui = ui,
