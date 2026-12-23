@@ -57,7 +57,7 @@ internal fun TodayCard(ui: FocusUiState, onManual: () -> Unit) {
     }
     val todayNet = remember(chains) { chains.sumOf { FocusSegments.chainTotals(it).studySeconds } }
     GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("今天", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = onManual) {

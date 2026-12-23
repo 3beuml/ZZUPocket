@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zzupocket.app.core.FailureAction
+import com.zzupocket.app.ui.theme.AppSurfaceColors
 import com.zzupocket.app.core.FailureKind
 import com.zzupocket.app.core.FailurePresentation
 import com.zzupocket.app.core.NoxGatewaySite
@@ -194,11 +195,11 @@ private fun FailureHeader(
         Text(
             text = dataAsOfLabel(failure.dataAsOf),
             style = MaterialTheme.typography.labelSmall,
-            color = content.copy(alpha = 0.75f),
+            color = AppSurfaceColors.failureMeta(content),
         )
     }
     failure.note?.takeIf { it.isNotBlank() }?.let { note ->
-        Text(note, style = MaterialTheme.typography.labelSmall, color = content.copy(alpha = 0.85f))
+        Text(note, style = MaterialTheme.typography.labelSmall, color = AppSurfaceColors.failureNote(content))
     }
 }
 
@@ -243,7 +244,7 @@ private fun FailureExplanation(failure: FailurePresentation, accent: Color, cont
             Text(
                 text = "技术细节（反馈时可附上）：$detail",
                 style = MaterialTheme.typography.labelSmall,
-                color = content.copy(alpha = 0.65f),
+                color = AppSurfaceColors.failureDetail(content),
             )
         }
     }

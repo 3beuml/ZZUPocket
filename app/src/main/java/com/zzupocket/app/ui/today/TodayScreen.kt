@@ -32,6 +32,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.components.FailureCard
+import com.zzupocket.app.ui.theme.AppTokens
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -130,12 +131,12 @@ fun TodayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = AppTokens.SpacePage)
                 .verticalScroll(rememberScrollState())
                 // 悬浮 dock 是覆盖层：内容从胶囊底下穿过，这里垫出尾部余量，
                 // 让"校园卡"那最后一个卡能完整滚出胶囊（见 DOCK_CLEARANCE）。
                 .padding(bottom = DOCK_CLEARANCE),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceBetweenCards),
         ) {
             Spacer(Modifier.height(4.dp))
 
@@ -252,7 +253,7 @@ private fun TodayModuleEditorSheet(
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = AppTokens.SpacePage)
                 .padding(bottom = 24.dp),
         ) {
             Text("自定义首页模块", style = MaterialTheme.typography.titleLarge)
@@ -330,7 +331,7 @@ private fun LoginPromptCard(onOpenLogin: () -> Unit) {
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("未登录", style = MaterialTheme.typography.titleMedium)
             Text("登录后可以查看电费、校园卡、课表与图书馆。", style = MaterialTheme.typography.bodyMedium)
             Button(onClick = onOpenLogin) {
@@ -352,7 +353,7 @@ private fun ElectricityCard(
     val allEmpty = state.light.kwh == null && state.ac.kwh == null
 
     GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.size(8.dp))

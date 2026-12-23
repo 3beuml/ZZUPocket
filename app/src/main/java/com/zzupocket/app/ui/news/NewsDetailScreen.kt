@@ -56,6 +56,7 @@ import com.zzupocket.app.domain.news.NewsSection
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.components.HintText
 import com.zzupocket.app.ui.theme.ZZUPocketTheme
+import com.zzupocket.app.ui.theme.AppSurfaceColors
 import kotlinx.coroutines.delay
 
 private const val SLOW_HINT_MS = 4_000L
@@ -299,7 +300,7 @@ private fun LoadingParagraphSkeleton() {
                     .fillMaxWidth(fraction)
                     .height(10.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)),
+                    .background(AppSurfaceColors.skeleton(MaterialTheme.colorScheme.onSurfaceVariant, alpha)),
             )
         }
     }

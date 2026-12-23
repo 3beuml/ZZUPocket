@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zzupocket.app.core.ScheduleText
+import com.zzupocket.app.ui.theme.AppScheduleColors
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.SOURCE_PLAN
 import com.zzupocket.app.domain.Session
@@ -142,7 +143,7 @@ internal fun ConflictDisplaySection(
         shape = MaterialTheme.shapes.medium,
         color = if (block.showPlaceholder) colors.errorContainer else colors.secondaryContainer,
         contentColor = if (block.showPlaceholder) colors.onErrorContainer else colors.onSecondaryContainer,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, AppScheduleColors.conflictAccentBorder(accent)),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

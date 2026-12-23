@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PomodoroClock
+import com.zzupocket.app.ui.theme.AppSemanticColors
 
 @Composable
 internal fun TimerDial(ui: FocusUiState) {
@@ -117,7 +118,7 @@ internal fun TimerDial(ui: FocusUiState) {
                 // 空闲时压成次要色：让「开始记录」按钮成为唯一视觉焦点（用户反馈"不知道能干什么"，
                 // 根因之一是空闲态大字与计时态同样重，页面没有主次）。
                 color = if (ui.timer.idle) {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    AppSemanticColors.idleTimerText()
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },

@@ -79,6 +79,7 @@ import com.zzupocket.app.ui.settings.AiProviderScreen
 import com.zzupocket.app.ui.settings.ClassReminderSettingsScreen
 import com.zzupocket.app.ui.settings.WidgetSettingsScreen
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
+import com.zzupocket.app.ui.theme.AppOverlayColors
 import com.zzupocket.app.ui.components.DockUiState
 import com.zzupocket.app.ui.components.DockTab
 import com.zzupocket.app.ui.components.FloatingDock
@@ -703,7 +704,7 @@ private fun NewsRadarHost(
                     .drawWithContent {
                         drawContent()
                         drawRect(
-                            Color.Black,
+                            AppOverlayColors.scrim,
                             alpha = DETAIL_EXIT_DIM * detailBackProgress.value,
                         )
                     }

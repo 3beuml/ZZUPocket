@@ -48,6 +48,7 @@ import com.zzupocket.app.domain.Course
 import com.zzupocket.app.domain.Plan
 import com.zzupocket.app.domain.PlanKind
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
+import com.zzupocket.app.ui.theme.AppScheduleColors
 import com.zzupocket.app.domain.SOURCE_PLAN
 
 /**
@@ -266,7 +267,7 @@ private fun PlanRow(plan: Plan, prefs: UiPrefs, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .background(AppScheduleColors.planRowTint())
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -323,7 +324,7 @@ private fun CourseCard(course: Course, badge: String? = null, onClick: () -> Uni
                         modifier = Modifier
                             .border(
                                 1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                AppScheduleColors.badgeBorder(),
                                 RoundedCornerShape(4.dp),
                             )
                             .padding(horizontal = 5.dp, vertical = 1.dp),

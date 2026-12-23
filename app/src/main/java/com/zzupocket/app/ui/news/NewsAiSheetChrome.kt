@@ -1,6 +1,7 @@
 package com.zzupocket.app.ui.news
 
 import androidx.compose.animation.core.RepeatMode
+import com.zzupocket.app.ui.theme.AppSurfaceColors
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -113,7 +114,7 @@ internal fun AiSheetSkeleton() {
                     .fillMaxWidth(fraction)
                     .height(10.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)),
+                    .background(AppSurfaceColors.skeleton(MaterialTheme.colorScheme.onSurfaceVariant, alpha)),
             )
         }
     }

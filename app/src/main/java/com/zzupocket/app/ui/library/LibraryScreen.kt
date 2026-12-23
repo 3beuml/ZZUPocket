@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zzupocket.app.core.log.AppLog
+import com.zzupocket.app.ui.theme.AppOverlayColors
 import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.core.LIB_COOKIE_URL
@@ -588,7 +589,7 @@ fun LibraryScreen(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(Color.White),
+                .background(AppOverlayColors.webBackground),
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -748,7 +749,7 @@ private fun LoadingVeil(progress: Int, showSkip: Boolean, onSkip: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.White),
+            .background(AppOverlayColors.webBackground),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -756,30 +757,30 @@ private fun LoadingVeil(progress: Int, showSkip: Boolean, onSkip: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            CircularProgressIndicator(color = Color(0xFF2F6BDF))
+            CircularProgressIndicator(color = AppOverlayColors.webBrand)
             Text(
                 "正在打开图书馆系统",
                 style = MaterialTheme.typography.titleMedium,
-                color = Color(0xFF1C1B1F),
+                color = AppOverlayColors.webTextPrimary,
             )
             Text(
                 "校外访问要连学校自己的服务器，第一次打开比较慢（通常 10–20 秒）。\n" +
                     "登录会自动完成，请稍等一下，不用退出。",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF49454F),
+                color = AppOverlayColors.webTextSecondary,
                 textAlign = TextAlign.Center,
             )
             if (progress in 1..99) {
                 Text(
                     "加载中 $progress%",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF1C1B1F),
+                    color = AppOverlayColors.webTextPrimary,
                 )
             }
             if (showSkip) {
                 TextButton(
                     onClick = onSkip,
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF2F6BDF)),
+                    colors = ButtonDefaults.textButtonColors(contentColor = AppOverlayColors.webBrand),
                 ) { Text("等太久了？点这里直接显示页面") }
             }
         }
@@ -799,14 +800,14 @@ private fun ErrorPane(
     // 否则深色模式下会沿用全局深色配色，浅色文字/深色容器压在白色错误页上不可读。
     MaterialTheme(
         colorScheme = lightColorScheme(
-            primary = Color(0xFF2F6BDF),
-            onPrimary = Color.White,
+            primary = AppOverlayColors.webBrand,
+            onPrimary = AppOverlayColors.webBackground,
         ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.White)
+                .background(AppOverlayColors.webBackground)
                 .padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {

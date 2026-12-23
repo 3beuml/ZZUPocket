@@ -57,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.components.FailureCard
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
+import com.zzupocket.app.ui.theme.AppScheduleColors
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -738,7 +739,7 @@ private fun WeekHeader(
 /** 壁纸开着时给直接压在照片上的字加一层极轻投影 —— 比给文字垫实色块自然得多 */
 internal fun wallpaperShadow(enabled: Boolean, surface: Color): Shadow? = if (enabled) {
     Shadow(
-        color = surface.copy(alpha = 0.7f),
+        color = AppScheduleColors.wallpaperShadowColor(surface),
         offset = Offset(0f, 1.5f),
         blurRadius = 4f,
     )

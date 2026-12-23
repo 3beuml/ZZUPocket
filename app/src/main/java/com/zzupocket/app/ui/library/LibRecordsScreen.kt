@@ -52,6 +52,7 @@ import com.zzupocket.app.ui.components.FailureCard
 import com.zzupocket.app.ui.components.toPageFailure
 import com.zzupocket.app.ui.focus.FocusHeatmap
 import com.zzupocket.app.ui.focus.HeatmapLegend
+import com.zzupocket.app.ui.theme.AppTokens
 import com.zzupocket.app.core.runCatchingCancellable
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -205,7 +206,7 @@ private fun RecordsBody(
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceBetweenCards),
     ) {
         // 有缓存但本次没刷新成功：灰底 FailureCard 如实告知数据截至何时 + 按失败类型给下一步
         // （会话过期 → 打开图书馆页重新登录；其余 → 重试）。
@@ -238,14 +239,14 @@ private fun RecordsHeatmapCard(
     val minutes = snap.minutesByDay
     GlassCard(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.padding(vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.padding(vertical = AppTokens.SpaceCard),
+            verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall),
         ) {
             Text(
                 text = "在馆时长热力图",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = AppTokens.SpacePage),
             )
             FocusHeatmap(
                 secondsByDay = minutes,
@@ -253,7 +254,7 @@ private fun RecordsHeatmapCard(
                 selectedDay = state.selectedDay,
                 onDayClick = { day -> onSelectDay(if (day == state.selectedDay) null else day) },
                 tierOf = LibRecordStats::durationTier,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = AppTokens.SpacePage),
             )
             state.selectedDay?.let { day ->
                 val mins = minutes[day] ?: 0
@@ -261,18 +262,18 @@ private fun RecordsHeatmapCard(
                 Text(
                     text = "${day.format(DateTimeFormatter.ISO_LOCAL_DATE)}：在馆 ${LibRecordStats.formatMinutes(mins)} · 预约 $times 次",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = AppTokens.SpacePage),
                 )
             }
             HeatmapLegend(
-                Modifier.padding(horizontal = 16.dp),
+                Modifier.padding(horizontal = AppTokens.SpacePage),
                 unitText = "颜色越深，在馆越久（签到→签离）",
             )
             Text(
                 text = "按签到日统计；未签到、未签离或违约的记录不计入。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = AppTokens.SpacePage),
             )
         }
     }
@@ -307,7 +308,7 @@ private fun RecordsEmptyCard(showReneges: Boolean) {
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(AppTokens.SpaceCard),
         )
     }
 }
@@ -326,7 +327,7 @@ private fun RecordsFooter(snap: LibRecordsSnapshot) {
 @Composable
 private fun RecordCard(record: LibRecord) {
     GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     record.title.ifBlank { "（无地点信息）" },

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zzupocket.app.domain.Period
 import com.zzupocket.app.domain.RoomRow
+import com.zzupocket.app.ui.theme.AppSemanticColors
 
 /** 表头：教室号列 + 各节次序号；序号上方按会话组标出上午/下午/晚上；当前时间的节次高亮 */
 @Composable
@@ -95,8 +96,7 @@ internal fun UnitHeaderRow(periods: List<Period>, marks: List<UnitDivider?>, cur
 @Composable
 internal fun UnitDividerMark(height: Dp, kind: UnitDivider) {
     val session = kind == UnitDivider.SESSION
-    val lineColor = MaterialTheme.colorScheme.outlineVariant
-        .copy(alpha = if (session) 0.75f else 0.45f)
+    val lineColor = if (session) AppSemanticColors.unitDividerStrong() else AppSemanticColors.unitDividerWeak()
     Box(
         Modifier
             .width(if (session) UNIT_SESSION_GAP else UNIT_PAIR_GAP)
@@ -137,7 +137,7 @@ internal fun RoomRowView(
 ) {
     val occupiedColor = MaterialTheme.colorScheme.primary
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant
-    val highlight = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)
+    val highlight = AppSemanticColors.roomHighlight()
     val cells = if (room.occupied.size >= unitMarks.size) {
         room.occupied
     } else {

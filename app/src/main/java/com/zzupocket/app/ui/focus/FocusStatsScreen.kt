@@ -81,6 +81,7 @@ import com.zzupocket.app.ui.components.StatTile
 import com.zzupocket.app.ui.components.StudyEmptyText
 import com.zzupocket.app.ui.components.SubjectLegendRow
 import com.zzupocket.app.ui.theme.AppTokens
+import com.zzupocket.app.ui.theme.AppSemanticColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
@@ -387,7 +388,10 @@ fun FocusStatsScreen(
 
             // 热力图：保留 53 周 + 固定四档；点格子只弹“日期 + 当天总时长”。
             GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    Modifier.padding(vertical = AppTokens.SpaceCard),
+                    verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall),
+                ) {
                     SectionHeader(
                         title = "学习热力图",
                         subtitle = "每天净学习时长 · 颜色越深时长越多",
@@ -681,7 +685,7 @@ private fun TrendBar(
     val selected = spec.selected
     val color = when {
         selected -> MaterialTheme.colorScheme.primary
-        bucket.seconds > 0 -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+        bucket.seconds > 0 -> AppSemanticColors.chartBar()
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     Column(

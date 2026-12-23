@@ -59,6 +59,7 @@ import com.zzupocket.app.domain.CardTotals
 import com.zzupocket.app.domain.CardTransaction
 import com.zzupocket.app.ui.components.RelativeTime
 import com.zzupocket.app.ui.components.FailureCard
+import com.zzupocket.app.ui.theme.AppTokens
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -96,12 +97,12 @@ fun CardScreen(
         },
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = AppTokens.SpacePage),
+            verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceBetweenCards),
         ) {
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "校园卡余额",
                             style = MaterialTheme.typography.labelMedium,
@@ -136,7 +137,7 @@ fun CardScreen(
             item { PeriodCard("今天", state.summary.today) }
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "周 · 月 · 年",
                             style = MaterialTheme.typography.titleSmall,
@@ -153,7 +154,7 @@ fun CardScreen(
             if (state.summary.byMerchant.isNotEmpty()) {
                 item {
                     GlassCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = "钱花在哪了",
                                 style = MaterialTheme.typography.titleSmall,
@@ -190,7 +191,7 @@ fun CardScreen(
             if (state.summary.incomeSources.isNotEmpty()) {
                 item {
                     GlassCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
                             Text(
                                 text = "充值来源",
                                 style = MaterialTheme.typography.titleSmall,
@@ -485,7 +486,7 @@ private fun FilterSheet(
 @Composable
 private fun PeriodCard(title: String, totals: CardTotals) {
     GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
