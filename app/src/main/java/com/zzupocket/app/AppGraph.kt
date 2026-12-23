@@ -12,6 +12,7 @@ import com.zzupocket.app.data.eas.RoomProbe
 import com.zzupocket.app.data.ecard.EcardClient
 import com.zzupocket.app.data.ecard.EcardProbe
 import com.zzupocket.app.data.prefs.CardBalanceStore
+import com.zzupocket.app.data.prefs.FocusAutoBackupStore
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.prefs.LoginPrefsStore
 import com.zzupocket.app.data.prefs.UiPrefsStore
@@ -272,6 +273,11 @@ object AppGraph {
     }
 
     val focusPrefsStore: FocusPrefsStore by lazy { FocusPrefsStore(appContext, json) }
+
+    /** 恢复前自动快照的本地目录（App 私有 filesDir/focus_backup_auto，不进云备份）。 */
+    val focusAutoBackupStore: FocusAutoBackupStore by lazy {
+        FocusAutoBackupStore(java.io.File(appContext.filesDir, "focus_backup_auto"))
+    }
 
     val pomodoroNotifications: PomodoroNotifications by lazy { PomodoroNotifications(appContext) }
 
