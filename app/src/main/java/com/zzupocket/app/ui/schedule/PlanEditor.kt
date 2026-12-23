@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.zzupocket.app.core.ScheduleText
+import com.zzupocket.app.ui.theme.AppPlanColors
 import com.zzupocket.app.domain.Plan
 import com.zzupocket.app.domain.PlanColor
 import com.zzupocket.app.domain.PlanKind
@@ -53,7 +54,7 @@ private val QUICK_NAMES = listOf("自习", "实验", "复习", "作业", "论文
 /** 自定义日程在网格/今天里的底色。深浅模式各调一档透明度，保证字看得清 */
 fun planBlockColor(colorKey: String?, dark: Boolean): Color {
     val color = PlanColor.of(colorKey) ?: PlanColor.DEFAULT
-    return Color(color.argb).copy(alpha = if (dark) 0.34f else 0.52f)
+    return AppPlanColors.planBlockFill(Color(color.argb), dark)
 }
 
 /** 新建 / 编辑自定义日程。

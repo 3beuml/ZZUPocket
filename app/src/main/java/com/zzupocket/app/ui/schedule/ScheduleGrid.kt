@@ -58,6 +58,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
+import com.zzupocket.app.ui.theme.AppScheduleColors
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -198,7 +199,7 @@ internal fun ScheduleGrid(
                         // 与网格部分的淡底色连成一根"立柱"标出"今天在哪"
                         if (isToday && todayTint != null) {
                             Modifier.background(
-                                todayTint.copy(alpha = 0.30f),
+                                AppScheduleColors.todayColumnTint(todayTint, strong = true),
                                 RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
                             )
                         } else {
@@ -233,7 +234,7 @@ internal fun ScheduleGrid(
         }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            val gridLine = AppScheduleColors.gridLine()
             Row(
                 modifier = Modifier.fillMaxWidth().drawBehind {
                     val unitW = UNIT_COL_WIDTH.toPx()
@@ -301,7 +302,7 @@ internal fun ScheduleGrid(
                             // 今天整列铺一层淡底色，和表头的强调连成一根"立柱"；
                             // 网格部分比表头更淡，不抢课程块本身的颜色
                             if (isTodayColumn && todayTint != null) {
-                                Modifier.background(todayTint.copy(alpha = 0.15f))
+                                Modifier.background(AppScheduleColors.todayColumnTint(todayTint, strong = false))
                             } else {
                                 Modifier
                             },
@@ -478,14 +479,7 @@ private fun DayColumn(
  */
 @Composable
 private fun examBlockColors(dark: Boolean): Pair<Color, Color> {
-    val scheme = MaterialTheme.colorScheme
-    return if (dark) {
-        // 往黑里压 32%：保留 tertiary 色相，同时把块底降到与课程块相近的暗度；
-        // 压暗后 onTertiaryContainer 对比度不够，文字固定用白色
-        lerp(scheme.tertiaryContainer, Color.Black, 0.32f) to Color.White
-    } else {
-        scheme.tertiaryContainer to scheme.onTertiaryContainer
-    }
+    return AppScheduleColors.examBlockColors(dark)
 }
 
 @Composable
@@ -679,7 +673,7 @@ private fun BoxScope.ExamBody(
                             text = timeFit.text,
                             fontSize = timeFit.fontSp.sp,
                             lineHeight = (timeFit.fontSp + 1f).sp,
-                            color = fg.copy(alpha = 0.85f),
+                            color = AppScheduleColors.blockSecondaryText(fg),
                             maxLines = 1,
                             softWrap = false,
                             textAlign = TextAlign.Center,
@@ -695,7 +689,7 @@ private fun BoxScope.ExamBody(
                         text = fit.text,
                         fontSize = fit.fontSp.sp,
                         lineHeight = (fit.fontSp + 1.5f).sp,
-                        color = fg.copy(alpha = 0.85f),
+                        color = AppScheduleColors.blockSecondaryText(fg),
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.align(Alignment.TopCenter),
@@ -707,7 +701,7 @@ private fun BoxScope.ExamBody(
                         text = fit.text,
                         fontSize = fit.fontSp.sp,
                         lineHeight = (fit.fontSp + 1.5f).sp,
-                        color = fg.copy(alpha = 0.85f),
+                        color = AppScheduleColors.blockSecondaryText(fg),
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.align(Alignment.BottomCenter),
@@ -872,7 +866,7 @@ private fun ExamCenter(
             Text(
                 text = placeText,
                 style = placeStyle,
-                color = fg.copy(alpha = 0.85f),
+                color = AppScheduleColors.blockSecondaryText(fg),
                 maxLines = placeLines,
                 overflow = TextOverflow.Clip,
                 textAlign = TextAlign.Center,
@@ -1250,4 +1244,3 @@ private fun Modifier.dashedBorder(
         ),
     )
 }
-

@@ -4,10 +4,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * 最小设计底座（P0 学习统计重构）：只定义统计页用到的间距/圆角与图表色板。
+ * 设计底座：间距 / 圆角 / 图表色板。
  *
  * 不重写 [ZZUPocketTheme]：动态取色、8 个预设、深浅色、深色对比度、深色保留颜色保持原样。
- * 后续全局视觉审计时再扩展为全 App 的 token；现在只服务于学习记录模块，避免过度设计。
+ * 页面里反复出现的语义色（某主题色 + 固定透明度）在 [AppSemanticColors]。
  */
 object AppTokens {
     /** 页面左右边距 / 卡片内边距。 */

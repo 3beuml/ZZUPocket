@@ -54,6 +54,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
+import com.zzupocket.app.ui.theme.AppScheduleColors
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -177,7 +178,7 @@ internal fun CourseDetailSheet(
                         modifier = Modifier
                             .border(
                                 1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                AppScheduleColors.badgeBorder(),
                                 RoundedCornerShape(4.dp),
                             )
                             .padding(horizontal = 5.dp, vertical = 1.dp),
@@ -367,4 +368,3 @@ private fun DetailRow(label: String, value: String) {
         Text(text = value, style = MaterialTheme.typography.bodyMedium)
     }
 }
-

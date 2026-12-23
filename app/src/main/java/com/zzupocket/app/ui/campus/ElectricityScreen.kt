@@ -56,6 +56,7 @@ import com.zzupocket.app.domain.DayUsage
 import com.zzupocket.app.domain.EnergyStats
 import com.zzupocket.app.ui.components.RelativeTime
 import com.zzupocket.app.ui.components.FailureCard
+import com.zzupocket.app.ui.theme.AppTokens
 import java.time.format.DateTimeFormatter
 
 private val DAY_FMT = DateTimeFormatter.ofPattern("M月d日")
@@ -132,8 +133,8 @@ fun ElectricityScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = AppTokens.SpacePage),
+            verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceBetweenCards),
         ) {
             Spacer(Modifier.height(2.dp))
 
@@ -242,7 +243,7 @@ fun ElectricityScreen(
             }
 
             GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
                     Row(Modifier.fillMaxWidth()) {
                         BigStat(
                             label = "昨日消耗",
@@ -272,7 +273,7 @@ fun ElectricityScreen(
             }
 
             GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "每日用电量",
@@ -347,7 +348,7 @@ fun ElectricityScreen(
             }
 
             GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceBetweenCards)) {
                     Text(
                         text = "余额趋势",
                         style = MaterialTheme.typography.titleSmall,
@@ -379,7 +380,7 @@ fun ElectricityScreen(
 
             if (state.dayRows.isNotEmpty()) {
                 GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "按日明细",
                             style = MaterialTheme.typography.titleSmall,
@@ -521,7 +522,7 @@ private fun RoomSetupCard(
     onReadFromSchool: () -> Unit,
 ) {
     GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
             Text("还没有设置宿舍房间", style = MaterialTheme.typography.titleSmall)
             HintText("电费按房间查，先选一次")
             DescriptionText("可读取账户绑定房间，或选楼栋 → 房号（自动带出照明 / 空调）")

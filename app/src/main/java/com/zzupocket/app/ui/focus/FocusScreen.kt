@@ -94,6 +94,7 @@ import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
 import com.zzupocket.app.domain.FocusRecord
 import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.ui.nav.DOCK_CLEARANCE
+import com.zzupocket.app.ui.theme.AppTokens
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.FocusTag
 import com.zzupocket.app.domain.Phase
@@ -222,10 +223,10 @@ fun FocusScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AppTokens.SpacePage)
                 // 悬浮 dock 是覆盖层：垫出尾部余量，「今天」统计卡能完整滚出胶囊
                 .padding(bottom = DOCK_CLEARANCE),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceBetweenCards),
         ) {
             Spacer(Modifier.height(2.dp))
 

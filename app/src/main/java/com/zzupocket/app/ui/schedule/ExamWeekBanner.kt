@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zzupocket.app.domain.Exam
+import com.zzupocket.app.ui.theme.AppScheduleColors
 import com.zzupocket.app.domain.grouped
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -168,7 +169,7 @@ private fun ExamRow(exam: Exam, highlighted: Boolean = false, onClick: () -> Uni
     val decoration = if (highlighted) {
         Modifier
             .clip(shape)
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+            .background(AppScheduleColors.examWeekHighlight())
             .border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
     } else {
         Modifier

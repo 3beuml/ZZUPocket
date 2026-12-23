@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.zzupocket.app.domain.FocusHeatmap
 import com.zzupocket.app.domain.FocusStats
+import com.zzupocket.app.ui.theme.AppSemanticColors
 import java.time.LocalDate
 
 /**
@@ -51,7 +52,7 @@ fun FocusHeatmap(
     val gap = cell / 6
     val headerHeight = cell * 1.2f
     val shape = RoundedCornerShape(cell / 5)
-    val baseColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+    val baseColor = AppSemanticColors.heatmapBase()
     val overlayColor = MaterialTheme.colorScheme.primary
     val todayRing = MaterialTheme.colorScheme.outline
     val selectedRing = MaterialTheme.colorScheme.primary
@@ -172,7 +173,7 @@ fun HeatmapLegend(
                 Modifier
                     .size(cell)
                     .clip(shape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                    .background(AppSemanticColors.heatmapBase())
                     .then(
                         if (tier > 0) {
                             Modifier.background(
@@ -195,4 +196,3 @@ fun HeatmapLegend(
         )
     }
 }
-

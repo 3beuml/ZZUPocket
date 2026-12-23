@@ -1,4 +1,4 @@
-﻿package com.zzupocket.app.ui.schedule
+package com.zzupocket.app.ui.schedule
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.core.log.AppLog
+import com.zzupocket.app.ui.theme.AppOverlayColors
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.domain.UiPrefs
 import kotlinx.coroutines.Dispatchers
@@ -244,14 +245,14 @@ fun BackgroundCropScreen(
                         dstSize = IntSize(frame.dstW.roundToInt(), frame.dstH.roundToInt()),
                         filterQuality = FilterQuality.Medium,
                     )
-                    val line = Color.White.copy(alpha = 0.45f)
+                    val line = AppOverlayColors.cropGuide
                     val cols = prefs.dayCount
                     // 网格区域在整页里的位置：先画一个虚线外框，再在框内画节次/星期参考线
                     val gridTop = gridTopPx.coerceIn(0f, size.height)
                     val gridBottom = (gridTop + gridHeightPx).coerceIn(gridTop, size.height)
                     val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 10f))
                     drawRect(
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = AppOverlayColors.cropGuideLabel,
                         topLeft = Offset(0f, gridTop),
                         size = Size(size.width, gridBottom - gridTop),
                         style = Stroke(width = 2f, pathEffect = dash),
@@ -266,7 +267,7 @@ fun BackgroundCropScreen(
                         val y = gridTop + (gridBottom - gridTop) * r / 10f
                         drawLine(line, Offset(innerLeft, y), Offset(size.width, y), strokeWidth = 1f)
                     }
-                    drawRect(Color.White.copy(alpha = 0.9f), style = Stroke(width = 2f))
+                    drawRect(AppOverlayColors.cropGuideStrong, style = Stroke(width = 2f))
                 }
             }
 

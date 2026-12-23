@@ -44,6 +44,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.ui.components.GlassCard
+import com.zzupocket.app.ui.theme.AppTokens
+import com.zzupocket.app.ui.theme.AppSemanticColors
 import com.zzupocket.app.core.ScheduleText
 import com.zzupocket.app.data.repo.ScheduleRepository
 import com.zzupocket.app.domain.FocusRecord
@@ -242,7 +244,7 @@ fun TodayTimelineCard(
     GlassCard(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpenSchedule),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.CalendarMonth,
@@ -426,7 +428,7 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
                     // 胶囊底纹与该行内容区的轻底色同色系，远看就是同一段的强调
                     modifier = Modifier
                         .background(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+                            AppSemanticColors.ongoingTint(),
                             RoundedCornerShape(4.dp),
                         )
                         .padding(horizontal = 4.dp, vertical = 1.dp),
@@ -460,7 +462,7 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
                 Modifier
                     .weight(1f)
                     .background(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+                        AppSemanticColors.ongoingTint(),
                         RoundedCornerShape(8.dp),
                     )
                     .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -473,10 +475,10 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
             if (entry.hasUnresolvedConflict) {
                 // 复用课表的警示色；图标、浅底与边框使它区别于轴上的红色「现在」。
                 Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    color = AppSemanticColors.conflictContainer(),
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, AppSemanticColors.conflictBorder()),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {

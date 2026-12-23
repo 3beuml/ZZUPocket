@@ -160,8 +160,8 @@ report "架构违规：data 层反向依赖了 ui ——" "$data_bad"
 # 匹配代码行（先去掉注释）里的：颜色字面量、纯白纯黑、透明度覆写、阴影。
 # 例外是"本来就该写数值"的地方：tokens 本身与两个基础容器、配色算法、壁纸图层（给图片加遮罩）。
 # 路径分隔符在 Windows 上可能是反斜杠，所以匹配时两种都认。
-STYLE_ALLOW='ui[\\/](theme[\\/](AppStyle|AppTokens|MaterialYouScheme)|components[\\/](GlassCard|FloatingDock)|schedule[\\/]WallpaperLayers)\.kt:'
-STYLE_BASELINE=45
+STYLE_ALLOW='ui[\\/](theme[\\/](AppStyle|AppTokens|AppSemanticColors|AppSurfaceColors|AppScheduleColors|AppOverlayColors|AppPlanColors|MaterialYouScheme)|components[\\/](GlassCard|FloatingDock)|schedule[\\/]WallpaperLayers)\.kt:'
+STYLE_BASELINE=0
 style_hits=$(grep -rnE 'Color\(0x|Color\.(White|Black)|\.copy\(alpha|\.shadow\(' "$SRC/ui" --include='*.kt' 2>/dev/null \
   | tr -d '\r' \
   | grep -vE ':[0-9]+: *(//|\*)' \
