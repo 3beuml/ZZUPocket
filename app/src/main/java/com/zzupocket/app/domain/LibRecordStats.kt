@@ -32,6 +32,8 @@ data class LibRecord(
     val signInTime: String?,
     /** 签离时间（座位记录；形如 "15:47"，空 = 未签离） */
     val signOutTime: String? = null,
+    /** 区域（原始 nameMerge，如"主校区图书馆-三楼-三楼西"；空 = 未知）。只用于"常去区域"聚合，不展示座位号 */
+    val venue: String = "",
     /** 热力图聚合日（解析不出 = null，不进图） */
     val day: LocalDate?,
     /** 原始条目（详情展开/未来扩展用） */
@@ -49,6 +51,7 @@ data class LibRecord(
                 range = LibRecordParse.rangeText(raw),
                 signInTime = text(raw, "signInTime")?.takeIf { it.isNotBlank() },
                 signOutTime = text(raw, "signOutTime")?.takeIf { it.isNotBlank() },
+                venue = venue,
                 day = LibRecordParse.firstReservationDay(raw),
                 raw = raw,
             )
@@ -65,6 +68,7 @@ data class LibRecord(
                 range = LibRecordParse.rangeText(raw),
                 signInTime = null,
                 signOutTime = null,
+                venue = venue,
                 day = LibRecordParse.firstReservationDay(raw),
                 raw = raw,
             )
@@ -122,6 +126,9 @@ object LibRecordStats {
         }
         return out
     }
+
+    /** 签到时刻（座位记录；解析不出 = null）。在馆时段/星期统计按它归桶。 */
+    fun signInAt(record: LibRecord): LocalDateTime? = parseDateTime(record.signInTime)
 
     /**
      * 在馆时长分档（分钟）：0 / 不到 1 小时 / 1–2 小时 / 2–4 小时 / 4 小时以上。

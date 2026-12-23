@@ -78,6 +78,8 @@ data class LibRecordsState(
     val loadCause: Throwable? = null,
     val showReneges: Boolean = false,
     val selectedDay: LocalDate? = null,
+    /** 「在馆习惯」区块是否展开（默认展开；用户可收起）。 */
+    val insightsExpanded: Boolean = true,
 ) {
     /** 整页没内容可看（无缓存且现拉失败）→ 换"去登录"指引 */
     val needRelogin: Boolean get() = snapshot == null && loadFailed
@@ -127,6 +129,8 @@ class LibRecordsViewModel : ViewModel() {
     fun toggleTab(reneges: Boolean) = _state.update { it.copy(showReneges = reneges, selectedDay = null) }
 
     fun selectDay(day: LocalDate?) = _state.update { it.copy(selectedDay = day) }
+
+    fun toggleInsights() = _state.update { it.copy(insightsExpanded = !it.insightsExpanded) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -176,6 +180,7 @@ fun LibRecordsScreen(
                 actions = RecordsActions(
                     onSelectDay = { vm.selectDay(it) },
                     onToggleTab = { vm.toggleTab(it) },
+                    onToggleInsights = { vm.toggleInsights() },
                     onOpenLibrary = onOpenLibrary,
                     onRetry = { vm.refresh() },
                 ),
@@ -188,6 +193,7 @@ fun LibRecordsScreen(
 private data class RecordsActions(
     val onSelectDay: (LocalDate?) -> Unit,
     val onToggleTab: (Boolean) -> Unit,
+    val onToggleInsights: () -> Unit,
     val onOpenLibrary: () -> Unit,
     val onRetry: () -> Unit,
 )
@@ -221,6 +227,7 @@ private fun RecordsBody(
             }
         }
         item { RecordsHeatmapCard(state, snap, today, actions.onSelectDay) }
+        item { LibVisitInsightsSection(snap.insights, state.insightsExpanded, actions.onToggleInsights) }
         item { RecordsTabs(state, snap, actions.onToggleTab) }
         if (list.isEmpty()) item { RecordsEmptyCard(state.showReneges) }
         items(list) { record -> RecordCard(record) }
