@@ -351,7 +351,9 @@ fun CampusScreen(actions: SettingsActions) {
                 }
             }
 
-            // 「关于」「反馈与诊断」都是"应用自身"的事，和检测更新一起归到「应用」一组
+            // 「关于」「反馈与诊断」都是"应用自身"的事，和检测更新一起归到「应用」一组。
+            // 顺序（2026-12-24）：备份 → 反馈与诊断 → 检测更新 → 关于 → 开发者工具（仅开发者模式）。
+            // 遇到问题先找反馈与诊断；更新与关于是元信息放后面；开发者工具最后且默认不可见。
             GroupTitle("应用")
             EntryCard {
                 Entry(
@@ -359,6 +361,14 @@ fun CampusScreen(actions: SettingsActions) {
                     "学习记录备份",
                     "导出/恢复 JSON · 换机或卸载前保存",
                     actions.onOpenFocusBackup,
+                )
+                // 普通用户也能进的反馈入口：导出诊断日志、看登录状态详情、清除本地数据。
+                // 以前日志导出只在开发者工具里，失败提示写着"导出日志反馈"却走不通。
+                Entry(
+                    Icons.Filled.Feedback,
+                    "反馈与诊断",
+                    "导出日志 · 登录状态详情 · 清除本地数据",
+                    actions.onOpenFeedback,
                 )
                 // 有新 release 时副标题直接给出结论 + 图标红点；否则留一句"手动检查"的引导。
                 Entry(
@@ -374,14 +384,6 @@ fun CampusScreen(actions: SettingsActions) {
                     alwaysShowSubtitle = true,
                     badge = showDot,
                 )
-                // 普通用户也能进的反馈入口：导出诊断日志、看登录状态详情、清除本地数据。
-                // 以前日志导出只在开发者工具里，失败提示写着"导出日志反馈"却走不通。
-                Entry(
-                    Icons.Filled.Feedback,
-                    "反馈与诊断",
-                    "导出日志 · 登录状态详情 · 清除本地数据",
-                    actions.onOpenFeedback,
-                )
                 Entry(Icons.Filled.Info, "关于", "数据来源、隐私与致谢", actions.onOpenAbout)
                 // 开发者工具：**只在开发者模式开启后出现**，与上面的条目同级。
                 // 不开时这一行完全不存在，普通用户看不到任何痕迹。
@@ -389,7 +391,7 @@ fun CampusScreen(actions: SettingsActions) {
                     Entry(
                         Icons.Filled.BugReport,
                         "开发者工具",
-                        "接口自检 · 诊断输出 · 危险操作",
+                        "接口自检 · 小组件几何 · 退出开发者模式",
                         actions.onOpenDeveloperTools,
                     )
                 }

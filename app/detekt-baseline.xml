@@ -92,7 +92,7 @@
     <ID>InstanceOfCheckForException:ScheduleViewModel.kt$ScheduleViewModel$e is kotlinx.coroutines.CancellationException</ID>
     <ID>LargeClass:ScheduleViewModel.kt$ScheduleViewModel : ViewModel</ID>
     <ID>LargeClass:WidgetScheduleTest.kt$WidgetScheduleTest</ID>
-    <ID>LongMethod:AboutScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AboutScreen( onBack: () -&gt; Unit, onOpenDeveloperTools: (() -&gt; Unit)? = null, )</ID>
+    <ID>LongMethod:AboutScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AboutScreen( onBack: () -&gt; Unit, )</ID>
     <ID>LongMethod:AiProviderScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AiProviderScreen( onBack: () -&gt; Unit, vm: AiProviderViewModel = viewModel(), )</ID>
     <ID>LongMethod:AppNav.kt$@Composable fun AppNav(initialRoute: String? = null, routeToken: Int = 0)</ID>
     <ID>LongMethod:AppNav.kt$@Composable private fun NewsRadarHost( isTab: Boolean, onBack: (() -&gt; Unit)?, detailArticle: NewsArticle?, onDetailArticleChange: (NewsArticle?) -&gt; Unit, onOpenAiProvider: () -&gt; Unit, )</ID>
@@ -111,7 +111,7 @@
     <ID>LongMethod:Countdown.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun CountdownManageDialog( countdowns: List&lt;Countdown&gt;, enabled: Boolean, onDismiss: () -&gt; Unit, onAdd: (String, Long) -&gt; Unit, onRemove: (Long) -&gt; Unit, onToggleAll: (Boolean) -&gt; Unit, )</ID>
     <ID>LongMethod:CourseOverviewScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CourseOverviewScreen( semesterId: Int, onBack: () -&gt; Unit, vm: ScheduleViewModel = viewModel(), )</ID>
     <ID>LongMethod:DemoSeedReceiver.kt$DemoSeedReceiver$private suspend fun seed()</ID>
-    <ID>LongMethod:DeveloperToolsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun DeveloperToolsScreen( onBack: () -&gt; Unit, onOpenProbes: () -&gt; Unit, onOpenDiagnostics: () -&gt; Unit, )</ID>
+    <ID>LongMethod:DeveloperToolsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun DeveloperToolsScreen( onBack: () -&gt; Unit, onOpenProbes: () -&gt; Unit, )</ID>
     <ID>LongMethod:DiagnosticsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun DiagnosticsScreen( onBack: () -&gt; Unit, onLoggedOut: () -&gt; Unit, mode: DiagMode = DiagMode.ACCOUNT, /** 账号页的「去登录 / 重新登录」 */ onOpenLogin: () -&gt; Unit = {}, vm: DiagnosticsViewModel = viewModel(), )</ID>
     <ID>LongMethod:DisplaySettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun DisplaySettingsScreen( onBack: () -&gt; Unit, onOpenCrop: (Uri) -&gt; Unit = {}, onRecrop: () -&gt; Unit = {}, /** 「课程总览」入口（原顶栏图标移到设置页里） */ onOpenOverview: (Int) -&gt; Unit = {}, vm: DisplaySettingsViewModel = viewModel(), )</ID>
     <ID>LongMethod:DisplaySettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable private fun WeekSettingsCard( week: WeekUi, onSetWeekStart: (java.time.LocalDate) -&gt; Unit, onSetCurrentWeek: (Int) -&gt; Unit, onSetTotal: (Int?) -&gt; Unit, onSetStartDay: (com.zzupocket.app.core.WeekStartDay) -&gt; Unit, onReset: () -&gt; Unit, )</ID>

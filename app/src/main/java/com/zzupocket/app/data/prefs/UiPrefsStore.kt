@@ -256,7 +256,7 @@ class UiPrefsStore(context: Context) {
     suspend fun previewLastDate(): Long? = store.data.first()[KEY_PREVIEW_LAST]
     suspend fun setPreviewLastDate(epochDay: Long) = store.edit { p -> p[KEY_PREVIEW_LAST] = epochDay }
 
-    /** 开发者模式：开启后关于页出现「开发者工具」入口（连点版本号 7 次触发） */
+    /** 开发者模式：开启后「设置 → 应用」出现「开发者工具」入口（连点版本号 7 次触发） */
     suspend fun setDeveloperModeEnabled(v: Boolean) = store.edit { p -> p[KEY_DEVELOPER_MODE] = v }
 
     suspend fun setClassReminderLeadMinutes(v: Int) = store.edit { p ->

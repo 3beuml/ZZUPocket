@@ -470,6 +470,10 @@ fun DiagnosticsScreen(
     val status = state.status
     val context = LocalContext.current
     val probeOnly = mode == DiagMode.PROBES
+    // 小组件几何从「只看 debug 包」改成「看开发者模式」：release 包开了开发者模式也能用，
+    // 普通用户永远看不到（2026-12-24）。
+    val uiPrefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = null)
+    val developerMode = uiPrefs?.developerModeEnabled == true
 
     // 从登录页回来时重读一次登录态、学号和到期时间：页面还在返回栈里，ViewModel 不会重建
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.reload() }
@@ -749,48 +753,8 @@ fun DiagnosticsScreen(
                 }
 
 
-                // ── 小组件几何（排障数据）────────────────────────────────────
-                // 桌面组件显示不对时的反馈凭据：报数偏差/字体度量/尺寸通道三类问题，
-                // 这张卡片的截图基本都能定位。ycli：只读几何，无个人信息。
-                // 2026-11-13 起与自检工具同策略：release 不再显示（普通用户界面上
-                // 不出现检测类内容），排障时装 debug 包。
-                if (BuildConfig.DEBUG || SHOW_PROBES_IN_RELEASE) {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable { vm.toggleWidgetCard() },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                if (state.widgetOpen) "小组件几何（收起）" else "小组件几何（排障用，点开）",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(if (state.widgetOpen) "▲" else "▼", style = MaterialTheme.typography.titleSmall)
-                        }
-                        if (state.widgetOpen) {
-                            Text(
-                                "桌面小组件显示不正常时，把这整张卡片截图发到反馈里即可（只含尺寸数据，无个人信息）。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(
-                                    onClick = { vm.refreshWidgets() },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                ) {
-                                    Text("重新采集", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            Text(
-                                state.widgetReport.ifBlank { "正在采集…" },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            )
-                        }
-                    }
-                }
-                }
+                // 「小组件几何」已移到开发者工具 → 接口自检（由开发者模式控制），
+                // 不再出现在普通用户的反馈页。
 
             }
 
@@ -1211,13 +1175,23 @@ fun DiagnosticsScreen(
             }
             }  // 自检工具只在 probeOnly 模式渲染
 
-            // ── 诊断日志导出 ─────────────────────────────────────────────
-            // 自检模式下放在工具区后面（反馈页里同一张卡放在最上面）。
-            // 日志本身在 filesDir/logs，只有点「导出」才会复制到 cache 并经 FileProvider 分享。
-            if (probeOnly) {
-                DiagLogCard()
-                Spacer(Modifier.height(12.dp))
+            // ── 小组件几何（排障数据，仅开发者模式）─────────────────────
+            // 桌面组件显示不对时的反馈凭据：报数偏差/字体度量/尺寸通道三类问题，
+            // 这张卡片的截图基本都能定位。只读几何，无个人信息。
+            // 2026-12-24：从「BuildConfig.DEBUG」改成「开发者模式」控制并移到接口自检页，
+            // release 包开了开发者模式也能用；普通用户看不到。
+            if (probeOnly && developerMode) {
+                WidgetGeometryCard(
+                    open = state.widgetOpen,
+                    report = state.widgetReport,
+                    onToggle = vm::toggleWidgetCard,
+                    onRefresh = vm::refreshWidgets,
+                )
             }
+
+            // ── 诊断日志导出 ─────────────────────────────────────────────
+            // 只在「反馈与诊断」顶部放一张（见上方 DiagLogCard()）——自检页底部不再重复。
+            // 日志本身在 filesDir/logs，只有点「导出」才会复制到 cache 并经 FileProvider 分享。
 
             Spacer(Modifier.height(24.dp))
         }
@@ -1322,6 +1296,55 @@ private fun DiagLogCard() {
                     DiagLogExporter.clear(context)
                     logSize = DiagLogExporter.sizeText()
                 }) { Text("清空") }
+            }
+        }
+    }
+}
+
+/**
+ * 小组件几何（排障数据，仅开发者模式下的接口自检页）：
+ * 桌面组件显示不对时的反馈凭据——报数偏差/字体度量/尺寸通道三类问题，截图基本都能定位。
+ * 只读几何，无个人信息。
+ */
+@Composable
+private fun WidgetGeometryCard(
+    open: Boolean,
+    report: String,
+    onToggle: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (open) "小组件几何（收起）" else "小组件几何（排障用，点开）",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(if (open) "▲" else "▼", style = MaterialTheme.typography.titleSmall)
+            }
+            if (open) {
+                Text(
+                    "桌面小组件显示不正常时，把这整张卡片截图发到反馈里即可（只含尺寸数据，无个人信息）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = onRefresh,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text("重新采集", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Text(
+                    report.ifBlank { "正在采集…" },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                )
             }
         }
     }
