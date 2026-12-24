@@ -106,4 +106,45 @@ class FocusRecordListTest {
             FocusRecordList.customRangeWindow(a, b, zone),
         )
     }
+
+    @Test
+    fun `某天摘要只统计学习段且合计秒数按非负累加`() {
+        val records = listOf(
+            focus(at(2026, 12, 24, 9), seconds = 1200, tagName = "数学"),
+            focus(at(2026, 12, 24, 10), seconds = 1800, tagName = "英语"),
+            focus(at(2026, 12, 24, 10, 30), seconds = 300, phase = Phase.SHORT_BREAK, tagName = "休息"),
+            focus(at(2026, 12, 24, 11), seconds = -50, tagName = "数学"),
+        )
+        val summary = FocusRecordList.daySummary(records)
+        assertEquals(3, summary.count)
+        assertEquals(1200 + 1800, summary.totalSeconds)
+    }
+
+    @Test
+    fun `空的记录摘要为零`() {
+        assertEquals(FocusRecordList.DaySummary(0, 0), FocusRecordList.daySummary(emptyList()))
+    }
+
+    @Test
+    fun `默认只展开最近的一天`() {
+        val grouped = FocusRecordList.groupByDay(
+            listOf(
+                focus(at(2026, 12, 22, 9)),
+                focus(at(2026, 12, 23, 9)),
+                focus(at(2026, 12, 24, 9)),
+            ),
+            zone,
+        )
+        assertEquals(LocalDate.of(2026, 12, 24), FocusRecordList.defaultExpandedDay(grouped))
+        assertEquals(null, FocusRecordList.defaultExpandedDay(emptyMap()))
+        // 筛选后只剩较早的一天：默认展开的那天随之变成它
+        val filtered = FocusRecordList.groupByDay(
+            FocusRecordList.filterBySubject(
+                listOf(focus(at(2026, 12, 22, 9), tagName = "数学"), focus(at(2026, 12, 24, 9), tagName = "英语")),
+                "数学",
+            ),
+            zone,
+        )
+        assertEquals(LocalDate.of(2026, 12, 22), FocusRecordList.defaultExpandedDay(filtered))
+    }
 }

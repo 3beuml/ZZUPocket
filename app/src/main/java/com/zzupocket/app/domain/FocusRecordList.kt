@@ -33,6 +33,25 @@ object FocusRecordList {
             .mapValues { (_, list) -> list.sortedByDescending { it.startedAt } }
             .toSortedMap(compareByDescending { it })
 
+    /** 某一天（或任意一组记录）的摘要：学习条数 + 合计净学习秒数。 */
+    data class DaySummary(val count: Int, val totalSeconds: Int)
+
+    /**
+     * 折叠头的摘要：条数与合计净学习秒数，口径同 [groupByDay]（只统计 FOCUS 段、
+     * 负秒按 0）。用于「全部学习记录」按天折叠时的「N 条 · 合计 X」。
+     */
+    fun daySummary(records: List<FocusRecord>): DaySummary =
+        records.filter { it.phase == Phase.FOCUS }
+            .fold(DaySummary(0, 0)) { acc, r ->
+                DaySummary(acc.count + 1, acc.totalSeconds + r.actualSeconds.coerceAtLeast(0))
+            }
+
+    /**
+     * 默认展开哪一天：**最近的一天**（[groupByDay] 的键按日期倒序，取第一个）。
+     * 空表返回 null（没有可展开的天）；更早的天默认收起。
+     */
+    fun defaultExpandedDay(grouped: Map<LocalDate, List<FocusRecord>>): LocalDate? = grouped.keys.firstOrNull()
+
     /** 自定义范围归一：保证 start ≤ end（用户可能先选结束日再选开始日）。 */
     fun normalizeRange(start: LocalDate, end: LocalDate): Pair<LocalDate, LocalDate> =
         if (start.isAfter(end)) end to start else start to end
