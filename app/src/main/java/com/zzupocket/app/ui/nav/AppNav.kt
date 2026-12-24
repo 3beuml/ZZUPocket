@@ -402,18 +402,12 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     )
                 }
                 composable(ROUTE_ABOUT) {
-                    AboutScreen(
-                        onBack = { navController.popBackStack() },
-                        // 开发者模式开启时才用得上（AboutScreen 内部也判了 prefs）
-                        onOpenDeveloperTools = { navController.navigate(ROUTE_DEV_TOOLS) },
-                    )
+                    AboutScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ROUTE_DEV_TOOLS) {
                     com.zzupocket.app.ui.diag.DeveloperToolsScreen(
                         onBack = { navController.popBackStack() },
                         onOpenProbes = { navController.navigate(ROUTE_PROBES) },
-                        // 开发者要看的登录状态详情、房间号、读数条数都在反馈页
-                        onOpenDiagnostics = { navController.navigate(ROUTE_FEEDBACK) },
                     )
                 }
                 composable(ROUTE_PROBES) {

@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,8 +45,11 @@ import kotlinx.coroutines.launch
  * 普通用户点「账号」会看到一堆「接口自检」卡片；而 release 包又把它们全隐藏了，
  * 用户报障时只能装 debug 包。
  *
- * 现在：**关于页连点版本号 7 次 → 开发者模式 → 这里**。
+ * 现在：**关于页或设置页页脚连点版本号 7 次 → 开发者模式 → 设置 → 应用 → 这里**。
  * 任何包都能临时开启，用完可以关掉。
+ *
+ * 2026-12-24：入口统一到「设置 → 应用 → 开发者工具」（关于页不再重复放卡片）；
+ * 并去掉「登录状态与数据」入口——它指向的「反馈与诊断」就在设置里同级，一点即到。
  *
  * ## 为什么自检用「跳转到诊断页的自检模式」而不是把代码搬过来
  *
@@ -60,7 +62,6 @@ import kotlinx.coroutines.launch
 fun DeveloperToolsScreen(
     onBack: () -> Unit,
     onOpenProbes: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = null)
@@ -109,16 +110,6 @@ fun DeveloperToolsScreen(
                 )
             }
 
-            // ── 诊断信息 ──────────────────────────────────────────────
-            GlassCard(Modifier.fillMaxWidth()) {
-                EntryRow(
-                    icon = Icons.Filled.Info,
-                    title = "登录状态与数据",
-                    subtitle = "账号信息、本地数据概况（普通用户也看得到的那个页面）",
-                    onClick = onOpenDiagnostics,
-                )
-            }
-
             // ── 危险操作 ──────────────────────────────────────────────
             if (developerMode) {
                 Text(
@@ -146,7 +137,7 @@ fun DeveloperToolsScreen(
             title = { Text("退出开发者模式？") },
             text = {
                 Text(
-                    "退出后「关于」页不再显示开发者工具入口，数据与登录状态都不受影响。" +
+                    "退出后「设置 → 应用」不再显示开发者工具入口，数据与登录状态都不受影响。" +
                         "想再进来：到关于页连点版本号 7 次。",
                 )
             },

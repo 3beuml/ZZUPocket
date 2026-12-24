@@ -52,18 +52,15 @@ private const val AUTHOR_URL = "https://github.com/3beuml"
  * 之前这里顶着一块「非官方项目」的声明（按用户要求已删除）——
  * 同样的边界说明保留在仓库 README 与 [数据与隐私] 卡里，产品内不再重复。
  *
- * 同时这里是**开发者模式的唯一入口**：连点版本号 7 次（Android 惯例）。
- * 为什么放这里：开发者工具属于「元信息」，和关于页同类；放主界面会污染日常使用。
- * 而且这解决了原来「release 包看不到任何自检工具、报障只能塞 debug 包」的问题
+ * 同时这里是**开发者模式的开关位置**：连点版本号 7 次（Android 惯例）。
+ * 开启后入口统一在「设置 → 应用 → 开发者工具」（2026-12-24 起本页不再重复放卡片）。
+ * 这解决了原来「release 包看不到任何自检工具、报障只能塞 debug 包」的问题
  * ——开关存偏好，任何包都能临时开启。
- *
- * @param onOpenDeveloperTools 非空且开发者模式开启时，页面显示「开发者工具」入口
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
-    onOpenDeveloperTools: (() -> Unit)? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
@@ -87,7 +84,11 @@ fun AboutScreen(
                 hint = null
                 scope.launch {
                     AppGraph.uiPrefsStore.setDeveloperModeEnabled(true)
-                    Toast.makeText(context, "已进入开发者模式", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        "已进入开发者模式：可在 设置 → 应用 → 开发者工具 打开",
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
             // 只在「快到目标」时提示：一开始就提示会显得吵，也容易被当成引导
@@ -146,7 +147,8 @@ fun AboutScreen(
                 Bullet("课表 / 教室占用：教务系统（按真实日期匹配，调休调课也能对上）。")
                 Bullet("电费：一卡通平台。学校不提供历史用电量接口，所以历史曲线由本机定时采样推算。")
                 Bullet("校园卡：一卡通平台消费流水（本地留存，只增不改）。")
-                Bullet("图书馆座位：内嵌学校原版网页。")
+                Bullet("图书馆座位：预约与登录走学校原版网页（内嵌 WebView）；预约记录由原生页面读取，")
+                Bullet("「在馆习惯」「我的空教室」的统计只在本机计算，不上传。")
             }
 
             AboutCard("开源与致谢") {
@@ -185,24 +187,6 @@ fun AboutScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
-            }
-
-            // 开发者模式开启后出现的入口。放最底部：它是元信息，不该抢「数据来源/致谢」的位置。
-            if (developerMode && onOpenDeveloperTools != null) {
-                Spacer(Modifier.height(8.dp))
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("开发者工具", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "接口自检、诊断输出、危险操作。仅供排查问题使用。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = onOpenDeveloperTools) { Text("打开开发者工具") }
-                    }
-                }
             }
 
             Spacer(Modifier.height(24.dp))
