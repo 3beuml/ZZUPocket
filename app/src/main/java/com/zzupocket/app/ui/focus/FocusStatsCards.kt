@@ -1,5 +1,6 @@
 package com.zzupocket.app.ui.focus
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import com.zzupocket.app.ui.components.SectionHeader
 import com.zzupocket.app.ui.components.StatTile
 import com.zzupocket.app.ui.components.StudyEmptyText
 import com.zzupocket.app.ui.components.SubjectLegendRow
+import com.zzupocket.app.ui.theme.AppMotion
 import com.zzupocket.app.ui.theme.AppTokens
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -27,7 +29,12 @@ import kotlin.math.roundToInt
 /** 概览卡：本期净学习 / 学习次数 / 日均 / 连续学习。 */
 @Composable
 internal fun StatsOverviewCard(overview: FocusAggregates.PeriodOverview, streak: Int) {
-    GlassCard(Modifier.fillMaxWidth()) {
+    // 明细表折叠展开加高度过渡（动效统一）
+    GlassCard(
+        Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = AppMotion.normal()),
+    ) {
         Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
                 StatTile(

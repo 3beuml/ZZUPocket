@@ -31,8 +31,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -80,6 +79,7 @@ import com.zzupocket.app.ui.settings.ClassReminderSettingsScreen
 import com.zzupocket.app.ui.settings.WidgetSettingsScreen
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
 import com.zzupocket.app.ui.theme.AppOverlayColors
+import com.zzupocket.app.ui.theme.AppMotion
 import com.zzupocket.app.ui.components.DockUiState
 import com.zzupocket.app.ui.components.DockTab
 import com.zzupocket.app.ui.components.FloatingDock
@@ -319,6 +319,12 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 NavHost(
                     navController = navController,
                     startDestination = Destination.TODAY.route,
+                    // 全局统一转场（动效底座 AppMotion）：原默认 crossfade ~700ms 太拖沓；
+                    // 资讯详情的专属转场在其 AnimatedVisibility 里，不受影响。
+                    enterTransition = { fadeIn(AppMotion.navFade()) },
+                    exitTransition = { fadeOut(AppMotion.navFade()) },
+                    popEnterTransition = { fadeIn(AppMotion.navFade()) },
+                    popExitTransition = { fadeOut(AppMotion.navFade()) },
                 ) {
                 composable(Destination.TODAY.route) {
                     TodayScreen(
@@ -674,9 +680,9 @@ private fun NewsRadarHost(
         )
         AnimatedVisibility(
             visible = detailArticle != null,
-            enter = fadeIn(tween(180)) +
+            enter = fadeIn(AppMotion.normal()) +
                 slideInVertically(
-                    animationSpec = tween(180),
+                    animationSpec = AppMotion.normal(),
                     initialOffsetY = { it / 12 },
                 ),
             // 返回立即露出仍在组合中的列表，避免退场过程与底部导航栏抢帧。
@@ -734,7 +740,7 @@ private fun NewsRadarHost(
                     onBack = {
                         detailAiSheetOpen = false
                         backScope.launch {
-                            detailBackProgress.animateTo(1f, tween(160))
+                            detailBackProgress.animateTo(1f, AppMotion.fast())
                             onDetailArticleChange(null)
                         }
                     },
@@ -789,13 +795,13 @@ private fun NewsRadarHost(
     PredictiveBackHandler(enabled = detailArticle != null && !detailAiSheetOpen) { events ->
         try {
             events.collect { detailBackProgress.snapTo(it.progress) }
-            detailBackProgress.animateTo(1f, tween(120))
+            detailBackProgress.animateTo(1f, AppMotion.fast())
             onDetailArticleChange(null)
         } catch (e: CancellationException) {
             backScope.launch {
                 detailBackProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                    animationSpec = AppMotion.BackSpring,
                 )
             }
             throw e

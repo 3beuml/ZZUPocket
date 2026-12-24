@@ -59,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.theme.rememberEffectiveDark
 import com.zzupocket.app.ui.theme.AppScheduleColors
+import com.zzupocket.app.ui.theme.AppMotion
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -502,8 +503,8 @@ private fun ExamBlock(
     LaunchedEffect(flashing, flashToken) {
         if (flashing) {
             repeat(4) {
-                flash.animateTo(1f, tween(170))
-                flash.animateTo(0f, tween(170))
+                flash.animateTo(1f, AppMotion.fast())
+                flash.animateTo(0f, AppMotion.fast())
             }
         } else {
             flash.snapTo(0f)

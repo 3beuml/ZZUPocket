@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import com.zzupocket.app.ui.theme.AppMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,7 +103,7 @@ internal fun AiSheetSkeleton() {
         initialValue = 0.10f,
         targetValue = 0.24f,
         animationSpec = infiniteRepeatable(
-            animation = tween(800),
+            animation = tween(AppMotion.BREATH),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "news-ai-skeleton-alpha",

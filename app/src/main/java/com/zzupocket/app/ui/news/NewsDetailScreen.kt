@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import com.zzupocket.app.ui.theme.AppMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -168,8 +169,8 @@ fun NewsDetailScreen(
 
             AnimatedVisibility(
                 visible = loading && article.body.isBlank(),
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(140)),
+                enter = fadeIn(AppMotion.normal()),
+                exit = fadeOut(AppMotion.fast()),
             ) {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Column(
@@ -288,7 +289,7 @@ private fun LoadingParagraphSkeleton() {
         initialValue = 0.10f,
         targetValue = 0.24f,
         animationSpec = infiniteRepeatable(
-            animation = tween(800),
+            animation = tween(AppMotion.BREATH),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "news-detail-skeleton-alpha",

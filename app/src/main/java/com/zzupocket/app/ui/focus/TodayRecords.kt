@@ -1,5 +1,6 @@
 package com.zzupocket.app.ui.focus
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import com.zzupocket.app.domain.FocusSegments
 import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.components.SubjectDot
+import com.zzupocket.app.ui.theme.AppMotion
 import com.zzupocket.app.ui.theme.AppTokens
 import androidx.compose.ui.graphics.Color
 import java.time.Instant
@@ -186,7 +188,11 @@ internal fun TodayRecords(
     var collapsed by remember { mutableStateOf(false) }
     val totalSeconds = remember(chains) { chains.sumOf { FocusSegments.chainTotals(it).studySeconds } }
 
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // 整段收起/展开加高度过渡（动效统一：AppMotion.normal）
+    Column(
+        Modifier.animateContentSize(animationSpec = AppMotion.normal()),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()

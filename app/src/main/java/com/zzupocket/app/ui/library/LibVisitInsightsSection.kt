@@ -1,5 +1,6 @@
 package com.zzupocket.app.ui.library
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +42,7 @@ import com.zzupocket.app.ui.components.SectionHeader
 import com.zzupocket.app.ui.components.StudyEmptyText
 import com.zzupocket.app.ui.components.SubjectDot
 import com.zzupocket.app.ui.theme.AppSemanticColors
+import com.zzupocket.app.ui.theme.AppMotion
 import com.zzupocket.app.ui.theme.AppTokens
 import java.time.DayOfWeek
 import kotlin.math.roundToInt
@@ -58,7 +60,12 @@ internal fun LibVisitInsightsSection(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
-    GlassCard(Modifier.fillMaxWidth()) {
+    // 折叠展开加高度过渡（动效统一）
+    GlassCard(
+        Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = AppMotion.normal()),
+    ) {
         Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(AppTokens.SpaceSmall)) {
             SectionHeader(
                 title = "在馆习惯",
