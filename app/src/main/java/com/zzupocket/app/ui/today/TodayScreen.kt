@@ -231,8 +231,9 @@ data class TodayActions(
 /**
  * 首页模块自定义编辑器（issue #19）：每行一个模块——可见开关 + 上/下移按钮。
  *
- * 固定模块（今天的时间轴、功能宫格）恒显示在页面最前，不出现在这个列表里；
- * 列表里的是可隐藏、可调序的模块。
+ * 「今天的时间轴」恒显示、固定第一，不出现在这个列表里；
+ * 其余模块（功能宫格、今天的日程、宿舍电量、校园卡）都出现在列表里、都能调序；
+ * 其中「功能宫格」是功能入口总入口，勾选框禁用（不可隐藏），但上/下移可用。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -244,7 +245,7 @@ private fun TodayModuleEditorSheet(
     // 本地编辑态：确认时才落盘
     val items = remember(layout) {
         mutableStateListOf<Pair<String, Boolean>>().apply {
-            addAll(layout.filter { it.first !in TodayModules.PINNED })
+            addAll(layout.filter { it.first !in TodayModules.FIXED_TOP })
         }
     }
 
@@ -258,18 +259,21 @@ private fun TodayModuleEditorSheet(
         ) {
             Text("自定义首页模块", style = MaterialTheme.typography.titleLarge)
             Text(
-                "「今天的时间轴」和「功能宫格」始终显示在页面最前；下面的模块可隐藏、可调序。",
+                "「今天的时间轴」固定在最前；其余模块可调序。「功能宫格」是功能入口总入口，" +
+                    "始终显示、不可隐藏，但可以调整顺序。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
             )
             items.forEachIndexed { index, (id, visible) ->
+                val alwaysVisible = id in TodayModules.ALWAYS_VISIBLE
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(
                         checked = visible,
+                        enabled = !alwaysVisible,
                         onCheckedChange = { v ->
                             items[index] = id to v
                         },
@@ -303,11 +307,14 @@ private fun TodayModuleEditorSheet(
                 }
             }
             Button(
-                // 存盘时把固定模块写回顺序表的开头：顺序表自洽，不依赖解析时再钉一遍
+                // 存盘时把固定第一的模块写回顺序表开头：顺序表自洽，不依赖解析时再钉一遍；
+                // 不可隐藏的模块（功能宫格）不进隐藏集合，即便旧数据里曾有也不怕（resolved 会兜底）
                 onClick = {
                     onSave(
-                        TodayModules.PINNED + items.map { it.first },
-                        items.filter { !it.second }.map { it.first }.toSet(),
+                        TodayModules.FIXED_TOP + items.map { it.first },
+                        items.filter { !it.second && it.first !in TodayModules.ALWAYS_VISIBLE }
+                            .map { it.first }
+                            .toSet(),
                     )
                 },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),

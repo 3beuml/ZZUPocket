@@ -27,9 +27,12 @@ import androidx.compose.ui.unit.dp
 /**
  * 首页模块的定义与解析（issue #19：模块可隐藏、可调序）。
  *
- * 固定模块有两个（[PINNED]）：**今天的时间轴**在最前，**功能宫格**紧随其后 —— 都恒显示、不参与调序。
- * 功能宫格是全 App 功能入口的总入口（「设置」页只放账号与设置），所以不能被藏掉。
- * 其余模块（今天的日程、宿舍电量、校园卡）都能隐藏，也能调序 —— 有同学根本用不到校园卡。
+ * 模块分三类：
+ *  - **固定第一**（[FIXED_TOP]）：**今天的时间轴**恒显示、钉在页面最前，不参与调序；
+ *  - **不可隐藏但可调序**（[ALWAYS_VISIBLE]）：**功能宫格**是全 App 功能入口的总入口
+ *    （「设置」页只放账号与设置），藏掉就没地方进那些功能了，所以**不可隐藏**；
+ *    但它可以在编辑器里上下移动（想先看电量/校园卡的人可以把它排到后面）；
+ *  - 其余模块（今天的日程、宿舍电量、校园卡）既能隐藏，也能调序 —— 有同学根本用不到校园卡。
  */
 object TodayModules {
 
@@ -49,7 +52,7 @@ object TodayModules {
      */
     val RETIRED_IDS = setOf("library", "rooms", "charge")
 
-    /** 默认顺序 */
+    /** 默认顺序：时间轴 → 功能宫格 → 日程 → 电量 → 校园卡 */
     val DEFAULT_ORDER = listOf(
         TODAY_MODULE_TIMELINE,
         TODAY_MODULE_GRID,
@@ -58,33 +61,42 @@ object TodayModules {
         TODAY_MODULE_CARD,
     )
 
-    /** 展示名（自定义编辑器里用）。固定模块不出现在编辑器里，所以没有名字 */
+    /** 展示名（自定义编辑器里用）。固定第一的时间轴不出现在编辑器里，所以没有名字 */
     val LABELS = mapOf(
+        TODAY_MODULE_GRID to "功能宫格（不可隐藏，可调序）",
         TODAY_MODULE_SCHEDULE to "今天的日程（空时自动隐藏）",
         TODAY_MODULE_ELECTRICITY to "宿舍电量",
         TODAY_MODULE_CARD to "校园卡",
     )
 
-    /** 固定模块：恒显示、不可调序，按这个顺序钉在页面最前 */
-    val PINNED = listOf(TODAY_MODULE_TIMELINE, TODAY_MODULE_GRID)
+    /** 固定第一：恒显示、不可调序，钉在页面最前 */
+    val FIXED_TOP = listOf(TODAY_MODULE_TIMELINE)
+
+    /** 不可隐藏但可调序的模块：功能宫格是功能入口的总入口，藏掉就没地方进那些功能了 */
+    val ALWAYS_VISIBLE = setOf(TODAY_MODULE_GRID)
+
+    /** 旧名保留：历史上「固定模块」= 不可调序 + 不可隐藏；现在只有时间轴两者都占，宫格只占不可隐藏 */
+    val PINNED = FIXED_TOP
 
     /**
      * 把用户的自定义（顺序 CSV + 隐藏集合）解析成实际渲染顺序。
-     * 规则：① 固定模块按 [PINNED] 的顺序钉在最前，且不可隐藏；② 用户顺序里的未知 id
+     * 规则：① 固定第一的模块（[FIXED_TOP]）钉在最前，且不可隐藏；② 用户顺序里的未知 id
      * （包括已下线的旧模块）丢弃；③ 将来新版本新增的模块（不在用户顺序里）**追加到末尾**
      * —— 升级不能把新功能藏没，也不能把用户已经调好的版式重排。
+     * ④ [ALWAYS_VISIBLE] 里的模块（功能宫格）无论用户隐藏集合怎么写都保持可见，
+     * 但顺序尊重用户表（缺省时按 [DEFAULT_ORDER] 补到末尾）。
      */
     fun resolved(userOrder: List<String>, hidden: Set<String>): List<Pair<String, Boolean>> {
         val known = DEFAULT_ORDER.toSet()
         val ordered = (userOrder.filter { it in known } + DEFAULT_ORDER.filter { it !in userOrder })
             .distinct()
             .toMutableList()
-        // 倒着插到最前，插完后顺序才和 PINNED 一致
-        PINNED.reversed().forEach { pin ->
+        // 倒着插到最前，插完后顺序才和 FIXED_TOP 一致
+        FIXED_TOP.reversed().forEach { pin ->
             ordered.remove(pin)
             ordered.add(0, pin)
         }
-        return ordered.map { id -> id to (id in PINNED || id !in hidden) }
+        return ordered.map { id -> id to (id in FIXED_TOP || id in ALWAYS_VISIBLE || id !in hidden) }
     }
 }
 

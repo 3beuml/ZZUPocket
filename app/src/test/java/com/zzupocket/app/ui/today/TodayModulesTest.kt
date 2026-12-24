@@ -5,7 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 首页模块自定义的解析规则（issue #19）；2026-12-20 起功能宫格是固定模块 */
+/**
+ * 首页模块自定义的解析规则（issue #19）。
+ *
+ * 2026-12-24 调整：**时间轴固定第一**；**功能宫格不可隐藏但可调序**（原来宫格被一起钉死）；
+ * 日程 / 电量 / 校园卡仍可隐藏、可调序。
+ */
 class TodayModulesTest {
 
     private fun visible(layout: List<Pair<String, Boolean>>, id: String): Boolean =
@@ -19,40 +24,45 @@ class TodayModulesTest {
     }
 
     @Test
-    fun `时间轴和功能宫格钉在最前 用户调不动也藏不掉`() {
-        // 用户想把它们挪到后面，并尝试隐藏
+    fun `时间轴固定第一 其他模块都可调序`() {
+        // 用户想把时间轴挪到后面、把校园卡和电量排到最前、把宫格也往后挪
         val layout = TodayModules.resolved(
             listOf(
-                TodayModules.TODAY_MODULE_GRID,
                 TodayModules.TODAY_MODULE_CARD,
+                TodayModules.TODAY_MODULE_ELECTRICITY,
+                TodayModules.TODAY_MODULE_GRID,
+                TodayModules.TODAY_MODULE_SCHEDULE,
                 TodayModules.TODAY_MODULE_TIMELINE,
             ),
-            setOf(TodayModules.TODAY_MODULE_TIMELINE, TodayModules.TODAY_MODULE_GRID),
+            emptySet(),
         )
-        // 用户表里没有日程和电量：按规则补到末尾
         assertEquals(
             listOf(
                 TodayModules.TODAY_MODULE_TIMELINE,
-                TodayModules.TODAY_MODULE_GRID,
                 TodayModules.TODAY_MODULE_CARD,
-                TodayModules.TODAY_MODULE_SCHEDULE,
                 TodayModules.TODAY_MODULE_ELECTRICITY,
+                TodayModules.TODAY_MODULE_GRID,
+                TodayModules.TODAY_MODULE_SCHEDULE,
             ),
             layout.map { it.first },
         )
-        assertTrue("时间轴依旧可见", layout.first().second)
-        assertTrue(
-            "功能宫格是功能入口的总入口，藏掉就没地方进那些功能了",
-            visible(layout, TodayModules.TODAY_MODULE_GRID),
-        )
+        assertTrue("时间轴依旧在第一位", layout.first().second)
     }
 
     @Test
-    fun `隐藏的模块不再渲染`() {
+    fun `功能宫格不可隐藏 即使旧隐藏集合里有它`() {
+        // 旧版本可能把宫格写进过隐藏集合（或用户故意尝试隐藏）：它必须仍然可见
         val layout = TodayModules.resolved(
             emptyList(),
-            setOf(TodayModules.TODAY_MODULE_CARD, TodayModules.TODAY_MODULE_SCHEDULE),
+            setOf(
+                TodayModules.TODAY_MODULE_GRID,
+                TodayModules.TODAY_MODULE_TIMELINE,
+                TodayModules.TODAY_MODULE_CARD,
+                TodayModules.TODAY_MODULE_SCHEDULE,
+            ),
         )
+        assertTrue("功能宫格是功能入口总入口，藏掉就没地方进那些功能了", visible(layout, TodayModules.TODAY_MODULE_GRID))
+        assertTrue("时间轴恒可见", visible(layout, TodayModules.TODAY_MODULE_TIMELINE))
         assertFalse(visible(layout, TodayModules.TODAY_MODULE_CARD))
         assertFalse(visible(layout, TodayModules.TODAY_MODULE_SCHEDULE))
         // 其余模块不受影响
@@ -60,11 +70,29 @@ class TodayModulesTest {
     }
 
     @Test
+    fun `用户顺序里没有宫格时按默认顺序补到末尾仍可见`() {
+        val layout = TodayModules.resolved(
+            listOf(TodayModules.TODAY_MODULE_CARD, TodayModules.TODAY_MODULE_ELECTRICITY),
+            emptySet(),
+        )
+        assertEquals(
+            listOf(
+                TodayModules.TODAY_MODULE_TIMELINE,
+                TodayModules.TODAY_MODULE_CARD,
+                TodayModules.TODAY_MODULE_ELECTRICITY,
+                TodayModules.TODAY_MODULE_GRID,
+                TodayModules.TODAY_MODULE_SCHEDULE,
+            ),
+            layout.map { it.first },
+        )
+        assertTrue(visible(layout, TodayModules.TODAY_MODULE_GRID))
+    }
+
+    @Test
     fun `未知 id 被丢弃、缺省模块按默认顺序补到末尾`() {
         // 用户表里混进一个不存在的 id；且时间轴 / 宫格 / 日程不在用户表里
         //（模拟用户表是旧版本存下的、新版本加了新模块的场景）：
-        // 规则 = 用户顺序原样保留 + 缺省模块按默认顺序**追加到末尾** + 固定模块钉最前。
-        // 不能因为升级就把用户已经调好的版式重排。
+        // 规则 = 用户顺序原样保留 + 缺省模块按默认顺序**追加到末尾** + 时间轴钉最前。
         val layout = TodayModules.resolved(
             listOf("ghost", TodayModules.TODAY_MODULE_CARD, TodayModules.TODAY_MODULE_ELECTRICITY),
             emptySet(),
@@ -72,9 +100,9 @@ class TodayModulesTest {
         assertEquals(
             listOf(
                 TodayModules.TODAY_MODULE_TIMELINE,
-                TodayModules.TODAY_MODULE_GRID,
                 TodayModules.TODAY_MODULE_CARD,
                 TodayModules.TODAY_MODULE_ELECTRICITY,
+                TodayModules.TODAY_MODULE_GRID,
                 TodayModules.TODAY_MODULE_SCHEDULE,
             ),
             layout.map { it.first },
@@ -99,10 +127,10 @@ class TodayModulesTest {
         assertEquals(
             listOf(
                 TodayModules.TODAY_MODULE_TIMELINE,
-                TodayModules.TODAY_MODULE_GRID,
                 TodayModules.TODAY_MODULE_SCHEDULE,
                 TodayModules.TODAY_MODULE_ELECTRICITY,
                 TodayModules.TODAY_MODULE_CARD,
+                TodayModules.TODAY_MODULE_GRID,
             ),
             layout.map { it.first },
         )
@@ -123,8 +151,10 @@ class TodayModulesTest {
     }
 
     @Test
-    fun `编辑器里能改的模块都有名字 固定模块不在其中`() {
-        val editable = TodayModules.DEFAULT_ORDER.filter { it !in TodayModules.PINNED }
+    fun `编辑器里能改的模块都有名字 只有固定第一的时间轴不在其中`() {
+        val editable = TodayModules.DEFAULT_ORDER.filter { it !in TodayModules.FIXED_TOP }
         assertEquals(TodayModules.LABELS.keys, editable.toSet())
+        assertEquals(listOf(TodayModules.TODAY_MODULE_TIMELINE), TodayModules.FIXED_TOP)
+        assertEquals(setOf(TodayModules.TODAY_MODULE_GRID), TodayModules.ALWAYS_VISIBLE)
     }
 }
