@@ -134,6 +134,7 @@ internal fun RoomRowView(
     unitMarks: List<UnitDivider?>,
     currentUnit: Int,
     onLongPress: () -> Unit,
+    onRecord: () -> Unit = {},
 ) {
     val occupiedColor = MaterialTheme.colorScheme.primary
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant
@@ -153,7 +154,9 @@ internal fun RoomRowView(
             maxLines = 1,
             modifier = Modifier
                 .width(CODE_COL_WIDTH.dp)
-                .combinedClickable(onClick = {}, onLongClick = onLongPress),
+                // 点教室号 = 记一次「我去了这间」（到访记录，进「我的空教室」统计）；
+                // 长按仍是看接口原始字段（排查用），两者互不冲突。
+                .combinedClickable(onClick = onRecord, onLongClick = onLongPress),
         )
         cells.forEachIndexed { index, occupied ->
             // 两节连排 = 窄虚线；上/下午/晚上 = 宽实线

@@ -15,6 +15,7 @@ import com.zzupocket.app.data.prefs.CardBalanceStore
 import com.zzupocket.app.data.prefs.FocusAutoBackupStore
 import com.zzupocket.app.data.prefs.FocusPrefsStore
 import com.zzupocket.app.data.prefs.LoginPrefsStore
+import com.zzupocket.app.data.prefs.RoomVisitStore
 import com.zzupocket.app.data.prefs.UiPrefsStore
 import com.zzupocket.app.data.room.RoomCatalog
 import com.zzupocket.app.data.repo.CardRepository
@@ -134,6 +135,14 @@ object AppGraph {
      * 详见 `CardBalanceStore` 的注释。
      */
     val cardBalanceStore: CardBalanceStore by lazy { CardBalanceStore(appContext) }
+
+    /**
+     * 空教室到访记录（用户点教室号自报的「我去了这间」）。
+     *
+     * 独立于学习记录与备份：没有学习时长，不进学习统计、不进备份；
+     * 只用于空教室页的「我的空教室」统计卡。详见 `RoomVisitStore` 的注释。
+     */
+    val roomVisitStore: RoomVisitStore by lazy { RoomVisitStore(appContext, json) }
 
     /** 宿舍房间表（assets/rooms.json）：电费页的"选楼栋 → 选房间"用它 */
     val roomCatalog: RoomCatalog by lazy { RoomCatalog(appContext) }
