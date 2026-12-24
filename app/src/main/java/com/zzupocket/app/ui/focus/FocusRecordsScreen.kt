@@ -10,10 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -119,10 +123,20 @@ private fun RecordsTimeline(
     val grouped = remember(records, subjectFilter, fmt.zone) {
         FocusRecordList.groupByDay(FocusRecordList.filterBySubject(records, subjectFilter), fmt.zone)
     }
+    // 折叠状态：null = 走默认（最近一天展开、其余天收起）；用户点过之后记住覆盖。
+    // 切换科目筛选时清空覆盖，新结果重新按默认规则展开。
+    var expandedOverride by remember(subjectFilter) { mutableStateOf<Set<LocalDate>?>(null) }
+    val defaultExpanded = remember(grouped) {
+        setOfNotNull(FocusRecordList.defaultExpandedDay(grouped))
+    }
+    val expandedDays = expandedOverride ?: defaultExpanded
+    val onToggleDay: (LocalDate) -> Unit = { day ->
+        expandedOverride = if (day in expandedDays) expandedDays - day else expandedDays + day
+    }
     RecordsTimelineContent(
         padding = padding,
         filters = RecordsFilters(subjects, subjectFilter, { name -> subjectFilter = if (name == null || subjectFilter == name) null else name }),
-        timeline = RecordsTimelineData(grouped, fmt),
+        timeline = RecordsTimelineData(grouped, fmt, expandedDays, onToggleDay),
         onPickRecord = onPickRecord,
     )
 }
@@ -136,6 +150,15 @@ private data class RecordsFilters(
 private data class RecordsTimelineData(
     val grouped: Map<LocalDate, List<FocusRecord>>,
     val fmt: RecordsFormat,
+    val expandedDays: Set<LocalDate>,
+    /** 点某天的折叠头：展开/收起那一天 */
+    val onToggleDay: (LocalDate) -> Unit,
+)
+
+/** 一天卡片里的动作（打包，避免 composable 参数超过静态检查阈值）。 */
+private data class RecordsDayActions(
+    val onToggle: () -> Unit,
+    val onPickRecord: (Long) -> Unit,
 )
 
 @Composable
@@ -147,6 +170,8 @@ private fun RecordsTimelineContent(
 ) {
     val grouped = timeline.grouped
     val fmt = timeline.fmt
+    val expandedDays = timeline.expandedDays
+    val onToggleDay = timeline.onToggleDay
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -177,7 +202,16 @@ private fun RecordsTimelineContent(
             StudyEmptyText("还没有学习记录。")
         } else {
             grouped.forEach { (day, list) ->
-                RecordsDayGroup(day, list, fmt, onPickRecord)
+                RecordsDayGroup(
+                    day = day,
+                    list = list,
+                    fmt = fmt,
+                    expanded = day in expandedDays,
+                    actions = RecordsDayActions(
+                        onToggle = { onToggleDay(day) },
+                        onPickRecord = onPickRecord,
+                    ),
+                )
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -189,21 +223,48 @@ private fun RecordsDayGroup(
     day: LocalDate,
     list: List<FocusRecord>,
     fmt: RecordsFormat,
-    onPickRecord: (Long) -> Unit,
+    expanded: Boolean,
+    actions: RecordsDayActions,
 ) {
+    val summary = remember(list) { FocusRecordList.daySummary(list) }
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = dayLabel(day, fmt.day),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            list.forEach { record ->
-                RecordRow(
-                    record = record,
-                    fmt = fmt,
-                    onClick = { onPickRecord(record.id) },
+            // 折叠头：日期 + 摘要（N 条 · 合计 X）+ 展开/收起箭头；整行可点。
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = actions.onToggle)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = dayLabel(day, fmt.day),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
                 )
+                Text(
+                    text = "${summary.count} 条 · 合计 ${FocusStats.humanDuration(summary.totalSeconds)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "收起当天记录" else "展开当天记录",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (expanded) {
+                list.forEach { record ->
+                    RecordRow(
+                        record = record,
+                        fmt = fmt,
+                        onClick = { actions.onPickRecord(record.id) },
+                    )
+                }
             }
         }
     }

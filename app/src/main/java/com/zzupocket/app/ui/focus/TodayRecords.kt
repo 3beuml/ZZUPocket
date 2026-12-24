@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -180,15 +182,42 @@ internal fun TodayRecords(
     }
     val fmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val zone = remember { ZoneId.systemDefault() }
+    // 当天整体折叠：默认展开；次数与合计净学习口径同 TodayCard（按链计次数）。
+    var collapsed by remember { mutableStateOf(false) }
+    val totalSeconds = remember(chains) { chains.sumOf { FocusSegments.chainTotals(it).studySeconds } }
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = "今天的记录",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        chains.forEach { chain ->
-            FoldedChainRow(chain, fmt, zone, onDelete, onEdit, onContinue)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { collapsed = !collapsed }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "今天的记录",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${chains.size} 次 · 合计 ${FocusStats.humanDuration(totalSeconds)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = if (collapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
+                contentDescription = if (collapsed) "展开今天的记录" else "收起今天的记录",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        if (!collapsed) {
+            chains.forEach { chain ->
+                FoldedChainRow(chain, fmt, zone, onDelete, onEdit, onContinue)
+            }
         }
     }
 }
