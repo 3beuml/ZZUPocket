@@ -1,5 +1,6 @@
 package com.zzupocket.app.ui.focus
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import com.zzupocket.app.domain.FocusStats
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.ui.components.GlassCard
 import com.zzupocket.app.ui.components.StudyEmptyText
+import com.zzupocket.app.ui.theme.AppMotion
 import com.zzupocket.app.ui.theme.AppTokens
 import java.time.Instant
 import java.time.LocalDate
@@ -227,7 +229,12 @@ private fun RecordsDayGroup(
     actions: RecordsDayActions,
 ) {
     val summary = remember(list) { FocusRecordList.daySummary(list) }
-    GlassCard(Modifier.fillMaxWidth()) {
+    // 折叠展开加高度过渡：一天记录多时收起不再"啪"地消失（2026-12-24 动效统一）
+    GlassCard(
+        Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = AppMotion.normal()),
+    ) {
         Column(Modifier.padding(AppTokens.SpaceCard), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // 折叠头：日期 + 摘要（N 条 · 合计 X）+ 展开/收起箭头；整行可点。
             Row(

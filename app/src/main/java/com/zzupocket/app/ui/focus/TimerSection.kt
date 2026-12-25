@@ -1,5 +1,7 @@
 package com.zzupocket.app.ui.focus
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,12 +54,20 @@ import com.zzupocket.app.domain.DEFAULT_PLACE_KINDS
 import com.zzupocket.app.domain.Phase
 import com.zzupocket.app.domain.PomodoroClock
 import com.zzupocket.app.ui.theme.AppSemanticColors
+import com.zzupocket.app.ui.theme.AppMotion
 
 @Composable
 internal fun TimerDial(ui: FocusUiState) {
     val phase = ui.timer.phase
     val showRing = !ui.timer.idle && !ui.timer.endless && ui.timer.snapshot.plannedSeconds > 0
     val progress = if (showRing) ui.timer.progress else 0f
+    // 进度平滑（功能与工具清单 C4「保留番茄钟进度动画」的原始意图）：
+    // 每秒 tick 不再跳格；不限时/空闲时恒 0，不产生动画。
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = AppMotion.normal(),
+        label = "focus-ring-progress",
+    )
 
     val ringColor = when (phase) {
         Phase.FOCUS -> MaterialTheme.colorScheme.primary
@@ -82,11 +92,11 @@ internal fun TimerDial(ui: FocusUiState) {
                     size = arcSize,
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
-                if (progress > 0f) {
+                if (animatedProgress > 0f) {
                     drawArc(
                         color = ringColor,
                         startAngle = -90f,
-                        sweepAngle = 360f * progress,
+                        sweepAngle = 360f * animatedProgress,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
@@ -169,7 +179,11 @@ internal fun Controls(
         else -> "暂停"
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // 「本次设置」展开/收起加高度过渡（动效统一）
+    Column(
+        Modifier.animateContentSize(animationSpec = AppMotion.normal()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Button(
             onClick = {
                 when {
