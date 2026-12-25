@@ -2,6 +2,8 @@ package com.zzupocket.app.data.update
 
 import android.content.Context
 import com.zzupocket.app.AppGraph
+import com.zzupocket.app.core.AppVersion
+import com.zzupocket.app.domain.AppReleaseRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,7 +43,7 @@ object AppUpdate {
      * 屏蔽只认具体版本：之后出了更新的版本，仍然会提醒 —— 所以这里只判不等。
      */
     fun shouldShowDot(current: String?, latest: String?, muted: String?): Boolean =
-        com.zzupocket.app.core.AppVersion.shouldShowDot(current, latest, muted)
+        AppVersion.shouldShowDot(current, latest, muted)
 
     /** 本机 versionName；读不到（理论不可能）返回空串，红点判定的所有比较都按「最旧」处理 */
     fun localVersion(context: Context): String =
@@ -49,11 +51,16 @@ object AppUpdate {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: ""
 }
-/** GitHub Releases 的只读拉取。公开仓不需要 token；访问 `api.github.com` 即可，`github.com` 被校园网拦也不影响检测。 */
+/**
+ * GitHub Releases 的只读拉取。公开仓不需要 token；访问 `api.github.com` 即可，`github.com` 被校园网拦也不影响检测。
+ *
+ * 拉列表而不是 `/releases/latest`：后者只返回最新稳定版，预发布版本永远看不到。
+ * 这里只负责把全部候选（含预发布）解析出来，选哪个由 [AppReleaseRules.latestForChannel] 做纯逻辑。
+ */
 object AppReleaseClient {
 
     private const val RELEASES_URL =
-        "https://api.github.com/repos/3beuml/ZZUPocket/releases/latest"
+        "https://api.github.com/repos/3beuml/ZZUPocket/releases?per_page=30"
 
     /** 检测只求「问一下」：起连/整次都用短超时，开屏静默场景与手动场景都不该卡很久 */
     private val http = OkHttpClient.Builder()
@@ -64,7 +71,8 @@ object AppReleaseClient {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun latest(): AppRelease? = withContext(Dispatchers.IO) {
+    /** 最近 30 个 Release（GitHub 侧已按创建时间倒序）；失败返回 null，交给界面显示网络不通。 */
+    suspend fun releases(): List<AppRelease>? = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder()
                 .url(RELEASES_URL)
@@ -72,22 +80,30 @@ object AppReleaseClient {
                 .build()
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext null
-                val root = json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
-                val version = root["tag_name"]?.jsonPrimitive?.content?.trim().orEmpty()
-                if (version.isBlank()) return@withContext null
-                val assets = root["assets"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
-                val apk = assets.map { it.jsonObject }
-                    .firstOrNull { (it["name"]?.jsonPrimitive?.content ?: "").endsWith(".apk", ignoreCase = true) }
-                AppRelease(
-                    version = version.removePrefix("v").removePrefix("V"),
-                    notes = root["body"]?.jsonPrimitive?.content.orEmpty(),
-                    pageUrl = root["html_url"]?.jsonPrimitive?.content
-                        ?: "https://github.com/3beuml/ZZUPocket/releases/latest",
-                    downloadUrl = apk?.get("browser_download_url")?.jsonPrimitive?.content,
-                )
+                val root = json.parseToJsonElement(response.body?.string().orEmpty()).jsonArray
+                root.mapNotNull { element -> parseRelease(element.jsonObject) }
             }
         }.getOrNull()
-    }.takeIf { it?.version?.isNotBlank() == true }
+    }
+
+    private fun parseRelease(root: kotlinx.serialization.json.JsonObject): AppRelease? {
+        if (root["draft"]?.jsonPrimitive?.content.equals("true", ignoreCase = true)) return null
+        val tag = root["tag_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val version = AppReleaseRules.normalizeReleaseVersion(tag) ?: return null
+        val assets = root["assets"]?.jsonArray ?: JsonArray(emptyList())
+        val apk = assets.map { it.jsonObject }
+            .firstOrNull { (it["name"]?.jsonPrimitive?.content ?: "").endsWith(".apk", ignoreCase = true) }
+        val flaggedPrerelease = root["prerelease"]?.jsonPrimitive?.content.equals("true", ignoreCase = true)
+        return AppRelease(
+            version = version,
+            notes = root["body"]?.jsonPrimitive?.content.orEmpty(),
+            pageUrl = root["html_url"]?.jsonPrimitive?.content
+                ?: "https://github.com/3beuml/ZZUPocket/releases/tag/$tag",
+            downloadUrl = apk?.get("browser_download_url")?.jsonPrimitive?.content,
+            // 版本号带 -rcN 即使 GitHub 标错也按预发布；正式版通道不能把它放给用户。
+            isPrerelease = flaggedPrerelease || AppVersion.isPrerelease(version),
+        )
+    }
 }
 
 /**
@@ -101,9 +117,9 @@ object UpdateCenter {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _release = MutableStateFlow<AppRelease?>(null)
-    /** 最近一次成功拉到的远端 release；null = 还没查到过（不等于没有新版） */
-    val release: StateFlow<AppRelease?> = _release
+    private val _releases = MutableStateFlow<List<AppRelease>?>(null)
+    /** 最近一次拉到的全部 Release（含预发布）；null = 还没查到过/网络失败（不等于没有新版） */
+    val releases: StateFlow<List<AppRelease>?> = _releases
 
 
     private val _phase = MutableStateFlow<com.zzupocket.app.domain.UpdatePhase>(
@@ -117,17 +133,17 @@ object UpdateCenter {
             .map { it.updateMutedVersion }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** 静默检查：只改 [release]，失败保持 null（红点自然不亮） */
+    /** 静默检查：只改 [releases]，失败保持 null（红点自然不亮） */
     fun checkSilently() {
-        scope.launch { _release.value = AppReleaseClient.latest() }
+        scope.launch { _releases.value = AppReleaseClient.releases() }
     }
 
     /** 手动检查：完整走一遍 Checking → Done，结论状态由 phase + release 表达 */
     fun checkExplicit() {
         scope.launch {
             _phase.value = com.zzupocket.app.domain.UpdatePhase.Checking
-            val result = AppReleaseClient.latest()
-            _release.value = result
+            val result = AppReleaseClient.releases()
+            _releases.value = result
             _phase.value = com.zzupocket.app.domain.UpdatePhase.Done
         }
     }

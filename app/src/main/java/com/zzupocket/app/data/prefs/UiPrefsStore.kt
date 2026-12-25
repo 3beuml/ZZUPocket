@@ -17,6 +17,7 @@ import com.zzupocket.app.domain.DarkContrast
 import com.zzupocket.app.domain.DarkMode
 import com.zzupocket.app.domain.GridDensity
 import com.zzupocket.app.domain.ThemePreset
+import com.zzupocket.app.domain.UpdateChannel
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.WakeTier
 import com.zzupocket.app.domain.WakeTierSetting
@@ -101,6 +102,9 @@ class UiPrefsStore(context: Context) {
             lightRoomLabel = p[KEY_LIGHT_ROOM_LABEL]?.takeIf { it.isNotBlank() },
             acRoomLabel = p[KEY_AC_ROOM_LABEL]?.takeIf { it.isNotBlank() },
             updateMutedVersion = p[KEY_UPDATE_MUTED]?.takeIf { it.isNotBlank() },
+            updateChannel = p[KEY_UPDATE_CHANNEL]
+                ?.let { runCatching { UpdateChannel.valueOf(it) }.getOrNull() }
+                ?: UpdateChannel.STABLE,
             todayModuleOrder = p[KEY_TODAY_MODULE_ORDER]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
             todayModulesHidden = p[KEY_TODAY_MODULES_HIDDEN]?.split(',')?.filter { it.isNotBlank() }?.toSet()
                 ?: emptySet(),
@@ -110,6 +114,9 @@ class UiPrefsStore(context: Context) {
     /** 「不再提醒」该版本的红点；传 null 清掉全部屏蔽（给设置里未来可能的"重新开启提醒"用） */
     suspend fun setUpdateMutedVersion(v: String?) =
         store.edit { p -> p[KEY_UPDATE_MUTED] = v.orEmpty() }
+
+    suspend fun setUpdateChannel(v: UpdateChannel) =
+        store.edit { p -> p[KEY_UPDATE_CHANNEL] = v.name }
 
     suspend fun setShowWeekend(v: Boolean) = store.edit { it[KEY_SHOW_WEEKEND] = v }
     suspend fun setBlockBorder(v: BlockBorder) = store.edit { it[KEY_BLOCK_BORDER] = v.name }
@@ -450,6 +457,7 @@ class UiPrefsStore(context: Context) {
         val KEY_LIGHT_ROOM_LABEL = stringPreferencesKey("light_room_label")
         val KEY_AC_ROOM_LABEL = stringPreferencesKey("ac_room_label")
         val KEY_UPDATE_MUTED = stringPreferencesKey("update_muted_version")
+        val KEY_UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val KEY_TODAY_MODULE_ORDER = stringPreferencesKey("today_module_order")
         val KEY_TODAY_MODULES_HIDDEN = stringPreferencesKey("today_modules_hidden")
 

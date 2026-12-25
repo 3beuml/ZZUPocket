@@ -20,7 +20,7 @@
     <ID>CyclomaticComplexMethod:AutomationSettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AutomationSettingsScreen(onBack: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:BackgroundCropScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @SuppressLint("ProduceStateDoesNotAssignValue") @Composable fun BackgroundCropScreen( sourceUri: Uri?, useSavedSource: Boolean, onSaved: () -&gt; Unit, onBack: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:CalendarExport.kt$fun buildCalendarEvents( semester: Semester, weekSettings: WeekSettings, sessions: List&lt;Session&gt;, periods: List&lt;Period&gt;, ): CalendarExportResult</ID>
-    <ID>CyclomaticComplexMethod:CampusScreen.kt$@Composable private fun UpdateCheckDialog( current: String, onDismiss: () -&gt; Unit, onMute: (String) -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:CampusScreen.kt$@Composable private fun UpdateCheckDialog( current: String, channel: UpdateChannel, onChannelChange: (UpdateChannel) -&gt; Unit, onDismiss: () -&gt; Unit, onMute: (String) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:CampusScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CampusScreen(actions: SettingsActions)</ID>
     <ID>CyclomaticComplexMethod:CardScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CardScreen( onBack: () -&gt; Unit, vm: CardViewModel = viewModel(), )</ID>
     <ID>CyclomaticComplexMethod:CardScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun FilterSheet( state: CardFilterState, merchantOptions: List&lt;String&gt;, hitCount: Int, hitTotals: CardTotals, onChange: (CardFilterState) -&gt; Unit, onReset: () -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
@@ -100,7 +100,7 @@
     <ID>LongMethod:AutomationSettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AutomationSettingsScreen(onBack: () -&gt; Unit)</ID>
     <ID>LongMethod:BackgroundCropScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @SuppressLint("ProduceStateDoesNotAssignValue") @Composable fun BackgroundCropScreen( sourceUri: Uri?, useSavedSource: Boolean, onSaved: () -&gt; Unit, onBack: () -&gt; Unit, )</ID>
     <ID>LongMethod:CalendarExportSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CalendarExportSheet( viewModel: CalendarExportViewModel, onDismiss: () -&gt; Unit, )</ID>
-    <ID>LongMethod:CampusScreen.kt$@Composable private fun UpdateCheckDialog( current: String, onDismiss: () -&gt; Unit, onMute: (String) -&gt; Unit, )</ID>
+    <ID>LongMethod:CampusScreen.kt$@Composable private fun UpdateCheckDialog( current: String, channel: UpdateChannel, onChannelChange: (UpdateChannel) -&gt; Unit, onDismiss: () -&gt; Unit, onMute: (String) -&gt; Unit, )</ID>
     <ID>LongMethod:CampusScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CampusScreen(actions: SettingsActions)</ID>
     <ID>LongMethod:CardScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CardScreen( onBack: () -&gt; Unit, vm: CardViewModel = viewModel(), )</ID>
     <ID>LongMethod:CardScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun FilterSheet( state: CardFilterState, merchantOptions: List&lt;String&gt;, hitCount: Int, hitTotals: CardTotals, onChange: (CardFilterState) -&gt; Unit, onReset: () -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>

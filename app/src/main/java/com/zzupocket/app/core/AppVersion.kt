@@ -12,6 +12,12 @@ package com.zzupocket.app.core
  */
 object AppVersion {
 
+    private val RC_SUFFIX = Regex("-rc[0-9]+$")
+
+    /** 当前版本是不是预发布 RC（发版规范约定预发布只用 `-rcN` 后缀）。 */
+    fun isPrerelease(versionName: String?): Boolean =
+        versionName?.trim()?.let { RC_SUFFIX.containsMatchIn(it) } == true
+
     /**
      * 一次 release 到另一个 release 的比较：1 = a 更新，0 = 相同，-1 = a 更旧。
      *

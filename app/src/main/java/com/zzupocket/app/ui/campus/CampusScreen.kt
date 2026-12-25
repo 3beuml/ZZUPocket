@@ -73,7 +73,9 @@ import com.zzupocket.app.AppGraph
 import com.zzupocket.app.BuildConfig
 import com.zzupocket.app.automation.AutomationScheduler
 import com.zzupocket.app.core.AppVersion
+import com.zzupocket.app.domain.AppReleaseRules
 import com.zzupocket.app.domain.DockThirdSlot
+import com.zzupocket.app.domain.UpdateChannel
 import com.zzupocket.app.domain.UpdatePhase
 import com.zzupocket.app.domain.formatMinuteOfDay
 import com.zzupocket.app.domain.UiPrefs
@@ -141,9 +143,26 @@ fun CampusScreen(actions: SettingsActions) {
         }
     }
     val currentVersion = remember { AppGraph.localVersionName() }
-    val remoteRelease by AppGraph.updateCenter.release.collectAsState(initial = null)
+    val releases by AppGraph.updateCenter.releases.collectAsState(initial = null)
     val mutedVersion by AppGraph.updateCenter.mutedVersion.collectAsState(initial = null)
+    val updateChannel = prefs.updateChannel
+    val remoteRelease = remember(releases, updateChannel) {
+        AppReleaseRules.latestForChannel(releases.orEmpty(), updateChannel)
+    }
     val showDot = AppVersion.shouldShowDot(currentVersion, remoteRelease?.version, mutedVersion)
+    val updateSummary = if (showDot) {
+        buildString {
+            append("发现新版本 v${remoteRelease?.version}")
+            if (remoteRelease?.isPrerelease == true) append(" · 预发布")
+            append(" · 点击查看")
+        }
+    } else {
+        buildString {
+            append("当前 v$currentVersion")
+            if (AppVersion.isPrerelease(currentVersion)) append(" · 预发布")
+            append(" · 点这里手动检查")
+        }
+    }
     var showUpdateDialog by remember { mutableStateOf(false) }
 
     // ── 页脚版本号连点 → 开发者模式 ──────────────────────────────────
@@ -374,11 +393,7 @@ fun CampusScreen(actions: SettingsActions) {
                 Entry(
                     Icons.Filled.SystemUpdate,
                     "检测更新",
-                    if (showDot) {
-                        "发现新版本 v${remoteRelease?.version} · 点击查看"
-                    } else {
-                        "当前 v$currentVersion · 点这里手动检查"
-                    },
+                    updateSummary,
                     { showUpdateDialog = true },
                     // 版本号 / 有无新版是状态，不是描述
                     alwaysShowSubtitle = true,
@@ -430,6 +445,10 @@ fun CampusScreen(actions: SettingsActions) {
     if (showUpdateDialog) {
         UpdateCheckDialog(
             current = currentVersion,
+            channel = updateChannel,
+            onChannelChange = { channel ->
+                scope.launch { AppGraph.uiPrefsStore.setUpdateChannel(channel) }
+            },
             onDismiss = { showUpdateDialog = false },
             onMute = { version ->
                 scope.launch { AppGraph.updateCenter.setUpdateMutedVersion(version) }
@@ -569,15 +588,21 @@ private fun Entry(
 @Composable
 private fun UpdateCheckDialog(
     current: String,
+    channel: UpdateChannel,
+    onChannelChange: (UpdateChannel) -> Unit,
     onDismiss: () -> Unit,
     onMute: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val release by AppGraph.updateCenter.release.collectAsState(initial = null)
+    val releases by AppGraph.updateCenter.releases.collectAsState(initial = null)
     val phase by AppGraph.updateCenter.phase.collectAsState(initial = UpdatePhase.Idle)
+    val release = remember(releases, channel) {
+        AppReleaseRules.latestForChannel(releases.orEmpty(), channel)
+    }
 
-    // 弹窗判断不受「不再提醒」影响：进来了就把当前最新版说完，红点是否还亮由入口条自己管。
+    // 弹窗判断不受「不再提醒」影响：进来了就把当前通道的最新版说完，红点是否还亮由入口条自己管。
     val hasNew = AppVersion.shouldShowDot(current, release?.version, muted = null)
+    val currentIsPrerelease = AppVersion.isPrerelease(current)
 
     fun open(url: String) {
         runCatching {
@@ -592,7 +617,7 @@ private fun UpdateCheckDialog(
         title = {
             Text(
                 when {
-                    hasNew -> "发现新版本"
+                    hasNew -> if (release?.isPrerelease == true) "发现预发布版本" else "发现新版本"
                     phase == UpdatePhase.Checking -> "正在检查更新"
                     else -> "检测更新"
                 },
@@ -604,14 +629,44 @@ private fun UpdateCheckDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    UpdateChannel.entries.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = channel == option,
+                            onClick = { onChannelChange(option) },
+                            shape = SegmentedButtonDefaults.itemShape(index, UpdateChannel.entries.size),
+                        ) {
+                            Text(if (option == UpdateChannel.STABLE) "正式版" else "预发布")
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "正式版只检查稳定版本；预发布通道会同时接收 RC 候选版，可能不稳定。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+
                 when {
                     hasNew && release != null -> {
-                        val r = release!!
+                        val r = release
                         Text(
-                            text = "当前 v$current → 最新 v${r.version}",
+                            text = buildString {
+                                append("当前 v$current → 最新 v${r.version}")
+                                append(if (r.isPrerelease) " · 预发布" else " · 正式版")
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                        if (r.isPrerelease) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "这是预发布版本，可能不稳定；遇到问题欢迎反馈。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = r.notes.takeIf { it.isNotBlank() }
@@ -634,12 +689,34 @@ private fun UpdateCheckDialog(
                         Spacer(Modifier.height(24.dp))
                     }
 
-                    release != null -> {
-                        // 查到了但不是更新（比当前版本旧/等）
-                        Text(
-                            "当前已是最新版本 v$current",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                    releases != null -> {
+                        when {
+                            release == null -> Text(
+                                "没有查到可用版本",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            currentIsPrerelease && channel == UpdateChannel.STABLE -> {
+                                Text(
+                                    "当前是预发布版本 v$current",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "正式版通道最新为 v${release.version}（比当前旧）。" +
+                                        "想接收后续 RC，可切换到上面的「预发布」通道。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            channel == UpdateChannel.PRERELEASE -> Text(
+                                "当前已是预发布通道最新版本 v$current",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            else -> Text(
+                                "当前已是最新正式版 v$current",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                         Spacer(Modifier.height(24.dp))
                     }
 
@@ -661,9 +738,10 @@ private fun UpdateCheckDialog(
             }
         },
         confirmButton = {
-            if (hasNew && release != null) {
-                TextButton(onClick = { open(release!!.downloadUrl ?: release!!.pageUrl) }) {
-                    Text("去下载")
+            val r = release
+            if (hasNew && r != null) {
+                TextButton(onClick = { open(r.downloadUrl ?: r.pageUrl) }) {
+                    Text(if (r.isPrerelease) "去下载预发布版" else "去下载")
                 }
             } else {
                 TextButton(
@@ -675,10 +753,11 @@ private fun UpdateCheckDialog(
             }
         },
         dismissButton = {
-            if (hasNew && release != null) {
+            val r = release
+            if (hasNew && r != null) {
                 Row {
                     TextButton(onClick = {
-                        onMute(release!!.version)
+                        onMute(r.version)
                         onDismiss()
                     }) {
                         Text("不再提醒此版本")
@@ -695,7 +774,6 @@ private fun UpdateCheckDialog(
         },
     )
 }
-
 /**
  * 连点多少次版本号进入开发者模式（Android 惯例是 7 次）。
  *

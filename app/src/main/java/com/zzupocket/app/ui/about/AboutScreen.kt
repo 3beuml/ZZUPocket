@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.widget.Toast
 import com.zzupocket.app.AppGraph
 import com.zzupocket.app.BuildConfig
+import com.zzupocket.app.core.AppVersion
 import kotlinx.coroutines.launch
 
 /** ⚠️ 发布前把这里改成你自己的仓库地址 */
@@ -174,7 +175,8 @@ fun AboutScreen(
             // 版本号：**连点 7 次进入开发者模式**（见函数注释）。
             // 这里不做成按钮外观——它平时就是一个版本号，只有知道的人才会去点。
             Text(
-                text = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
+                text = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）" +
+                    if (AppVersion.isPrerelease(BuildConfig.VERSION_NAME)) " · 预发布" else "",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier

@@ -1,0 +1,58 @@
+name: 预发布 / 问题反馈
+description: 反馈 RC 预发布版本或正式版遇到的问题
+title: "[反馈] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢反馈。反馈前可以先在 **设置 → 应用 → 反馈与诊断** 里导出诊断日志，并点「复制环境信息」。
+        日志已脱敏，请勿自行附上学号、密码、令牌等个人信息。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 设置 → 关于 或 检测更新 里显示的版本号与构建号
+      placeholder: "例如 1.0.0-rc2 (138)"
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: 版本类型
+      options:
+        - 预发布（RC）
+        - 正式版
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与 Android 版本
+      placeholder: "可从「复制环境信息」得到，例如 MEIZU 21 Note · Android 16 (API 36)"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题描述
+      description: 发生了什么？什么时候开始的？是每次都出现还是偶发？
+      placeholder: "请尽量描述具体页面、操作和现象。"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: "1. 打开…\n2. 点击…\n3. 看到…"
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果与实际结果
+      placeholder: "期望：…\n实际：…"
+  - type: checkboxes
+    id: attachments
+    attributes:
+      label: 附件
+      options:
+        - label: 已导出诊断日志，需要时可以补传（日志已脱敏）
+        - label: 可以附上截图或录屏

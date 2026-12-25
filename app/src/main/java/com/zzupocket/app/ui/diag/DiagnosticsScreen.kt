@@ -665,6 +665,8 @@ fun DiagnosticsScreen(
             if (mode == DiagMode.FEEDBACK) {
                 // 导出日志放在最上面：失败提示里写的「到这里导出日志」指的就是它
                 DiagLogCard()
+                // 预发布/正式版通用：导出日志 → 复制环境信息 → 去 GitHub 新建反馈（不自动上传）
+                FeedbackActionsCard()
 
                 // 登录状态详情默认收起：平时用不着看，反馈问题时点开截图
                 var statusOpen by rememberSaveable { mutableStateOf(false) }

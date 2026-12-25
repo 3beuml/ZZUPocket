@@ -245,6 +245,8 @@ data class UiPrefs(
     val acRoomLabel: String? = null,
     /** 检测更新里被用户「不再提醒」的版本号（如 "0.33.0"）；null = 没屏蔽过任何版本 */
     val updateMutedVersion: String? = null,
+    /** 检测更新通道：默认只看正式版；预发布通道同时接收正式版与 RC。 */
+    val updateChannel: UpdateChannel = UpdateChannel.STABLE,
     /**
      * 首页模块的**显示顺序**（模块 id CSV，见 [com.zzupocket.app.ui.today.TodayModules]）。
      * 空 = 默认顺序（用户没自定义过）。用户保存过自定义后写入全量顺序；

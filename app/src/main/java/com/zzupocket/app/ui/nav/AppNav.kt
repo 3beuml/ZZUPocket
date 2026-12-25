@@ -62,7 +62,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.zzupocket.app.AppGraph
-import com.zzupocket.app.core.AppVersion
+import com.zzupocket.app.domain.AppReleaseRules
 import com.zzupocket.app.domain.DockThirdSlot
 import com.zzupocket.app.domain.UiPrefs
 import com.zzupocket.app.domain.news.NewsArticle
@@ -278,11 +278,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     val dockDark = rememberEffectiveDark(prefs.darkMode)
 
     // 「设置」图标的更新红点：开屏静默查一次（MainActivity），设置页手动查也共享同一份状态。
-    // 判定口径在 core.AppVersion.shouldShowDot：屏蔽只认具体版本，之后出的新版仍会提醒。
+    // 红点跟随当前更新通道（正式版不因预发布亮），屏蔽只认具体版本。
     val currentVersion = remember { AppGraph.localVersionName() }
-    val remoteRelease by AppGraph.updateCenter.release.collectAsState(initial = null)
+    val releases by AppGraph.updateCenter.releases.collectAsState(initial = null)
     val mutedVersion by AppGraph.updateCenter.mutedVersion.collectAsState(initial = null)
-    val hasUpdate = AppVersion.shouldShowDot(currentVersion, remoteRelease?.version, mutedVersion)
+    val hasUpdate = AppReleaseRules.shouldShowUpdateDot(currentVersion, releases.orEmpty(), prefs.updateChannel, mutedVersion)
 
     // 「显示描述」下发到整棵 Compose 树（含各页面自己的 AlertDialog）：
     // 开关一拨 → prefs 发新值 → 这里重组 → 所有 DescriptionText 立刻随之出现/消失。
