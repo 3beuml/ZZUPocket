@@ -4,6 +4,7 @@
 #
 # 用法：
 #   ./scripts/release.sh 0.38.0
+#   ./scripts/release.sh 1.0.0-rc1 --body-file docs/release-notes/1.0.0-rc1.md
 #
 # 自动完成：前置检查 → 单测 + lint → 构建 release → 打 tag + push → 建 Release + 传 APK。
 # 规则详见 docs/process/发版规范.md。
@@ -14,6 +15,7 @@
 #   - 上一个 tag 的 versionCode < 当前 versionCode（防回退/跳号）
 #   - 单测与 lint 全绿
 #   - GitHub PAT 在 C:/Work/.zzu_token.txt（Contents write 权限）
+#   - versionName 带 -rcN 后缀时自动标记为 GitHub 预发布
 
 set -euo pipefail
 
@@ -62,6 +64,10 @@ if [[ -z "$VERSION_NAME" ]]; then
   exit 1
 fi
 TAG_NAME="v${VERSION_NAME}"
+IS_PRERELEASE="false"
+if [[ "$VERSION_NAME" =~ -rc[0-9]+$ ]]; then
+  IS_PRERELEASE="true"
+fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -128,7 +134,11 @@ log "4/6 打 tag $TAG_NAME 并推送"
 if git tag --list | grep -qx "$TAG_NAME"; then
   warn "tag $TAG_NAME 已存在，跳过打 tag（如需重打请先手动删除）。"
 else
-  git tag -a "$TAG_NAME" -m "${VERSION_NAME} 正式版"
+  if [[ "$IS_PRERELEASE" == "true" ]]; then
+    git tag -a "$TAG_NAME" -m "${VERSION_NAME} 预发布"
+  else
+    git tag -a "$TAG_NAME" -m "${VERSION_NAME} 正式版"
+  fi
 fi
 
 push_retry() {
@@ -222,7 +232,7 @@ fi  # --body-file / 自动提炼
 create_resp="$(curl -s -X POST "https://api.github.com/repos/${OWNER_REPO}/releases" \
   -H "Authorization: token ${TOKEN}" \
   -H "Accept: application/vnd.github+json" \
-  -d "$(python -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.argv[2], "draft": False, "prerelease": False}))' "$TAG_NAME" "$BODY")")"
+  -d "$(python -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.argv[2], "draft": False, "prerelease": sys.argv[3] == "true"}))' "$TAG_NAME" "$BODY" "$IS_PRERELEASE")")"
 
 release_id="$(echo "$create_resp" | python -c 'import sys,json; print(json.load(sys.stdin).get("id",""))')"
 [[ -n "$release_id" ]] || { echo "$create_resp" >&2; die "建 Release 失败"; }
@@ -252,3 +262,6 @@ fi
 log "完成 ✅"
 log "Release 页: https://github.com/${OWNER_REPO}/releases/tag/${TAG_NAME}"
 log "下载链接: https://github.com/${OWNER_REPO}/releases/download/${TAG_NAME}/${APK_NAME}"
+if [[ "$IS_PRERELEASE" == "true" ]]; then
+  log "预发布：GitHub Release 已标记 prerelease=true"
+fi
